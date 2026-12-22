@@ -1,0 +1,51 @@
+extends layout
+
+block content
+  form.composer(action="/settings" method="POST")
+    input(type="hidden" name="_csrf" value=csrfToken)
+    .composer-head
+      h1 Settings
+      p.muted Where notes go in your Hugo site and how they link back.
+
+    if errors
+      .alert(role="alert")
+        each message in errors
+          div= message
+    else if saved
+      p.muted(role="status") Settings saved.
+
+    .field
+      label(for="content_dir") Content folder
+      input#content_dir(type="text" name="content_dir" value=values.contentDir required autocomplete="off" autocapitalize="none" placeholder="content/notes")
+      .field-meta
+        span Relative to the repository root. Each note is saved as YYYY/MM/DD/slug.md inside it.
+
+    fieldset.field
+      legend Front matter
+      label.choice
+        input(type="radio" name="front_matter" value="toml" checked=values.frontMatter !== 'yaml')
+        |  TOML (+++)
+      label.choice
+        input(type="radio" name="front_matter" value="yaml" checked=values.frontMatter === 'yaml')
+        |  YAML (---)
+
+    .field
+      label(for="url_template") Post URL
+        span.optional optional
+      input#url_template(type="text" name="url_template" value=values.urlTemplate inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://example.com/notes/{yyyy}/{mm}/{dd}/{slug}/")
+      .field-meta
+        span Use {yyyy}, {mm}, {dd} and {slug}. Used on the success page and in Mastodon posts; leave empty for no link.
+
+    .field
+      label(for="branch") Branch
+        span.optional optional
+      input#branch(type="text" name="branch" value=values.branch autocomplete="off" autocapitalize="none" placeholder="The repository's default branch")
+
+    .field
+      label.choice
+        input(type="checkbox" name="draft" checked=values.draft)
+        |  Commit notes as drafts
+
+    .composer-actions
+      button.button.button-primary(type="submit") Save settings
+      a.button(href="/") Back to notes

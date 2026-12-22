@@ -27,6 +27,15 @@ function createSettings(pool) {
       };
     },
 
+    // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch
+    async savePublishing(userId, { contentDir, frontMatter, urlTemplate, branch, draft }) {
+      await db().query(
+        `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
+           draft = $6 WHERE user_id = $1`,
+        [userId, contentDir, frontMatter, urlTemplate, branch || null, draft],
+      );
+    },
+
     // A new installation forgets the repo picked from the old one
     async saveInstallation(userId, installationId) {
       await db().query(

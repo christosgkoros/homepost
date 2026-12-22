@@ -4,7 +4,7 @@ const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
 const post = require("../util/social");
 const populateWithAI = require("../util/ai");
-const { publishingSettings, postUrl } = require("../util/publishing");
+const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
@@ -116,6 +116,37 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       draft: settings.draft,
       postUrl: link,
     });
+  }
+});
+
+// Settings need the row /setup creates, but not a repo: they can be edited while reconnecting
+async function hasSettings(req, res, next) {
+  try {
+    req.publishing = await req.app.locals.settings.get(req.user.id);
+    if (!req.publishing) return res.redirect("/setup");
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+function renderSettings(res, values, extra = {}) {
+  res.render("settings", { pageTitle: "Settings", values, ...extra });
+}
+
+router.get("/settings", limiters.pages, isAuthenticated, hasSettings, (req, res) => {
+  renderSettings(res, publishingSettings(req.publishing, config), { saved: "saved" in req.query });
+});
+
+// Invalid input re-renders what was typed, with the errors, and saves nothing
+router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
+  const { values, errors } = parseSettingsForm(req.body);
+  if (errors.length) return renderSettings(res.status(400), values, { errors });
+  try {
+    await req.app.locals.settings.savePublishing(req.user.id, values);
+    res.redirect("/settings?saved");
+  } catch (err) {
+    next(err);
   }
 });
 

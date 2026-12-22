@@ -69,3 +69,54 @@ describe("postUrl", () => {
     expect(p.postUrl("", date, "Hi")).toBe("");
   });
 });
+
+describe("settings validation", () => {
+  it("accepts relative content folders only", () => {
+    for (const ok of ["content/notes", "posts", "content/my_notes-2", "a.b/c"]) {
+      expect(p.contentDirError(ok)).toBeNull();
+    }
+    for (const bad of ["", "/content", "../x", "a/./b", "a/..", "a//b", "a b", "a\\b"]) {
+      expect(p.contentDirError(bad)).toEqual(expect.any(String));
+    }
+  });
+
+  it("accepts empty or https templates with known placeholders", () => {
+    expect(p.urlTemplateError("")).toBeNull();
+    expect(p.urlTemplateError("https://b.example/{yyyy}/{mm}/{dd}/{slug}/")).toBeNull();
+    expect(p.urlTemplateError("https://{slug}.b.example/")).toBeNull();
+    expect(p.urlTemplateError("http://b.example/{slug}")).toMatch(/https/);
+    expect(p.urlTemplateError("javascript:alert(1)")).toMatch(/https/);
+    expect(p.urlTemplateError("https://u:p@b.example/")).toMatch(/https/);
+    expect(p.urlTemplateError("https://b.example/{}")).toMatch(/Unknown placeholder \{\}/);
+    expect(p.urlTemplateError("/notes/{slug}")).toMatch(/full URL/);
+    expect(p.urlTemplateError(`https://b.example/${"a".repeat(500)}`)).toMatch(/too long/);
+  });
+
+  it("accepts empty or valid branch names", () => {
+    for (const ok of ["", "main", "feature/notes", "v1.2", "release-2026_01"]) {
+      expect(p.branchError(ok)).toBeNull();
+    }
+    for (const bad of ["a..b", "-x", "a b", "x.lock", "a/.b", "a//b", "/a", "a/", "a.", "a~1"]) {
+      expect(p.branchError(bad)).toEqual(expect.any(String));
+    }
+  });
+
+  it("trims the form, drops trailing slashes and reads the checkbox", () => {
+    const { values, errors } = p.parseSettingsForm({
+      content_dir: " content/notes/ ",
+      front_matter: "toml",
+      url_template: " ",
+      branch: " main ",
+      draft: "on",
+    });
+    expect(errors).toEqual([]);
+    expect(values).toEqual({
+      contentDir: "content/notes",
+      frontMatter: "toml",
+      urlTemplate: "",
+      branch: "main",
+      draft: true,
+    });
+    expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(2);
+  });
+});
