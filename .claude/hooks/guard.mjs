@@ -191,7 +191,7 @@ if (tool === "Bash") {
 
 if (["Edit", "Write", "MultiEdit", "NotebookEdit", "Read"].includes(tool)) {
   const p = String(args.file_path ?? args.notebook_path ?? "");
-  if (isSecretFile(p)) block(`${p} holds real secrets; use .env.example for documentation`);
+  if (isSecretFile(p)) block(`${p} holds real secrets; use env.example for documentation`);
 }
 
 process.exit(0);

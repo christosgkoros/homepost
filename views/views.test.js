@@ -10,7 +10,34 @@ const request = require("supertest");
 const views = import.meta.dirname;
 const render = (name, locals = {}) => pug.renderFile(path.join(views, `${name}.pug`), locals);
 
+const { commitInfo } = require("../util/version");
+
 const user = { login: "octocat", avatarUrl: "https://example.com/me.png" };
+
+describe("footer", () => {
+  const sha = "14215ca0123456789abcdef0123456789abcdef0";
+
+  it("links the short commit SHA when it is valid", () => {
+    const html = render("login", { commit: commitInfo(sha) });
+    expect(html).toContain('<footer class="site-footer">');
+    expect(html).toContain(
+      `<a href="https://github.com/christosgkoros/hugo-note-taker/commit/${sha}" title="${sha}"><code>14215ca</code></a>`,
+    );
+  });
+
+  it("shows nothing without a SHA", () => {
+    expect(render("login", { commit: commitInfo("") })).not.toContain("site-footer");
+    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).not.toContain(
+      "site-footer",
+    );
+  });
+
+  it("shows nothing for a bad value", () => {
+    const html = render("login", { commit: commitInfo('"><script>alert(1)</script>') });
+    expect(html).not.toContain("site-footer");
+    expect(html).not.toContain("<script>alert");
+  });
+});
 
 describe("layout", () => {
   it("shows the account bar only when signed in", () => {

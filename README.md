@@ -19,10 +19,10 @@ You need the Node version in [`.nvmrc`](.nvmrc) and npm, and Docker if you want 
 2. Copy the example environment file and fill it in:
 
    ```sh
-   cp .env.example .env
+   cp env.example .env
    ```
 
-   [`.env.example`](.env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
+   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
 
 3. Start the dev server:
 
@@ -52,6 +52,7 @@ Stop the database with `docker compose down` (add `-v` to delete its data).
 | `NODE_ENV`              | Set to `production` on Cloud Run so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                           |
 | `KMS_KEY_NAME`          | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets.                           |
 | `LOCAL_MASTER_KEY`      | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production.                         |
+| `COMMIT_SHA`            | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                            |
 | `GITHUB_ALLOWED_LOGINS` | Comma-separated GitHub logins allowed to sign in. Set it to your own login while publishing still uses `GITHUB_TOKEN`. Empty lets anyone sign in. |
 
 ## Scripts

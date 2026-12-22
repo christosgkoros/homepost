@@ -25,4 +25,8 @@ html(lang="en")
             button.link-button(type="submit") Sign out
     main.main
       block content
+    if commit
+      footer.site-footer
+        a(href=commit.url title=commit.sha)
+          code= commit.short
     block scripts
