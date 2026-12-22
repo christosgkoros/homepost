@@ -104,10 +104,8 @@ block content
         .composer-actions
           button.button(type="submit") Disconnect
     else
-      form(action="/settings/openrouter/connect" method="POST")
-        input(type="hidden" name="_csrf" value=csrfToken)
-        .composer-actions
-          button.button.button-primary(type="submit") Connect OpenRouter
+      .composer-actions
+        a.button.button-primary(href="/settings/openrouter/connect") Connect OpenRouter
 
   section.composer#mastodon(aria-labelledby="mastodon-title")
     .composer-head
@@ -128,8 +126,8 @@ block content
         .composer-actions
           button.button(type="submit") Disconnect
     else
-      form(action="/settings/mastodon/connect" method="POST")
-        input(type="hidden" name="_csrf" value=csrfToken)
+      //- GET: the next page says what connecting grants, and its Continue is the POST
+      form(action="/settings/mastodon/connect" method="GET")
         .field
           label(for="instance") Instance
           input#instance(type="text" name="instance" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="mastodon.social")

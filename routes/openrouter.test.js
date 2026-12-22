@@ -99,8 +99,9 @@ describe("the AI section of /settings", () => {
     const html = await settingsPage();
     expect(html).toContain("billed to your OpenRouter credits");
     expect(html).toContain("BYOK");
-    expect(html).toContain('action="/settings/openrouter/connect"');
-    expect(html).toContain("Connect OpenRouter");
+    //a link to the disclosure screen, whose Continue is the POST
+    expect(html).toContain('href="/settings/openrouter/connect">Connect OpenRouter</a>');
+    expect(html).not.toContain('action="/settings/openrouter/connect"');
     expect(html).not.toContain("/settings/openrouter/disconnect");
     expect(client.keyInfo).not.toHaveBeenCalled();
   });
@@ -146,6 +147,42 @@ describe("the AI section of /settings", () => {
 
   it("ignores unknown outcomes", async () => {
     expect(await settingsPage("?openrouter=toString")).not.toContain('role="alert"');
+  });
+});
+
+describe("GET /settings/openrouter/connect", () => {
+  it("says what the key allows, who pays and when note text is sent", async () => {
+    await csrf(); //the settings page creates the session's token
+    const res = await request(signedIn()).get("/settings/openrouter/connect");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("which can call AI models on your OpenRouter account");
+    expect(res.text).toContain("Suggestions are billed to your OpenRouter account");
+    expect(res.text).toContain(
+      "Your note's text is sent to the model you choose only when you ask for suggestions.",
+    );
+    expect(res.text).toContain(
+      'href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md"',
+    );
+    expect(res.text).toContain('<a class="button" href="/settings#ai">Cancel</a>');
+    expect(session.openrouterOAuth).toBeUndefined();
+    expect(client.authorizeUrl).not.toHaveBeenCalled();
+  });
+
+  it("continues through the CSRF-protected POST", async () => {
+    await csrf();
+    const html = (await request(signedIn()).get("/settings/openrouter/connect")).text;
+    const form = html.match(
+      /<form action="\/settings\/openrouter\/connect" method="POST">.*?<\/form>/,
+    );
+    expect(form).not.toBeNull();
+    const _csrf = form[0].match(/name="_csrf" value="([^"]*)"/)[1];
+    expect(_csrf).toBe(session.csrfToken);
+
+    const res = await request(signedIn())
+      .post("/settings/openrouter/connect")
+      .type("form")
+      .send({ _csrf });
+    expect(res.headers.location).toMatch(/^https:\/\/openrouter\.ai\/auth\?/);
   });
 });
 

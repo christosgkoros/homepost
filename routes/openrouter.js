@@ -10,12 +10,31 @@ const { limiters } = require("../util/rateLimit");
 // the state and PKCE verifier are. Errors from util/openrouter.js carry no bodies or keys, so their
 // messages are safe to log.
 const router = express.Router();
-router.use(limiters.pages, isAuthenticated, limiters.openrouter);
+router.use(limiters.pages, isAuthenticated);
 
 // Built from the request host, as routes/mastodon.js does
 const callbackUrl = (req) => `${req.protocol}://${req.get("host")}/settings/openrouter/callback`;
 
 const back = (res, outcome) => res.redirect(`/settings?openrouter=${outcome}`);
+
+// "Connect OpenRouter" on /settings comes here first: what connecting grants, then Continue posts
+// to /connect below. It starts nothing, so it sits before the OpenRouter rate limit.
+router.get("/connect", (req, res) => {
+  res.render("connect", {
+    pageTitle: "Connect OpenRouter",
+    heading: "Connect OpenRouter",
+    points: [
+      "OpenRouter gives Homepost an API key, which can call AI models on your OpenRouter account. Homepost only uses it to suggest a title and tags.",
+      "Suggestions are billed to your OpenRouter account: your credits, or your own provider key through OpenRouter BYOK.",
+      "Your note's text is sent to the model you choose only when you ask for suggestions.",
+      "You can disconnect any time, and revoke the key on OpenRouter.",
+    ],
+    continueAction: "/settings/openrouter/connect",
+    cancelHref: "/settings#ai",
+  });
+});
+
+router.use(limiters.openrouter);
 
 router.post("/connect", (req, res) => {
   const { openrouterClient: client } = req.app.locals;

@@ -100,11 +100,12 @@ const callback = (query) => request(signedIn()).get(`/settings/mastodon/callback
 describe("the Mastodon section of /settings", () => {
   it("offers to connect when not connected", async () => {
     const html = await settingsPage();
-    expect(html).toContain('action="/settings/mastodon/connect"');
+    //a GET to the disclosure screen, so no CSRF token in the URL; its Continue is the POST
+    expect(html).toContain('action="/settings/mastodon/connect" method="GET"');
     expect(html).toContain('name="instance"');
     expect(html).toContain("Connect Mastodon");
     expect(html).not.toContain("/settings/mastodon/disconnect");
-    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(4); //sign out, settings, OpenRouter, connect
+    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(2); //sign out, settings
   });
 
   it("shows the handle and a disconnect button when connected", async () => {
@@ -128,6 +129,61 @@ describe("the Mastodon section of /settings", () => {
 
   it("ignores unknown outcomes", async () => {
     expect(await settingsPage("?mastodon=toString")).not.toContain('role="alert"');
+  });
+});
+
+describe("GET /settings/mastodon/connect", () => {
+  const screen = (instance) =>
+    request(signedIn()).get(
+      `/settings/mastodon/connect?${new URLSearchParams({ instance }).toString()}`,
+    );
+
+  it("says what connecting grants before anything is sent to the instance", async () => {
+    await csrf(); //the settings page creates the session's token
+    const res = await screen("@mona@mastodon.example");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Connect Mastodon on mastodon.example");
+    expect(res.text).toContain("Homepost will be able to post statuses, and nothing else.");
+    expect(res.text).toContain("You can disconnect any time.");
+    expect(res.text).toContain(
+      'href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md"',
+    );
+    expect(res.text).toContain('<a class="button" href="/settings#mastodon">Cancel</a>');
+    expect(client.registerApp).not.toHaveBeenCalled();
+    expect(session.mastodonOAuth).toBeUndefined();
+  });
+
+  it("continues through the CSRF-protected POST with the instance", async () => {
+    await csrf();
+    const html = (await screen("@mona@mastodon.example")).text;
+    const form = html.match(
+      /<form action="\/settings\/mastodon\/connect" method="POST">.*?<\/form>/,
+    );
+    expect(form).not.toBeNull();
+    const field = (name) => form[0].match(new RegExp(`name="${name}" value="([^"]*)"`))[1];
+    expect(field("_csrf")).toBe(session.csrfToken);
+    expect(field("instance")).toBe("@mona@mastodon.example");
+
+    const res = await request(signedIn())
+      .post("/settings/mastodon/connect")
+      .type("form")
+      .send({ _csrf: field("_csrf"), instance: field("instance") });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toMatch(/^https:\/\/mastodon\.example\/oauth\/authorize\?/);
+  });
+
+  it("sends an instance that isn't one back to /settings", async () => {
+    for (const instance of ["", "http://mastodon.example", "10.0.0.1", 'm.example"><b>']) {
+      const res = await screen(instance);
+      expect(res.headers.location).toBe("/settings?mastodon=instance");
+    }
+  });
+
+  it("is not counted against the Mastodon connect limit", async () => {
+    for (let i = 0; i <= LIMITS.mastodon.limit; i++) {
+      expect((await screen("mastodon.example")).status).toBe(200);
+    }
+    expect((await connect()).status).toBe(302);
   });
 });
 

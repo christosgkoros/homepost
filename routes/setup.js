@@ -13,7 +13,21 @@ function createSetupRouter({ config, settings, githubApp }) {
   router.get("/", async (req, res, next) => {
     try {
       const current = await settings.get(req.user.id);
-      if (!current?.installationId) return res.redirect(installUrl);
+      // What installing grants, before GitHub's own install page
+      if (!current?.installationId) {
+        return res.render("connect", {
+          pageTitle: "Connect your blog",
+          heading: "Install the Homepost GitHub App",
+          points: [
+            "Homepost will be able to write files to the one repository you pick, and nothing else.",
+            "No GitHub token is stored.",
+          ],
+          continueHref: installUrl,
+          // Every page needs the blog, so cancelling here means signing out
+          cancelAction: "/auth/logout",
+          cancelLabel: "Cancel and sign out",
+        });
+      }
       const repos = await githubApp.listRepos(current.installationId);
       if (repos.length === 1) {
         await settings.saveRepo(req.user.id, repos[0]);
