@@ -151,15 +151,23 @@ describe("success", () => {
   it("renders a published note with a post link", () => {
     const html = render("success", {
       user,
-      mastodon: true,
       pageTitle: "Published",
       published: { title: "Hello world" },
       draft: false,
       postUrl: "https://blog.example.com/notes/2026/01/05/hello-world/",
+      posts: [
+        { network: "Mastodon", ok: true, url: "https://mastodon.example/@me/1" },
+        { network: "Other", ok: true },
+        { network: "Broken", ok: false, error: "<HTTP 500>" },
+      ],
     });
     expect(html).toContain("<h1>Published</h1>");
     expect(html).toContain("Hello world");
-    expect(html).toContain("Posting to Mastodon");
+    expect(html).toContain(
+      'Posted to Mastodon <a href="https://mastodon.example/@me/1" target="_blank" rel="noopener">View</a>',
+    );
+    expect(html).toContain("<li>Posted to Other</li>");
+    expect(html).toContain(`<li class="failed">Couldn't post to Broken: &lt;HTTP 500&gt;</li>`);
     expect(html).toContain('href="https://blog.example.com/notes/2026/01/05/hello-world/"');
     expect(html).toContain("finishes building");
   });
@@ -172,7 +180,7 @@ describe("success", () => {
     });
     expect(html).toContain("Saved as a draft");
     expect(html).not.toContain("View post");
-    expect(html).not.toContain("Posting to Mastodon");
+    expect(html).not.toContain("Posted to");
   });
 });
 

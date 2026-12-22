@@ -8,6 +8,7 @@ const request = require("supertest");
 const { createSetupRouter } = require("./setup");
 const indexRouter = require("./index");
 const github = require("../util/github");
+const social = require("../util/social");
 const { commitAuthor } = indexRouter;
 
 const user = { id: "1", githubUserId: "42", login: "mona", name: "Mona" };
@@ -183,6 +184,9 @@ describe("publishing", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
     vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(social, "configuredTargets").mockReturnValue([
+      social.mastodonTarget({ host: "https://m.example", token: "t" }),
+    ]);
     const res = await request(app)
       .post("/")
       .type("form")
