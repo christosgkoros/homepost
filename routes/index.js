@@ -19,7 +19,7 @@ router.get('/login', function(req, res) {
 });
 
 /* GET home page. */
-router.get('/', isAuthenticated, function(req, res, next) {
+router.get('/', isAuthenticated, function(req, res) {
   res.render('index', {title:"",note:"",tags:"", source:""});
 });
 
