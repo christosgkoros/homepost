@@ -1,6 +1,6 @@
-# Hugo note taker
+# Homepost
 
-Write a short note, let AI suggest a title and tags, commit it to a [Hugo](https://gohugo.io/) blog's GitHub repository and share it on Mastodon.
+Post from your phone to your own [Hugo](https://gohugo.io/) site, then to Mastodon. Write a short note, let AI suggest a title and tags, commit it to your blog's GitHub repository and share it on Mastodon.
 
 You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML or YAML front matter under your content folder (`content/notes/` by default) in your blog repository as a single commit, on your chosen branch or the repository's default branch, then posts the note and its link to the Mastodon account you connected on `/settings` (if you connected one; a Mastodon failure never fails the publish). Drafts are committed with `draft: true` and get no link. These are per-user settings with the defaults above; draft mode is off by default.
 
@@ -90,7 +90,7 @@ The app is becoming a free, open-source, managed hosted service that anyone can 
 - **Bring your own AI key (optional)**: point suggestions at any OpenAI-compatible base URL, model and key.
 - **Encrypted secrets**: per-user secrets are stored with envelope encryption (AES-256-GCM, with a per-user data key wrapped by Cloud KMS).
 
-The work is tracked in the [open `task` issues](https://github.com/christosgkoros/hugo-note-taker/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
+The work is tracked in the [open `task` issues](https://github.com/christosgkoros/homepost/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
 
 ## License
 
