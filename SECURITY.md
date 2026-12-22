@@ -48,9 +48,8 @@ A copy of the database on its own exposes none of the tokens.
 
 ## AI suggestions
 
-- AI suggestions go through OpenRouter, at a fixed URL ([`util/ai.js`](util/ai.js)). Your OpenRouter key is stored only encrypted, as described above ([`db/settings.js`](db/settings.js)). Connecting OpenRouter through OAuth from `/settings` is being built and isn't available yet.
+- AI suggestions go through OpenRouter, at a fixed URL ([`util/ai.js`](util/ai.js)), and only for users who connected their own OpenRouter account on `/settings`. There is no shared operator key: without your own key the composer has no AI. Your OpenRouter key is stored only encrypted, as described above ([`db/settings.js`](db/settings.js)).
 - **Your note goes to OpenRouter and the model you chose only when you ask for suggestions.** Publishing a note with a title and tags you typed yourself sends nothing to any AI provider ([`routes/index.js`](routes/index.js)).
-- Until OpenRouter can be connected, an operator can configure a shared AI key for users without their own (`OPENAI_TOKEN` or `AI_GATEWAY_URL`, see [`env.example`](env.example)). Then suggestions for those users go to that provider instead, under the same rule: only when you ask.
 
 ## Bluesky
 
