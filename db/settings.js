@@ -1,6 +1,15 @@
 // Each user's publishing settings: the App installation, the one repo notes go to, and how
-// notes are written there (util/publishing.js fills in defaults for empty values)
-function createSettings(pool) {
+// notes are written there (util/publishing.js fills in defaults for empty values), plus their
+// AI model and blog description. Their OpenRouter key is envelope-encrypted through
+// util/secrets.js and stored in secrets under the field openrouter_key, so the user id and field
+// name are its additional authenticated data.
+const OPENROUTER_KEY_FIELD = "openrouter_key";
+
+/**
+ * @param {import("pg").Pool|null} pool
+ * @param {{ encryptSecret: Function, decryptSecret: Function }} [secrets] defaults to util/secrets
+ */
+function createSettings(pool, secrets = require("../util/secrets")) {
   function db() {
     if (!pool) throw new Error("Settings need a database: set DATABASE_URL");
     return pool;
@@ -10,7 +19,7 @@ function createSettings(pool) {
     async get(userId) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, front_matter, url_template,
-           branch, draft FROM settings WHERE user_id = $1`,
+           branch, draft, ai_model, blog_description FROM settings WHERE user_id = $1`,
         [userId],
       );
       if (!rows[0]) return null;
@@ -24,7 +33,61 @@ function createSettings(pool) {
         urlTemplate: row.url_template,
         branch: row.branch,
         draft: row.draft,
+        aiModel: row.ai_model,
+        blogDescription: row.blog_description,
       };
+    },
+
+    // Empty values are stored as NULL: the default model, a generic prompt
+    async saveAi(userId, { aiModel, blogDescription }) {
+      await db().query(
+        "UPDATE settings SET ai_model = $2, blog_description = $3 WHERE user_id = $1",
+        [userId, aiModel || null, blogDescription || null],
+      );
+    },
+
+    // Whether a key is stored, without decrypting it (the composer only needs to know)
+    async hasOpenRouterKey(userId) {
+      const { rows } = await db().query("SELECT 1 FROM secrets WHERE user_id = $1 AND field = $2", [
+        String(userId),
+        OPENROUTER_KEY_FIELD,
+      ]);
+      return rows.length > 0;
+    },
+
+    // The decrypted key, or null when none is stored
+    async getOpenRouterKey(userId) {
+      const { rows } = await db().query(
+        "SELECT iv, ciphertext, tag, key_version FROM secrets WHERE user_id = $1 AND field = $2",
+        [String(userId), OPENROUTER_KEY_FIELD],
+      );
+      return rows[0] ? secrets.decryptSecret(userId, OPENROUTER_KEY_FIELD, rows[0]) : null;
+    },
+
+    async saveOpenRouterKey(userId, key) {
+      const sealed = await secrets.encryptSecret(userId, OPENROUTER_KEY_FIELD, key);
+      await db().query(
+        `INSERT INTO secrets (user_id, field, iv, ciphertext, tag, key_version)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (user_id, field) DO UPDATE
+           SET iv = EXCLUDED.iv, ciphertext = EXCLUDED.ciphertext, tag = EXCLUDED.tag,
+               key_version = EXCLUDED.key_version, updated_at = now()`,
+        [
+          String(userId),
+          OPENROUTER_KEY_FIELD,
+          sealed.iv,
+          sealed.ciphertext,
+          sealed.tag,
+          sealed.key_version,
+        ],
+      );
+    },
+
+    async deleteOpenRouterKey(userId) {
+      await db().query("DELETE FROM secrets WHERE user_id = $1 AND field = $2", [
+        String(userId),
+        OPENROUTER_KEY_FIELD,
+      ]);
     },
 
     // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch
@@ -75,4 +138,4 @@ function createSettings(pool) {
   };
 }
 
-module.exports = { createSettings };
+module.exports = { createSettings, OPENROUTER_KEY_FIELD };

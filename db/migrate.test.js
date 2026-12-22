@@ -135,6 +135,8 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       content_dir: "content/notes",
       front_matter: "toml",
       draft: false,
+      ai_model: null,
+      blog_description: null,
     });
 
     await expect(

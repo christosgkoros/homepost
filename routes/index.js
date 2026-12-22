@@ -3,7 +3,8 @@ const router = express.Router();
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
 const social = require("../util/social");
-const populateWithAI = require("../util/ai");
+// Called through the module object so tests can replace populateWithAI
+const ai = require("../util/ai");
 const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
@@ -32,6 +33,7 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
+    res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
       const { title = "", note = "", tags = "", source = "" } = req.body || {};
       return res.render("index", {
@@ -47,6 +49,18 @@ async function hasRepo(req, res, next) {
     next();
   } catch (err) {
     next(err);
+  }
+}
+
+// Suggestions need the user's OpenRouter key or the env fallback. The key isn't decrypted here,
+// only when a suggestion is requested.
+async function hasAi(req) {
+  if (ai.envAvailable(config)) return true;
+  try {
+    return await req.app.locals.settings.hasOpenRouterKey(req.user.id);
+  } catch (err) {
+    console.error(`OpenRouter key lookup failed: ${err.message}`);
+    return false;
   }
 }
 
@@ -108,13 +122,22 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   }
   if (data.note === "" || data.note === undefined) {
     res.render("index", data);
-  } else if (data.title === "" || data.tags === "") {
+  } else if (!data.title || !data.tags) {
+    // Without AI nothing is sent anywhere: the user fills both in
+    if (!res.locals.aiEnabled) {
+      return res.render("index", { ...data, error: "Enter a title and tags" });
+    }
+    data.title = data.title || "";
+    data.tags = data.tags || "";
     try {
-      const autoFilledData = await populateWithAI(data);
+      const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
+      const { aiModel: model, blogDescription } = req.publishing;
+      const autoFilledData = await ai.populateWithAI(data, { apiKey, model, blogDescription });
       res.render("index", { ...autoFilledData, suggested: true });
     } catch (error) {
-      console.error(error);
-      res.render("index", { ...data, error: `Could not generate title/tags: ${error.message}` });
+      const message = ai.errorMessage(error);
+      console.error(`AI suggestion failed: ${message}`);
+      res.render("index", { ...data, error: `Could not generate title/tags: ${message}` });
     }
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
