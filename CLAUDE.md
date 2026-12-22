@@ -80,7 +80,7 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 
 ## Unattended runs (the local agent loop)
 
-`npm run agent` (`scripts/agent-loop.mjs`) works through open `task` issues that the owner opened, one at a time, in this folder. For each one it starts a fresh headless Claude Code session (project settings only) on an `agent/issue-<n>-<time>` branch, waits for CI, starts a fix session when CI's `check` job fails (up to 3 times), and squash-merges the PR itself when CI is green, it changes no protected path and it stays under 600 changed lines. Claude never merges. When you run there:
+`npm run agent` (`scripts/agent-loop.mjs`) works through open `task` issues that the owner opened, one at a time, in its own worktree at `.agent/loop` (gitignored) on a detached `origin/main`, so it never touches the files you are working on. It skips issues whose `Depends on #N` lines name an open issue. For each one it starts a fresh headless Claude Code session (project settings only) on an `agent/issue-<n>-<time>` branch, waits for CI, starts a fix session when CI's `check` job fails (up to 3 times), and squash-merges the PR itself when CI is green, it changes no protected path and it stays under 600 changed lines. Claude never merges. When you run there:
 
 - Nobody approves a plan: write it in the PR description instead of waiting.
 - Work on the branch you were given, open the PR with `Closes #<issue>`, and fill in the PR template honestly. A PR that passes CI is merged without review.

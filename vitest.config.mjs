@@ -4,6 +4,6 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/*.test.{js,mjs}"],
-    exclude: ["node_modules/**"],
+    exclude: ["node_modules/**", ".agent/**"],
   },
 });

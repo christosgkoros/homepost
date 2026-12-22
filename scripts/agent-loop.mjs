@@ -9,6 +9,9 @@
 //   4. merge: when CI is green and the guardrails below pass, this script squash-merges it,
 //             which closes the issue, then picks the next one
 //
+// It works in its own git worktree, `.agent/loop` (gitignored), on a detached `origin/main`, so
+// it never switches branches or stashes files in the folder you (or other sessions) work in.
+//
 // Claude never merges: the merge decision is plain code in this file.
 // Anything the loop won't finish gets the `needs-human` label and a comment, and the loop
 // moves on. Remove the label to let it try again. Add it to a PR to stop it merging.
@@ -18,7 +21,7 @@
 //   --no-merge  leave green PRs open for you to review and merge
 //   --issue n   work on issue n instead of the oldest one (implies --once)
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -155,7 +158,7 @@ const log = (msg) => console.log(`[agent ${new Date().toLocaleTimeString()}] ${m
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function claude(prompt, { tools, turns, logName }) {
-  const dir = join(process.cwd(), ".agent", "logs");
+  const dir = LOGS_DIR;
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${logName}.jsonl`);
   log(`Claude is working; transcript in ${file}`);
@@ -230,20 +233,41 @@ function ensureLabels() {
 }
 
 function preflight() {
-  if (git("status", "--porcelain")) {
-    throw new Error(
-      "The working tree has changes. Commit or stash them first: the loop switches branches here.",
-    );
-  }
   const { nameWithOwner, owner } = ghJson("repo", "view", "--json", "nameWithOwner,owner");
   const login = gh("api", "user", "--jq", ".login");
   if (login !== owner.login) throw new Error(`gh is signed in as ${login}, not ${owner.login}.`);
   return { repo: nameWithOwner, owner: owner.login };
 }
 
+let LOGS_DIR = join(process.cwd(), ".agent", "logs");
+
+// Moves into the loop's own worktree, creating it on first run.
+function enterWorkspace() {
+  const root = git("rev-parse", "--show-toplevel");
+  const dir = join(root, ".agent", "loop");
+  LOGS_DIR = join(root, ".agent", "logs");
+  git("fetch", "--quiet", "origin", "main");
+  if (!existsSync(dir)) {
+    mkdirSync(join(root, ".agent"), { recursive: true });
+    git("worktree", "add", "--quiet", "--detach", dir, "origin/main");
+  }
+  process.chdir(dir);
+  log(`Working in ${dir}`);
+}
+
+// Keeps anything a session left uncommitted on a local branch instead of the shared stash.
+function parkLeftovers(branch) {
+  if (!git("status", "--porcelain")) return;
+  const park = `agent/leftovers-${Date.now()}`;
+  git("switch", "--quiet", "-c", park);
+  git("add", "--all");
+  git("commit", "--quiet", "--message", `Leftovers from ${branch}`);
+  log(`Kept uncommitted leftovers from ${branch} on the local branch ${park}`);
+}
+
 function backToMain() {
-  git("switch", "main");
-  git("pull", "--ff-only", "--quiet");
+  git("fetch", "--quiet", "origin", "main");
+  git("switch", "--quiet", "--detach", "origin/main");
 }
 
 function openAgentPrs() {
@@ -342,8 +366,7 @@ async function build(ctx, issue) {
       allowFail: true,
     });
   }
-  if (git("status", "--porcelain"))
-    git("stash", "push", "--include-untracked", "--message", `agent leftovers on ${branch}`);
+  parkLeftovers(branch);
   backToMain();
   const [pr] = ghJson("pr", "list", "--head", branch, "--state", "open", "--json", "number");
   if (pr) {
@@ -426,14 +449,7 @@ async function drive(ctx, pr) {
           logName: `${view.headRefName.replaceAll("/", "_")}-fix-${failures}`,
         },
       );
-      if (git("status", "--porcelain"))
-        git(
-          "stash",
-          "push",
-          "--include-untracked",
-          "--message",
-          `agent leftovers on ${view.headRefName}`,
-        );
+      parkLeftovers(view.headRefName);
       backToMain();
       const after = gh(
         "pr",
@@ -483,6 +499,8 @@ async function main() {
   const once = argv.includes("--once") || issueArg !== null;
   const ctx = { ...preflight(), noMerge: argv.includes("--no-merge") };
   ensureLabels();
+  enterWorkspace();
+  parkLeftovers("an earlier run");
   backToMain();
 
   let interrupted = false;
