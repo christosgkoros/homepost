@@ -1,4 +1,5 @@
 extends layout
+include mixins/content-dir
 
 block content
   form.composer(action="/settings" method="POST")
@@ -14,11 +15,7 @@ block content
     else if saved
       p.muted(role="status") Settings saved.
 
-    .field
-      label(for="content_dir") Content folder
-      input#content_dir(type="text" name="content_dir" value=values.contentDir required autocomplete="off" autocapitalize="none" placeholder="content/notes")
-      .field-meta
-        span Relative to the repository root. Each note is saved as YYYY/MM/DD/slug.md inside it.
+    +contentDirChoice(folders, values.contentDir, listingError, "Another folder")
 
     fieldset.field
       legend Front matter

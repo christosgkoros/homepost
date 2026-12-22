@@ -103,6 +103,13 @@ describe("createSettings", () => {
     expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true]);
   });
 
+  it("saves the content folder picked on /setup/content", async () => {
+    const pool = fakePool();
+    await createSettings(pool).saveContentDir("1", "content/posts");
+    expect(pool.queries[0].sql).toBe("UPDATE settings SET content_dir = $2 WHERE user_id = $1");
+    expect(pool.queries[0].params).toEqual(["1", "content/posts"]);
+  });
+
   it("saves the AI model and blog description, storing empty values as NULL", async () => {
     const pool = fakePool();
     const settings = createSettings(pool);

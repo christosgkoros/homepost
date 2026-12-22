@@ -18,7 +18,12 @@ let userCount = 0;
 beforeEach(() => {
   savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, config[key]]));
   for (const key of ENV_KEYS) config[key] = undefined; //no env fallback unless a test sets one
-  row = { installationId: "1", repoId: "2", repoFullName: "mona/blog" };
+  row = {
+    installationId: "1",
+    repoId: "2",
+    repoFullName: "mona/blog",
+    contentDir: "content/notes",
+  };
   settings = {
     get: async () => row,
     hasOpenRouterKey: vi.fn(async () => false),

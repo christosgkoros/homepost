@@ -26,7 +26,9 @@ function buildApp() {
   // As in production: without it every render recompiles the template, and the rate-limit
   // tests render the composer hundreds of times
   app.set("view cache", true);
-  app.locals.settings = { get: async () => ({ installationId: "1", repoId: "2" }) };
+  app.locals.settings = {
+    get: async () => ({ installationId: "1", repoId: "2", contentDir: "content/notes" }),
+  };
   app.locals.mastodonStore = noMastodon;
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {

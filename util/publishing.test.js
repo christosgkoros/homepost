@@ -38,6 +38,27 @@ describe("publishingSettings", () => {
   });
 });
 
+describe("content folder choice", () => {
+  it("takes the picked folder, or the typed one for another folder or no radio", () => {
+    expect(p.chosenContentDir({ content_dir: "content/posts", content_dir_other: "x" })).toBe(
+      "content/posts",
+    );
+    expect(p.chosenContentDir({ content_dir: p.OTHER_DIR, content_dir_other: " a/b// " })).toBe(
+      "a/b",
+    );
+    expect(p.chosenContentDir({ content_dir_other: "content/n" })).toBe("content/n");
+    expect(p.chosenContentDir({ content_dir: ["a", "b"] })).toBe("");
+    expect(p.chosenContentDir(undefined)).toBe("");
+  });
+
+  it("suggests the saved folder, else content/notes only when listed or nothing is", () => {
+    expect(p.suggestedContentDir(["content/blog"], "content/x")).toBe("content/x");
+    expect(p.suggestedContentDir(["content/blog", "content/notes"], null)).toBe("content/notes");
+    expect(p.suggestedContentDir([], null)).toBe("content/notes");
+    expect(p.suggestedContentDir(["content/blog"], null)).toBe("");
+  });
+});
+
 describe("notePath", () => {
   it("builds the path under the content folder", () => {
     expect(p.notePath("content/notes", date, "Don't panic: v1.0!")).toBe(

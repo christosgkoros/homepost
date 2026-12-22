@@ -1,0 +1,29 @@
+//- The content folder choice, parsed by util/publishing.js chosenContentDir: the repo's
+//- content/ folders as radio buttons plus one for a typed folder, or only the text field when
+//- there is nothing to list. A value that isn't listed selects the typed folder.
+mixin contentDirChoice(folders, value, listingError, otherLabel)
+  if listingError
+    p.muted(role="status")= listingError
+  if folders.length
+    - const typed = Boolean(value) && !folders.includes(value)
+    fieldset.field
+      legend Content folder
+      each folder in folders
+        label.choice
+          input(type="radio" name="content_dir" value=folder checked=value === folder required)
+          |  #{folder}
+      label.choice
+        input#content_dir_typed(type="radio" name="content_dir" value="_other" checked=typed required)
+        |  #{otherLabel}
+      input(type="text" name="content_dir_other" value=typed ? value : "" aria-label=otherLabel autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="content/notes")
+      .field-meta
+        span Relative to the repository root. Each note is saved as YYYY/MM/DD/slug.md inside it.
+  else
+    .field
+      label(for="content_dir_other") Content folder
+      input#content_dir_other(type="text" name="content_dir_other" value=value required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="content/notes")
+      .field-meta
+        if listingError
+          span Relative to the repository root. Each note is saved as YYYY/MM/DD/slug.md inside it.
+        else
+          span The repository has no folders under content/ yet. Relative to the repository root; each note is saved as YYYY/MM/DD/slug.md inside it.

@@ -25,7 +25,12 @@ const USER = {
 let settingsRow;
 
 beforeEach(() => {
-  settingsRow = { installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" };
+  settingsRow = {
+    installation_id: "7",
+    repo_id: "8",
+    repo_full_name: "mona/blog",
+    content_dir: "content/notes",
+  };
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
@@ -64,6 +69,7 @@ describe("CSRF across the app", () => {
   const POSTS = [
     "/",
     "/setup",
+    "/setup/content",
     "/auth/logout",
     "/settings",
     "/settings/mastodon/connect",

@@ -80,11 +80,31 @@ function branchError(branch) {
   return ok ? null : "That isn't a valid branch name.";
 }
 
+const formText = (body, name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
+
+// The folder choice (views/mixins/content-dir.pug): the radio content_dir holds a listed
+// folder, or OTHER_DIR for the content_dir_other text field. Without a radio (the text-only
+// form shown when listing failed) the text field is the answer. Trailing slashes are dropped.
+const OTHER_DIR = "_other";
+function chosenContentDir(body) {
+  const choice = formText(body, "content_dir");
+  const dir = !choice || choice === OTHER_DIR ? formText(body, "content_dir_other") : choice;
+  return dir.replace(/\/+$/, "");
+}
+
+// What the folder choice starts with: the saved folder if there is one, else the default only
+// when the repo has it or has no folders to pick from
+function suggestedContentDir(folders, current) {
+  if (current) return current;
+  if (!folders.length || folders.includes(DEFAULT_CONTENT_DIR)) return DEFAULT_CONTENT_DIR;
+  return "";
+}
+
 // The settings form body, trimmed and validated: { values, errors }
 function parseSettingsForm(body) {
-  const text = (name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
+  const text = (name) => formText(body, name);
   const values = {
-    contentDir: text("content_dir").replace(/\/+$/, ""),
+    contentDir: chosenContentDir(body),
     frontMatter: text("front_matter"),
     urlTemplate: text("url_template"),
     branch: text("branch"),
@@ -101,6 +121,9 @@ function parseSettingsForm(body) {
 
 module.exports = {
   DEFAULT_CONTENT_DIR,
+  OTHER_DIR,
+  chosenContentDir,
+  suggestedContentDir,
   defaultUrlTemplate,
   publishingSettings,
   contentDirError,
