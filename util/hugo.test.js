@@ -1,0 +1,90 @@
+import { createRequire } from "node:module";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Load the CommonJS modules with Node's require so they share one config and github module
+const require = createRequire(import.meta.url);
+const config = require("../config");
+const github = require("./github");
+const { publishNote, formatOutput } = require("./hugo");
+
+const note = {
+  title: "Hello world",
+  note: "A note",
+  source: "https://example.com/source",
+  tags: "hugo notes",
+  date: new Date("2026-01-05T09:03:00.000Z"),
+};
+
+// Reads `key = value` lines from the front matter between the +++ fences
+function frontMatter(output) {
+  const lines = output.split("\n");
+  expect(lines[0]).toBe("+++");
+  const end = lines.indexOf("+++", 1);
+  expect(end).toBeGreaterThan(0);
+  const fields = {};
+  for (const line of lines.slice(1, end)) {
+    const match = line.match(/^\s*(\w+) = (.*)$/);
+    expect(match, `front matter line ${JSON.stringify(line)}`).not.toBeNull();
+    fields[match[1]] = match[2];
+  }
+  return { fields, body: lines.slice(end + 1).join("\n") };
+}
+
+describe("formatOutput", () => {
+  it("writes title, date, tags and draft as front matter, then the note and source", () => {
+    const { fields, body } = frontMatter(formatOutput(note, false));
+
+    expect(fields).toEqual({
+      title: '"Hello world"',
+      date: '"2026-01-05T09:03:00.000Z"',
+      tags: '["hugo","notes"]',
+      draft: "false",
+    });
+    expect(body).toBe("A note\n\nhttps://example.com/source\n");
+  });
+
+  it("sets the draft flag", () => {
+    expect(frontMatter(formatOutput(note, true)).fields.draft).toBe("true");
+  });
+
+  it("escapes quotes, backslashes and newlines in the title", () => {
+    const title = 'Say "hi" to C:\\path\nand a second line';
+    const { fields } = frontMatter(formatOutput({ ...note, title }, false));
+
+    // One line, every special character escaped, and it reads back as the original title
+    expect(fields.title).toBe('"Say \\"hi\\" to C:\\\\path\\nand a second line"');
+    expect(JSON.parse(fields.title)).toBe(title);
+  });
+});
+
+describe("publishNote", () => {
+  const draftMode = config.hugo_draft_mode;
+
+  afterEach(() => {
+    config.hugo_draft_mode = draftMode;
+    vi.restoreAllMocks();
+  });
+
+  it("commits the note under content/notes/YYYY/MM/DD/<slug>.md with the title as the message", async () => {
+    config.hugo_draft_mode = "false";
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({ ok: true });
+    const data = { ...note, title: "Don't panic: v1.0!", date: new Date(2026, 0, 5, 9, 3) };
+
+    await expect(publishNote(data)).resolves.toEqual({ ok: true });
+
+    expect(commitFile).toHaveBeenCalledTimes(1);
+    const [path, content, message] = commitFile.mock.calls[0];
+    expect(path).toBe("content/notes/2026/01/05/dont-panic-v1-0.md");
+    expect(content).toBe(formatOutput(data, false));
+    expect(message).toBe("Don't panic: v1.0!");
+  });
+
+  it("marks the note as a draft when HUGO_DRAFT_MODE is true", async () => {
+    config.hugo_draft_mode = "true";
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+
+    await publishNote(note);
+
+    expect(frontMatter(commitFile.mock.calls[0][1]).fields.draft).toBe("true");
+  });
+});
