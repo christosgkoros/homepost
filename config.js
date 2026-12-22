@@ -19,6 +19,8 @@ const config = {
   production: process.env.NODE_ENV === "production",
   kms_key_name: process.env.KMS_KEY_NAME, //projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>
   local_master_key: process.env.LOCAL_MASTER_KEY, //32 bytes, base64; development and tests only
+  //private ES256 JWK (JSON, with a kid) for Bluesky OAuth; Bluesky stays hidden without it
+  bluesky_oauth_private_key: process.env.BLUESKY_OAUTH_PRIVATE_KEY || "",
   hugo_host: process.env.HUGO_HOST, //default post URL template: <HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/
   openai_token: process.env.OPENAI_TOKEN,
   ai_gateway_url: process.env.AI_GATEWAY_URL, //e.g. https://<team>.dp.fabricgateway.ai/openai/v1
