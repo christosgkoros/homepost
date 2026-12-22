@@ -44,7 +44,7 @@ describe("populateWithAI", () => {
     expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(headers.get("authorization")).toBe("Bearer sk-or-user");
     expect(headers.get("http-referer")).toMatch(/^https:\/\//);
-    expect(headers.get("x-title")).toBeTruthy();
+    expect(headers.get("x-title")).toBe("Homepost");
     expect(body.model).toBe(DEFAULT_MODEL);
     expect(DEFAULT_MODEL).toBe("openai/gpt-6-luna");
     expect(body).not.toHaveProperty("reasoning_effort");
