@@ -1,6 +1,7 @@
 const { createDatePath, formatTitle, formatTags } = require("./formatting");
 const config = require("../config");
-const { commitFile } = require("./github");
+// Called through the module object so tests can replace commitFile
+const github = require("./github");
 
 // JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines
 function formatOutput(data, isDraft) {
@@ -26,7 +27,13 @@ async function publishNote(data) {
 
   const formattedTitle = formatTitle(data.title);
 
-  return commitFile(`${NOTES_LOCATION}/${datePath}/${formattedTitle}.md`, output, data.title);
+  return github.commitFile(
+    `${NOTES_LOCATION}/${datePath}/${formattedTitle}.md`,
+    output,
+    data.title,
+  );
 }
 
 module.exports = publishNote;
+module.exports.publishNote = publishNote;
+module.exports.formatOutput = formatOutput;
