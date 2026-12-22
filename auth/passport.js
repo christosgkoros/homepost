@@ -1,34 +1,17 @@
-const passport = require("passport");
-const GoogleStrategy = require("passport-google-oauth20").Strategy;
-const config = require("../config");
+// The session keeps only the user's id; the rest is loaded from the users table on each request
+function configurePassport(passport, users) {
+  passport.serializeUser((user, done) => done(null, user.id));
 
-passport.use(
-  new GoogleStrategy(
-    {
-      clientID: config.google_client_id,
-      clientSecret: config.google_client_secret,
-      callbackURL: "/auth/google/callback",
-      proxy: true, //build the callback URL from X-Forwarded-Proto so it stays https behind Cloud Run
-    },
-    function (accessToken, refreshToken, profile, cb) {
-      // Here, you would ideally lookup or save the profile information to your database
-      if (profile._json.email !== config.google_user_email) {
-        return cb(null, false);
-      }
-      return cb(null, profile);
-    },
-  ),
-);
-
-// Keep just what the UI shows in the session
-passport.serializeUser((user, done) => {
-  done(null, {
-    id: user.id,
-    email: user._json.email,
-    photo: user._json.picture,
+  passport.deserializeUser(async (id, done) => {
+    try {
+      // A missing user (deleted, or an old session from before GitHub sign-in) signs out
+      done(null, (await users.findById(id)) || false);
+    } catch (err) {
+      done(err);
+    }
   });
-});
 
-passport.deserializeUser((user, done) => {
-  done(null, user);
-});
+  return passport;
+}
+
+module.exports = { configurePassport };

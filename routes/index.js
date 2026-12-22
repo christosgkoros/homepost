@@ -8,7 +8,10 @@ const { createDatePath, formatTitle } = require("../util/formatting");
 const config = require("../config");
 
 const LOGIN_ERRORS = {
-  account: "That Google account isn't allowed to post here. Sign in with the blog owner's account.",
+  account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
+  state: "That sign-in link expired or didn't come from here. Try again.",
+  denied: "GitHub sign-in was cancelled.",
+  github: "GitHub sign-in didn't work. Try again in a moment.",
 };
 
 router.get("/login", function (req, res) {
