@@ -1,14 +1,16 @@
 extends layout
 
 block content
-  form.composer(action="/" method="POST" data-composer)
+  form.composer(action="/" method="POST" data-composer data-ai=aiEnabled ? "on" : "off")
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 New note
       if suggested
         p.muted Review the suggestions, edit anything you like, then publish.
-      else
+      else if aiEnabled
         p.muted Leave the title or tags empty and AI will suggest them.
+      else
+        p.muted Add a title and tags, then publish.
 
     if reconnectUrl
       .alert(role="alert")
@@ -38,18 +40,18 @@ block content
         label(for="title") Title
           if suggested
             span.badge AI
-        input#title(type="text" name="title" value=title placeholder="Suggested by AI if empty" autocomplete="off")
+        input#title(type="text" name="title" value=title placeholder=aiEnabled ? "Suggested by AI if empty" : undefined required=!aiEnabled autocomplete="off")
       .field
         label(for="tags") Tags
           if suggested
             span.badge AI
-        input#tags(type="text" name="tags" value=tags placeholder="apis leadership ai" autocomplete="off" autocapitalize="none")
+        input#tags(type="text" name="tags" value=tags placeholder="apis leadership ai" required=!aiEnabled autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
 
     .composer-actions
       button.button.button-primary(type="submit" data-submit)
         span.spinner(aria-hidden="true")
-        span(data-label)= (title && tags) ? 'Publish' : 'Suggest title & tags'
+        span(data-label)= (!aiEnabled || (title && tags)) ? 'Publish' : 'Suggest title & tags'
       span.hint.muted
         kbd ⌘
         kbd ↵

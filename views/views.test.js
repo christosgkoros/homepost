@@ -80,14 +80,36 @@ describe("login", () => {
 });
 
 describe("composer", () => {
-  it("renders an empty composer", () => {
-    const html = render("index", { user, title: "", note: "", tags: "", source: "" });
+  it("renders an empty composer with AI available", () => {
+    const html = render("index", {
+      user,
+      aiEnabled: true,
+      title: "",
+      note: "",
+      tags: "",
+      source: "",
+    });
     expect(html).toContain("Leave the title or tags empty");
+    expect(html).toContain('data-ai="on"');
     expect(html).toContain("0 characters");
     expect(html).toContain("autofocus");
     expect(html).toContain("Suggest title &amp; tags");
     expect(html).not.toContain("badge");
+    expect(html).not.toMatch(/name="title"[^>]*required/);
+    expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).toContain('src="/javascripts/composer.js"');
+  });
+
+  it("requires a title and tags and offers Publish when no AI is available", () => {
+    const html = render("index", { user, title: "", note: "", tags: "", source: "" });
+    expect(html).toContain("Add a title and tags, then publish.");
+    expect(html).not.toContain("Leave the title or tags empty");
+    expect(html).toContain('data-ai="off"');
+    expect(html).toMatch(/name="title" value=""[^>]*required/);
+    expect(html).toMatch(/name="tags" value=""[^>]*required/);
+    expect(html).not.toContain("Suggested by AI");
+    expect(html).not.toContain("Suggest title &amp; tags");
+    expect(html).toContain(">Publish</span>");
   });
 
   it("renders the suggestion state with escaped values", () => {

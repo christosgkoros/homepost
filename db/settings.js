@@ -1,6 +1,8 @@
 // Each user's publishing settings: the App installation, the one repo notes go to, and how
-// notes are written there (util/publishing.js fills in defaults for empty values)
-function createSettings(pool) {
+// notes are written there (util/publishing.js fills in defaults for empty values), their AI
+// provider, and their encrypted secrets.
+// `secrets` is util/secrets.js (encryptSecret/decryptSecret); tests pass their own.
+function createSettings(pool, secrets = require("../util/secrets")) {
   function db() {
     if (!pool) throw new Error("Settings need a database: set DATABASE_URL");
     return pool;
@@ -10,7 +12,7 @@ function createSettings(pool) {
     async get(userId) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, front_matter, url_template,
-           branch, draft FROM settings WHERE user_id = $1`,
+           branch, draft, ai_base_url, ai_model, blog_description FROM settings WHERE user_id = $1`,
         [userId],
       );
       if (!rows[0]) return null;
@@ -24,7 +26,48 @@ function createSettings(pool) {
         urlTemplate: row.url_template,
         branch: row.branch,
         draft: row.draft,
+        aiBaseUrl: row.ai_base_url,
+        aiModel: row.ai_model,
+        blogDescription: row.blog_description,
       };
+    },
+
+    // The user's AI provider; empty values are stored as NULL (no provider of their own)
+    async saveAi(userId, { aiBaseUrl, aiModel, blogDescription }) {
+      await db().query(
+        "UPDATE settings SET ai_base_url = $2, ai_model = $3, blog_description = $4 WHERE user_id = $1",
+        [userId, aiBaseUrl || null, aiModel || null, blogDescription || null],
+      );
+    },
+
+    // Secrets (such as the AI key, field "ai_key") are encrypted before they reach the database
+    // and decrypted after; the table only holds util/secrets.js records. Null when none is saved.
+    async getSecret(userId, field) {
+      const { rows } = await db().query(
+        "SELECT iv, ciphertext, tag, key_version FROM secrets WHERE user_id = $1 AND field = $2",
+        [userId, field],
+      );
+      return rows[0] ? secrets.decryptSecret(userId, field, rows[0]) : null;
+    },
+
+    async saveSecret(userId, field, plaintext) {
+      const { iv, ciphertext, tag, key_version } = await secrets.encryptSecret(
+        userId,
+        field,
+        plaintext,
+      );
+      await db().query(
+        `INSERT INTO secrets (user_id, field, iv, ciphertext, tag, key_version)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (user_id, field) DO UPDATE SET iv = EXCLUDED.iv,
+           ciphertext = EXCLUDED.ciphertext, tag = EXCLUDED.tag,
+           key_version = EXCLUDED.key_version, updated_at = now()`,
+        [userId, field, iv, ciphertext, tag, key_version],
+      );
+    },
+
+    async deleteSecret(userId, field) {
+      await db().query("DELETE FROM secrets WHERE user_id = $1 AND field = $2", [userId, field]);
     },
 
     // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch

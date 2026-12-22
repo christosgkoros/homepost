@@ -3,7 +3,7 @@ const router = express.Router();
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
 const post = require("../util/social");
-const populateWithAI = require("../util/ai");
+const ai = require("../util/ai");
 const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
@@ -32,6 +32,7 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
+    res.locals.aiEnabled = ai.aiAvailable(req.publishing, config);
     if (!req.publishing.repoId) {
       const { title = "", note = "", tags = "", source = "" } = req.body || {};
       return res.render("index", {
@@ -81,13 +82,24 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   }
   if (data.note === "" || data.note === undefined) {
     res.render("index", data);
-  } else if (data.title === "" || data.tags === "") {
+  } else if (!data.title || !data.tags) {
+    // Without any AI provider nothing is sent anywhere: the user fills both in
+    if (!res.locals.aiEnabled) {
+      return res.render("index", { ...data, error: "Enter a title and tags" });
+    }
+    data.title = data.title || "";
+    data.tags = data.tags || "";
     try {
-      const autoFilledData = await populateWithAI(data);
+      const { settings } = req.app.locals;
+      const provider = await ai.resolveProvider(req.publishing, config, () =>
+        settings.getSecret(req.user.id, ai.AI_KEY_FIELD),
+      );
+      const autoFilledData = await ai.populateWithAI(data, provider);
       res.render("index", { ...autoFilledData, suggested: true });
     } catch (error) {
-      console.error(error);
-      res.render("index", { ...data, error: `Could not generate title/tags: ${error.message}` });
+      const message = ai.errorMessage(error);
+      console.error("AI suggestion failed:", message); //not the error: it can carry the response
+      res.render("index", { ...data, error: `Could not generate title/tags: ${message}` });
     }
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
