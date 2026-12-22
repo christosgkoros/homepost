@@ -1,5 +1,4 @@
-const config = require("../config");
-
+// Shares a published note on the networks the signed-in user has connected (today: Mastodon).
 const TIMEOUT_MS = 5000;
 
 // An error whose message is safe to show the user and to log (no tokens, no response bodies)
@@ -11,37 +10,44 @@ function mastodonStatus(data, link) {
   return link ? `${note}\n\n${link}` : note;
 }
 
-// A target posts one note and resolves to the post's URL, or throws
-function mastodonTarget({ host, token }) {
+/**
+ * A target posts one note and resolves to the post's URL, or throws. It posts through
+ * util/mastodon.js, so the user's instance is only ever reached through safeFetch (no
+ * redirects). The token is read only when posting, so a storage or decryption failure is a
+ * failed post, never a failed publish.
+ * @param {object} options
+ * @param {string} options.instance the user's instance origin, e.g. "https://mastodon.social"
+ * @param {() => Promise<string|null>} options.getToken
+ * @param {{ postStatus: Function }} options.client util/mastodon.js's createMastodonClient()
+ */
+function mastodonTarget({ instance, getToken, client }) {
   return {
     network: "Mastodon",
-    async post(data, link, { signal } = {}) {
-      const body = new URLSearchParams();
-      body.append("status", mastodonStatus(data, link));
-      const response = await fetch(`${host}/api/v1/statuses`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Authorization: `Bearer ${token}`,
-        },
-        body,
-        redirect: "follow",
-        signal,
-      });
-      if (!response.ok) throw new PostError(`HTTP ${response.status}`);
-      const { url } = await response.json();
-      return url;
+    async post(data, link) {
+      const token = await getToken();
+      if (!token) throw new PostError("Not connected");
+      try {
+        const { url } = await client.postStatus(instance, token, mastodonStatus(data, link));
+        return url;
+      } catch (err) {
+        // The user sees the HTTP status only; anything else gets the generic message
+        if (Number.isInteger(err?.status)) throw new PostError(`HTTP ${err.status}`);
+        throw err;
+      }
     },
   };
 }
 
-// The networks configured today; Mastodon comes from MASTODON_* until #20 makes it per user
-function configuredTargets(cfg = config) {
-  const targets = [];
-  if (cfg.mastodon_host && cfg.mastodon_token) {
-    targets.push(mastodonTarget({ host: cfg.mastodon_host, token: cfg.mastodon_token }));
-  }
-  return targets;
+/**
+ * The networks this user has connected; none when they haven't connected Mastodon.
+ * @param {string} userId
+ * @param {{ store: object, client: object }} deps store is db/mastodon.js, client util/mastodon.js
+ */
+async function userTargets(userId, { store, client }) {
+  const connection = await store.getConnection(userId);
+  if (!connection) return [];
+  const getToken = () => store.getToken(userId);
+  return [mastodonTarget({ instance: connection.instance, getToken, client })];
 }
 
 // Only https links are shown, so a network can't hand back a javascript: URL
@@ -94,4 +100,4 @@ async function postEverywhere(data, link, targets, { timeoutMs = TIMEOUT_MS } = 
   });
 }
 
-module.exports = { postEverywhere, configuredTargets, mastodonTarget, PostError };
+module.exports = { postEverywhere, userTargets, mastodonTarget, PostError };

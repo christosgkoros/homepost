@@ -8,7 +8,6 @@ const request = require("supertest");
 const { createSetupRouter } = require("./setup");
 const indexRouter = require("./index");
 const github = require("../util/github");
-const social = require("../util/social");
 const { commitAuthor } = indexRouter;
 
 const user = { id: "1", githubUserId: "42", login: "mona", name: "Mona" };
@@ -41,6 +40,7 @@ function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) 
   app.set("view engine", "pug");
   app.locals.settings = settings;
   app.locals.githubApp = githubApp;
+  app.locals.mastodonStore = { getConnection: async () => null, getToken: async () => null };
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
     req.user = user;
@@ -180,18 +180,18 @@ describe("publishing", () => {
     });
     const { app } = buildApp({ settings });
     const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
+    const postStatus = vi.fn(async () => ({ id: "1" }));
     vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.spyOn(social, "configuredTargets").mockReturnValue([
-      social.mastodonTarget({ host: "https://m.example", token: "t" }),
-    ]);
+    app.locals.mastodonStore = {
+      getConnection: async () => ({ instance: "https://m.example", handle: "@mona@m.example" }),
+      getToken: async () => "t",
+    };
+    app.locals.mastodonClient = { postStatus };
     const res = await request(app)
       .post("/")
       .type("form")
       .send({ note: "Hi there", title: "Hello world", tags: "a", source: "" });
-    const status = fetch.mock.calls[0][1].body.get("status");
+    const status = postStatus.mock.calls[0][2];
     vi.restoreAllMocks();
     return { res, commitFile, status };
   }
