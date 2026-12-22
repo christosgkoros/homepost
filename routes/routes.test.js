@@ -23,6 +23,9 @@ function buildApp() {
   app.set("trust proxy", 1);
   app.set("views", path.join(import.meta.dirname, "..", "views"));
   app.set("view engine", "pug");
+  // As in production: without it every render recompiles the template, and the rate-limit
+  // tests render the composer hundreds of times
+  app.set("view cache", true);
   app.locals.settings = { get: async () => ({ installationId: "1", repoId: "2" }) };
   app.locals.mastodonStore = noMastodon;
   app.use(express.urlencoded({ extended: false }));
