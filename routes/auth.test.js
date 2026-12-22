@@ -7,6 +7,7 @@ const session = require("express-session");
 const request = require("supertest");
 const { Passport } = require("passport");
 const { configurePassport } = require("../auth/passport");
+const { sessionOptions } = require("../auth/session");
 const { createAuthRouter } = require("./auth");
 
 const TOKEN = "ghu_secret-user-token";
@@ -67,7 +68,8 @@ function buildApp({ fetch, users = memoryUsers(), allowed = [] }) {
   const store = new session.MemoryStore();
   const passport = configurePassport(new Passport(), users);
   const app = express();
-  app.use(session({ secret: "test", store, resave: false, saveUninitialized: false }));
+  // The app's own session options; over supertest's plain http "auto" leaves out Secure
+  app.use(session(sessionOptions({ secret: "test", store, production: false })));
   app.use(passport.initialize());
   app.use(passport.session());
   const config = {
