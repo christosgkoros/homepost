@@ -2,7 +2,9 @@
 
 Write a short note, let AI suggest a title and tags, commit it to a [Hugo](https://gohugo.io/) blog's GitHub repository and share it on Mastodon.
 
-You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML front matter under `content/notes/` in your blog repository as a single commit, then posts the note and its link to your Mastodon account.
+You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML or YAML front matter under your content folder (`content/notes/` by default) in your blog repository as a single commit, on your chosen branch or the repository's default branch, then posts the note and its link to your Mastodon account. Drafts are committed with `draft: true` and get no link. These are per-user settings with the defaults above; draft mode is off by default.
+
+The post link comes from your URL template, which can use `{yyyy}`, `{mm}`, `{dd}` and `{slug}`. Without one it is `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.
 
 Today publishing is still single-user: the blog repository, Mastodon account and AI key all come from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions.
 
@@ -55,6 +57,7 @@ Stop the database with `docker compose down` (add `-v` to delete its data).
 | `COMMIT_SHA`             | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                |
 | `GITHUB_ALLOWED_LOGINS`  | Comma-separated GitHub logins allowed to sign in. Empty lets anyone sign in.                                                                                          |
 | `GITHUB_APP_PRIVATE_KEY` | The GitHub App's private key (PEM). Publishing mints short-lived tokens with it, limited to the user's chosen repo. Set the App's setup URL to `<host>/setup/github`. |
+| `HUGO_HOST`              | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                     |
 
 ## Scripts
 

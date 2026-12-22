@@ -12,12 +12,29 @@ describe("createSettings", () => {
   });
 
   it("maps the row, with bigints as strings", async () => {
-    const pool = fakePool([{ installation_id: "99", repo_id: "7", repo_full_name: "mona/blog" }]);
+    const pool = fakePool([
+      {
+        installation_id: "99",
+        repo_id: "7",
+        repo_full_name: "mona/blog",
+        content_dir: "posts",
+        front_matter: "yaml",
+        url_template: null,
+        branch: "live",
+        draft: true,
+      },
+    ]);
     expect(await createSettings(pool).get("1")).toEqual({
       installationId: "99",
       repoId: "7",
       repoFullName: "mona/blog",
+      contentDir: "posts",
+      frontMatter: "yaml",
+      urlTemplate: null,
+      branch: "live",
+      draft: true,
     });
+    expect(pool.queries[0].sql).toMatch(/content_dir, front_matter, url_template,\s+branch, draft/);
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 

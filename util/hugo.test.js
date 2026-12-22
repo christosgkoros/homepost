@@ -1,9 +1,8 @@
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Load the CommonJS modules with Node's require so they share one config and github module
+// Load the CommonJS modules with Node's require so they share one github module
 const require = createRequire(import.meta.url);
-const config = require("../config");
 const github = require("./github");
 const { publishNote, formatOutput } = require("./hugo");
 
@@ -31,6 +30,21 @@ function frontMatter(output) {
 }
 
 describe("formatOutput", () => {
+  it("writes the same TOML bytes as before, and TOML is the default", () => {
+    const expected = `+++
+  title = "Hello world"
+  date = "2026-01-05T09:03:00.000Z"
+  tags = ["hugo","notes"]
+  draft = false
++++
+A note
+
+https://example.com/source
+`;
+    expect(formatOutput(note, false)).toBe(expected);
+    expect(formatOutput(note, false, "toml")).toBe(expected);
+  });
+
   it("writes title, date, tags and draft as front matter, then the note and source", () => {
     const { fields, body } = frontMatter(formatOutput(note, false));
 
@@ -57,22 +71,59 @@ describe("formatOutput", () => {
   });
 });
 
+describe("formatOutput as YAML", () => {
+  it("writes the same fields between --- fences", () => {
+    expect(formatOutput(note, true, "yaml")).toBe(`---
+title: "Hello world"
+date: "2026-01-05T09:03:00.000Z"
+tags: ["hugo", "notes"]
+draft: true
+---
+A note
+
+https://example.com/source
+`);
+  });
+
+  it.each([
+    ['Say "hi"', '"Say \\"hi\\""'],
+    ["Title: with colon", '"Title: with colon"'],
+    ["two\nlines\r\n", '"two\\nlines\\r\\n"'],
+    ["--- fence\n---", '"--- fence\\n---"'],
+    ["back\\slash # not a comment", '"back\\\\slash # not a comment"'],
+    ["nul\u0000 bell\u0007 esc\u001b tab\t", '"nul\\u0000 bell\\u0007 esc\\u001b tab\\t"'],
+    ["del\u007f next\u0085 sep\u2028\u2029", '"del\\u007f next\\u0085 sep\\u2028\\u2029"'],
+    ["\ufeffbom", '"\\ufeffbom"'],
+  ])("escapes %j as one double-quoted line", (title, expected) => {
+    const lines = formatOutput({ ...note, title }, false, "yaml").split("\n");
+    expect(lines[0]).toBe("---");
+    expect(lines[1]).toBe(`title: ${expected}`);
+    expect(lines[2]).toMatch(/^date: /);
+    // Only printable ASCII is left, and it reads back as the original title
+    expect(expected).toMatch(/^[\x20-\x7e]+$/);
+    expect(JSON.parse(expected)).toBe(title);
+  });
+
+  it("escapes tags the same way", () => {
+    const output = formatOutput({ ...note, tags: 'a"b c:d' }, false, "yaml");
+    expect(output.split("\n")[3]).toBe('tags: ["a\\"b", "c:d"]');
+  });
+});
+
 describe("publishNote", () => {
-  const draftMode = config.hugo_draft_mode;
+  const toml = { contentDir: "content/notes", frontMatter: "toml", draft: false };
 
   afterEach(() => {
-    config.hugo_draft_mode = draftMode;
     vi.restoreAllMocks();
   });
 
   it("commits the note under content/notes/YYYY/MM/DD/<slug>.md with the title as the message", async () => {
-    config.hugo_draft_mode = "false";
     const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({ ok: true });
     const data = { ...note, title: "Don't panic: v1.0!", date: new Date(2026, 0, 5, 9, 3) };
 
     const target = { repo: "o/blog", token: "ghs_x", author: { name: "Mona", email: "m@x" } };
 
-    await expect(publishNote(data, target)).resolves.toEqual({ ok: true });
+    await expect(publishNote(data, target, toml)).resolves.toEqual({ ok: true });
 
     expect(commitFile).toHaveBeenCalledTimes(1);
     const [path, content, message, passedTarget] = commitFile.mock.calls[0];
@@ -82,12 +133,14 @@ describe("publishNote", () => {
     expect(message).toBe("Don't panic: v1.0!");
   });
 
-  it("marks the note as a draft when HUGO_DRAFT_MODE is true", async () => {
-    config.hugo_draft_mode = "true";
+  it("uses the user's folder, format and draft setting", async () => {
     const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };
 
-    await publishNote(note);
+    await publishNote(data, {}, { contentDir: "blog/posts", frontMatter: "yaml", draft: true });
 
-    expect(frontMatter(commitFile.mock.calls[0][1]).fields.draft).toBe("true");
+    const [path, content] = commitFile.mock.calls[0];
+    expect(path).toBe("blog/posts/2026/01/05/hello-world.md");
+    expect(content).toBe(formatOutput(data, true, "yaml"));
   });
 });

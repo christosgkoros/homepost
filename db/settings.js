@@ -1,4 +1,5 @@
-// Each user's publishing settings: the App installation and the one repo notes go to
+// Each user's publishing settings: the App installation, the one repo notes go to, and how
+// notes are written there (util/publishing.js fills in defaults for empty values)
 function createSettings(pool) {
   function db() {
     if (!pool) throw new Error("Settings need a database: set DATABASE_URL");
@@ -8,15 +9,21 @@ function createSettings(pool) {
   return {
     async get(userId) {
       const { rows } = await db().query(
-        "SELECT installation_id, repo_id, repo_full_name FROM settings WHERE user_id = $1",
+        `SELECT installation_id, repo_id, repo_full_name, content_dir, front_matter, url_template,
+           branch, draft FROM settings WHERE user_id = $1`,
         [userId],
       );
       if (!rows[0]) return null;
-      const { installation_id, repo_id, repo_full_name } = rows[0];
+      const row = rows[0];
       return {
-        installationId: installation_id && String(installation_id),
-        repoId: repo_id && String(repo_id),
-        repoFullName: repo_full_name,
+        installationId: row.installation_id && String(row.installation_id),
+        repoId: row.repo_id && String(row.repo_id),
+        repoFullName: row.repo_full_name,
+        contentDir: row.content_dir,
+        frontMatter: row.front_matter,
+        urlTemplate: row.url_template,
+        branch: row.branch,
+        draft: row.draft,
       };
     },
 

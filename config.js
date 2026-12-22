@@ -19,8 +19,7 @@ const config = {
   production: process.env.NODE_ENV === "production",
   kms_key_name: process.env.KMS_KEY_NAME, //projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>
   local_master_key: process.env.LOCAL_MASTER_KEY, //32 bytes, base64; development and tests only
-  hugo_host: process.env.HUGO_HOST,
-  hugo_draft_mode: process.env.DRAFT_MODE,
+  hugo_host: process.env.HUGO_HOST, //default post URL template: <HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/
   mastodon_host: process.env.MASTODON_HOST,
   mastodon_token: process.env.MASTODON_TOKEN,
   openai_token: process.env.OPENAI_TOKEN,

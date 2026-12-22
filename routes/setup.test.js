@@ -163,8 +163,63 @@ describe("publishing", () => {
       repo: "mona/b",
       token: "ghs_repo-token",
       author: { name: "Mona", email: "42+mona@users.noreply.github.com" },
+      branch: "",
     });
+    expect(commitFile.mock.calls[0][0]).toMatch(/^content\/notes\/\d{4}\/\d\d\/\d\d\/hi\.md$/);
+    expect(commitFile.mock.calls[0][1]).toMatch(/^\+\+\+\n/);
     vi.restoreAllMocks();
+  });
+
+  async function publishWith(saved) {
+    const settings = memorySettings({
+      installationId: "99",
+      repoId: "7",
+      repoFullName: "mona/b",
+      ...saved,
+    });
+    const { app } = buildApp({ settings });
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ note: "Hi there", title: "Hello world", tags: "a", source: "" });
+    const status = fetch.mock.calls[0][1].body.get("status");
+    vi.restoreAllMocks();
+    return { res, commitFile, status };
+  }
+
+  it("publishes with the user's folder, format, branch and URL template", async () => {
+    const { res, commitFile, status } = await publishWith({
+      contentDir: "blog/posts",
+      frontMatter: "yaml",
+      urlTemplate: "https://b.example/{yyyy}/{slug}/",
+      branch: "live",
+      draft: false,
+    });
+    const [path, content, , target] = commitFile.mock.calls[0];
+    expect(path).toMatch(/^blog\/posts\/\d{4}\/\d\d\/\d\d\/hello-world\.md$/);
+    const year = path.split("/")[2];
+    expect(content).toMatch(/^---\ntitle: "Hello world"\n/);
+    expect(content).toContain("draft: false\n");
+    expect(target.branch).toBe("live");
+    const link = `https://b.example/${year}/hello-world/`;
+    expect(status).toBe(`Hi there\n\n${link}`);
+    expect(res.text).toContain(`href="${link}"`);
+  });
+
+  it("commits drafts with draft = true and links them nowhere", async () => {
+    const { res, commitFile, status } = await publishWith({
+      urlTemplate: "https://b.example/{slug}/",
+      draft: true,
+    });
+    expect(commitFile.mock.calls[0][1]).toContain("draft = true\n");
+    expect(status).toBe("Hi there");
+    expect(res.text).toContain("Saved as a draft");
+    expect(res.text).not.toContain("https://b.example/");
   });
 
   it("falls back to the login when the user has no name", () => {

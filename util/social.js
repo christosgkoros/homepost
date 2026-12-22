@@ -1,19 +1,14 @@
 const config = require("../config");
-const { createDatePath, formatTitle } = require("./formatting");
 
-function post(data) {
-  return postToMastodon(data);
+// link is the post's URL (util/publishing.js postUrl); without one only the note is posted
+function post(data, link) {
+  return postToMastodon(data, link);
 }
 
-function postToMastodon(data) {
-  const datePath = createDatePath(data.date);
-  const formattedTitle = formatTitle(data.title);
-
+function postToMastodon(data, link) {
   const note = data.note.length > 450 ? `${data.note.substring(0, 447)}...` : data.note;
 
-  const status = `${note}
-  
-  ${config.hugo_host}/notes/${datePath}/${formattedTitle}/`;
+  const status = link ? `${note}\n\n${link}` : note;
 
   const urlencoded = new URLSearchParams();
   urlencoded.append("status", status);
