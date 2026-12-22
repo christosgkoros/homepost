@@ -2,7 +2,7 @@ const config = require("../config");
 const { createDatePath, formatTitle } = require("./formatting");
 
 function post(data) {
-  postToMastodon(data);
+  return postToMastodon(data);
 }
 
 function postToMastodon(data) {
@@ -28,10 +28,17 @@ function postToMastodon(data) {
     redirect: "follow",
   };
 
-  fetch(`${config.mastodon_host}/api/v1/statuses`, requestOptions)
-    .then((response) => response.text())
-    .then((result) => console.log(result))
-    .catch((error) => console.error(error));
+  // Log only the outcome: the response body holds the account's details
+  return fetch(`${config.mastodon_host}/api/v1/statuses`, requestOptions)
+    .then(async (response) => {
+      if (!response.ok) {
+        console.error(`Mastodon post failed: HTTP ${response.status}`);
+        return;
+      }
+      const { id } = await response.json();
+      console.log(`Posted to Mastodon: status ${id} (HTTP ${response.status})`);
+    })
+    .catch((error) => console.error(`Mastodon post failed: ${error.message}`));
 }
 
 module.exports = post;

@@ -43,7 +43,6 @@ ${data.note}`,
     },
   });
   const result = JSON.parse(chatCompletion.choices[0].message.content);
-  console.log(result);
 
   if (data.title === "") {
     data.title = result.title;
