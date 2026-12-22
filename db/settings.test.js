@@ -37,6 +37,7 @@ describe("createSettings", () => {
         repo_id: "7",
         repo_full_name: "mona/blog",
         content_dir: "posts",
+        path_template: "{slug}.md",
         front_matter: "yaml",
         url_template: null,
         branch: "live",
@@ -50,6 +51,7 @@ describe("createSettings", () => {
       repoId: "7",
       repoFullName: "mona/blog",
       contentDir: "posts",
+      pathTemplate: "{slug}.md",
       frontMatter: "yaml",
       urlTemplate: null,
       branch: "live",
@@ -58,7 +60,7 @@ describe("createSettings", () => {
       blogDescription: null,
     });
     expect(pool.queries[0].sql).toMatch(
-      /content_dir, front_matter, url_template,\s+branch, draft, ai_model, blog_description/,
+      /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
@@ -94,13 +96,15 @@ describe("createSettings", () => {
     expect(pool.queries[0].params).toEqual(["99", ["7", "8"]]);
   });
 
-  it("saves publishing settings, storing an empty branch as NULL", async () => {
+  it("saves publishing settings, storing an empty branch and path template as NULL", async () => {
     const pool = fakePool();
     const values = { contentDir: "posts", frontMatter: "yaml", urlTemplate: "", branch: "" };
     await createSettings(pool).savePublishing("1", { ...values, draft: true });
+    await createSettings(pool).savePublishing("1", { ...values, pathTemplate: "{slug}.md" });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
-    expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1/);
-    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true]);
+    expect(pool.queries[0].sql).toMatch(/path_template = \$7 WHERE user_id = \$1/);
+    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true, null]);
+    expect(pool.queries[1].params[6]).toBe("{slug}.md");
   });
 
   it("saves the content folder picked on /setup/content", async () => {

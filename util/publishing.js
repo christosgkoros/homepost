@@ -5,6 +5,14 @@ const DEFAULT_CONTENT_DIR = "content/notes";
 const PLACEHOLDER = /\{(\w*)\}/g;
 const PLACEHOLDERS = ["yyyy", "mm", "dd", "slug"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
+const DEFAULT_PATH_TEMPLATE = "{yyyy}/{mm}/{dd}/{slug}.md";
+// The file layouts offered on /settings; anything else is a custom template
+const PATH_PRESETS = [
+  { template: DEFAULT_PATH_TEMPLATE, label: "By date (default)" },
+  { template: "{slug}.md", label: "Flat" },
+  { template: "{slug}/index.md", label: "Page bundle" },
+  { template: "{yyyy}-{mm}-{dd}-{slug}.md", label: "Date-prefixed" },
+];
 
 // Without a saved template, links follow the HUGO_HOST pattern of the single-user setup
 function defaultUrlTemplate(host) {
@@ -16,6 +24,7 @@ function defaultUrlTemplate(host) {
 function publishingSettings(row, config) {
   return {
     contentDir: row?.contentDir || DEFAULT_CONTENT_DIR,
+    pathTemplate: row?.pathTemplate || DEFAULT_PATH_TEMPLATE,
     frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : "toml",
     urlTemplate: row?.urlTemplate ?? defaultUrlTemplate(config.hugo_host),
     branch: row?.branch || "",
@@ -23,16 +32,51 @@ function publishingSettings(row, config) {
   };
 }
 
-function notePath(contentDir, date, title) {
-  return `${contentDir}/${createDatePath(date)}/${formatTitle(title)}.md`;
-}
-
 // Fills {yyyy}, {mm}, {dd} and {slug}; unknown placeholders become empty
-function postUrl(template, date, title) {
-  if (!template) return "";
+function fillTemplate(template, date, title, encode = (value) => value) {
   const [yyyy, mm, dd] = createDatePath(date).split("/");
   const values = { yyyy, mm, dd, slug: formatTitle(title) };
-  return template.replace(PLACEHOLDER, (_, name) => encodeURIComponent(values[name] ?? ""));
+  return template.replace(PLACEHOLDER, (_, name) => encode(values[name] ?? ""));
+}
+
+// A NULL or empty template means the default layout. The same title on the same day gives the
+// same path, so publishing it again updates the file.
+function notePath(contentDir, pathTemplate, date, title) {
+  return `${contentDir}/${fillTemplate(pathTemplate || DEFAULT_PATH_TEMPLATE, date, title)}`;
+}
+
+// Each preset with the path a note titled "My note" would get today
+function pathLayouts(contentDir, date = new Date()) {
+  return PATH_PRESETS.map((preset) => ({
+    ...preset,
+    example: notePath(contentDir, preset.template, date, "My note"),
+  }));
+}
+
+function postUrl(template, date, title) {
+  if (!template) return "";
+  return fillTemplate(template, date, title, encodeURIComponent);
+}
+
+// Known placeholders only, needs {slug}, ends in .md; relative, with no empty, . or .. segments
+// and only contentDirError's characters outside the placeholders
+function pathTemplateError(template) {
+  if (!template) return "Enter a file layout, such as {slug}.md.";
+  if (template.length > 200) return "The file layout is too long.";
+  const unknown = [...template.matchAll(PLACEHOLDER)].find((m) => !PLACEHOLDERS.includes(m[1]));
+  if (unknown) return `Unknown placeholder ${unknown[0]}: use {yyyy}, {mm}, {dd} and {slug}.`;
+  if (!template.includes("{slug}")) return "The file layout must include {slug}.";
+  if (!template.endsWith(".md")) return "The file layout must end in .md.";
+  if (template.startsWith("/")) return "The file layout must be relative (no leading /).";
+  const segments = template.split("/");
+  if (segments.some((s) => s === "." || s === "..")) {
+    return "The file layout can't contain . or .. segments.";
+  }
+  if (segments.some((s) => s === "")) return "The file layout can't contain empty segments (//).";
+  if (!/^[A-Za-z0-9._/-]*$/.test(template.replace(PLACEHOLDER, ""))) {
+    return "Use placeholders, letters, digits, dots, dashes and underscores, separated by slashes.";
+  }
+  return null;
 }
 
 // Relative, no leading /, no . or .. segments, plain characters only
@@ -103,8 +147,12 @@ function suggestedContentDir(folders, current) {
 // The settings form body, trimmed and validated: { values, errors }
 function parseSettingsForm(body) {
   const text = (name) => formText(body, name);
+  const preset = text("path_preset");
+  const custom = preset === "custom";
+  const isPreset = PATH_PRESETS.some((p) => p.template === preset);
   const values = {
     contentDir: chosenContentDir(body),
+    pathTemplate: custom ? text("path_template") : preset,
     frontMatter: text("front_matter"),
     urlTemplate: text("url_template"),
     branch: text("branch"),
@@ -112,6 +160,7 @@ function parseSettingsForm(body) {
   };
   const errors = [
     contentDirError(values.contentDir),
+    custom ? pathTemplateError(values.pathTemplate) : isPreset ? null : "Choose a file layout.",
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
@@ -124,9 +173,13 @@ module.exports = {
   OTHER_DIR,
   chosenContentDir,
   suggestedContentDir,
+  DEFAULT_PATH_TEMPLATE,
+  PATH_PRESETS,
   defaultUrlTemplate,
   publishingSettings,
   contentDirError,
+  pathTemplateError,
+  pathLayouts,
   urlTemplateError,
   branchError,
   parseSettingsForm,

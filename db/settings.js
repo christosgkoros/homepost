@@ -18,8 +18,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
   return {
     async get(userId) {
       const { rows } = await db().query(
-        `SELECT installation_id, repo_id, repo_full_name, content_dir, front_matter, url_template,
-           branch, draft, ai_model, blog_description FROM settings WHERE user_id = $1`,
+        `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
+           url_template, branch, draft, ai_model, blog_description FROM settings WHERE user_id = $1`,
         [userId],
       );
       if (!rows[0]) return null;
@@ -29,6 +29,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         repoId: row.repo_id && String(row.repo_id),
         repoFullName: row.repo_full_name,
         contentDir: row.content_dir,
+        pathTemplate: row.path_template,
         frontMatter: row.front_matter,
         urlTemplate: row.url_template,
         branch: row.branch,
@@ -91,11 +92,15 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     },
 
     // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch
-    async savePublishing(userId, { contentDir, frontMatter, urlTemplate, branch, draft }) {
+    // and an empty path template the default file layout
+    async savePublishing(
+      userId,
+      { contentDir, pathTemplate, frontMatter, urlTemplate, branch, draft },
+    ) {
       await db().query(
         `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
-           draft = $6 WHERE user_id = $1`,
-        [userId, contentDir, frontMatter, urlTemplate, branch || null, draft],
+           draft = $6, path_template = $7 WHERE user_id = $1`,
+        [userId, contentDir, frontMatter, urlTemplate, branch || null, draft, pathTemplate || null],
       );
     },
 

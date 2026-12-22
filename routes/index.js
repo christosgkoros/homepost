@@ -6,8 +6,10 @@ const social = require("../util/social");
 // Called through the module object so tests can replace populateWithAI
 const ai = require("../util/ai");
 const {
+  DEFAULT_CONTENT_DIR,
   publishingSettings,
   parseSettingsForm,
+  pathLayouts,
   postUrl,
   suggestedContentDir,
 } = require("../util/publishing");
@@ -212,14 +214,13 @@ const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const { folders, listingError } = await contentFolders(req);
+  const contentDir = values.contentDir ?? suggestedContentDir(folders, req.publishing.contentDir);
   res.render("settings", {
     pageTitle: "Settings",
-    values: {
-      ...values,
-      contentDir: values.contentDir ?? suggestedContentDir(folders, req.publishing.contentDir),
-    },
+    values: { ...values, contentDir },
     folders,
     listingError,
+    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)

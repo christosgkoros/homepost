@@ -69,6 +69,8 @@ async function tokenFrom(agent) {
 
 const VALID = {
   content_dir: "content/posts/",
+  path_preset: "{slug}/index.md",
+  path_template: "",
   front_matter: "yaml",
   url_template: "https://blog.example/{yyyy}/{mm}/{dd}/{slug}/",
   branch: "live",
@@ -117,7 +119,15 @@ describe("/settings", () => {
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe("/settings?saved");
     expect(updates).toEqual([
-      ["1", "content/posts", "yaml", "https://blog.example/{yyyy}/{mm}/{dd}/{slug}/", "live", true],
+      [
+        "1",
+        "content/posts",
+        "yaml",
+        "https://blog.example/{yyyy}/{mm}/{dd}/{slug}/",
+        "live",
+        true,
+        "{slug}/index.md",
+      ],
     ]);
 
     const page = await request(signedIn()).get("/settings?saved");
@@ -127,7 +137,42 @@ describe("/settings", () => {
   it("saves an empty branch as the default branch and an empty template as no links", async () => {
     const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
     expect(res.status).toBe(302);
-    expect(updates).toEqual([["1", "content/posts", "yaml", "", null, false]]);
+    expect(updates).toEqual([["1", "content/posts", "yaml", "", null, false, "{slug}/index.md"]]);
+  });
+
+  it("offers the file layouts with example paths, the default checked for a NULL layout", async () => {
+    const res = await request(signedIn()).get("/settings");
+    const [yyyy, mm, dd] = [
+      new Date().getFullYear(),
+      new Date().getMonth() + 1,
+      new Date().getDate(),
+    ]
+      .map(String)
+      .map((v) => v.padStart(2, "0"));
+    expect(res.text).toMatch(/value="\{yyyy\}\/\{mm\}\/\{dd\}\/\{slug\}\.md" checked/);
+    for (const preset of ["{slug}.md", "{slug}/index.md", "{yyyy}-{mm}-{dd}-{slug}.md"]) {
+      expect(res.text).toContain(`name="path_preset" value="${preset}"`);
+    }
+    expect(res.text).toContain(`content/notes/${yyyy}/${mm}/${dd}/my-note.md`);
+    expect(res.text).toContain("content/notes/my-note.md");
+    expect(res.text).toContain("content/notes/my-note/index.md");
+    expect(res.text).toContain(`content/notes/${yyyy}-${mm}-${dd}-my-note.md`);
+    expect(res.text).toMatch(/value="custom">/);
+  });
+
+  it("shows a saved custom layout in the custom field", async () => {
+    settingsRow.path_template = "{yyyy}/{slug}.md";
+    settingsRow.content_dir = "posts";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/value="custom" checked/);
+    expect(res.text).toContain('name="path_template" value="{yyyy}/{slug}.md"');
+    expect(res.text).toContain("posts/my-note/index.md");
+  });
+
+  it("saves a custom layout", async () => {
+    const res = await save({ ...VALID, path_preset: "custom", path_template: "{yyyy}/{slug}.md" });
+    expect(res.status).toBe(302);
+    expect(updates[0][6]).toBe("{yyyy}/{slug}.md");
   });
 
   it("lets a user whose repo was removed still edit settings", async () => {
@@ -141,6 +186,7 @@ describe("/settings", () => {
     ["content_dir", "./notes", "contain . or .. segments"],
     ["content_dir", "content//notes", "separated by single slashes"],
     ["content_dir", "", "Enter a content folder"],
+    ["path_preset", "{title}.md", "Choose a file layout"],
     ["front_matter", "json", "Choose TOML or YAML"],
     ["url_template", "http://blog.example/{slug}/", "must be an https URL"],
     ["url_template", "https://blog.example/{year}/{slug}/", "Unknown placeholder {year}"],
@@ -222,6 +268,15 @@ describe("/settings", () => {
       expect(res.text).toMatch(/name="content_dir_other" value="a\/..\/b"/);
       expect(updates).toEqual([]);
     });
+  });
+
+  it("rejects an invalid custom layout and keeps it in the field", async () => {
+    const res = await save({ ...VALID, path_preset: "custom", path_template: "../{slug}.md" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("contain . or .. segments");
+    expect(res.text).toMatch(/value="custom" checked/);
+    expect(res.text).toContain('name="path_template" value="../{slug}.md"');
+    expect(updates).toEqual([]);
   });
 
   it("refuses a POST without the CSRF token and saves nothing", async () => {
