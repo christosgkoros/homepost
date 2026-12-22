@@ -31,6 +31,8 @@ const { createWebhookRouter } = require("./routes/webhooks");
 const mastodonRouter = require("./routes/mastodon");
 const { createMastodonStore } = require("./db/mastodon");
 const { createMastodonClient } = require("./util/mastodon");
+const accountRouter = require("./routes/account");
+const { createAccount } = require("./db/account");
 
 const users = createUsers(getPool(config.database_url));
 configurePassport(passport, users);
@@ -47,6 +49,7 @@ app.locals.settings = settings; //used by routes/index.js
 app.locals.githubApp = githubApp;
 app.locals.mastodonStore = mastodonStore; //used by routes/index.js and routes/mastodon.js
 app.locals.mastodonClient = createMastodonClient({ apps: mastodonStore });
+app.locals.account = createAccount(getPool(config.database_url)); //used by routes/account.js
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
 
 //GitHub webhooks: no session, and the raw body for the signature check, so before any body parser
@@ -82,6 +85,7 @@ app.use(express.static(path.join(__dirname, "public")));
 app.use(csrfProtection); //after the body parsers, before every route (/webhooks is above, HMAC-checked)
 
 app.use("/settings/mastodon", mastodonRouter);
+app.use("/account", accountRouter);
 app.use("/", indexRouter);
 app.use("/auth", createAuthRouter({ config, users }));
 app.use("/setup", createSetupRouter({ config, settings, githubApp }));

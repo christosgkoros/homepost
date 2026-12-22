@@ -78,3 +78,10 @@ block content
             span Your server's address, or your handle such as @you@mastodon.social.
         .composer-actions
           button.button.button-primary(type="submit") Connect Mastodon
+
+  section.composer#account(aria-labelledby="account-title")
+    .composer-head
+      h2#account-title Delete account
+      p.muted Revoke your connections and delete everything this service holds about you.
+    .composer-actions
+      a.button(href="/account/delete") Delete account
