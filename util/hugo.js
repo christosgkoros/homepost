@@ -17,7 +17,8 @@ ${data.source}
 `;
 }
 
-async function publishNote(data) {
+// target is { repo, token, author }, see github.commitFile
+async function publishNote(data, target) {
   const NOTES_LOCATION = "content/notes";
   const DRAFT_MODE = config.hugo_draft_mode === "true";
 
@@ -31,6 +32,7 @@ async function publishNote(data) {
     `${NOTES_LOCATION}/${datePath}/${formattedTitle}.md`,
     output,
     data.title,
+    target,
   );
 }
 

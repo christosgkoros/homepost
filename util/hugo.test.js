@@ -70,10 +70,13 @@ describe("publishNote", () => {
     const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({ ok: true });
     const data = { ...note, title: "Don't panic: v1.0!", date: new Date(2026, 0, 5, 9, 3) };
 
-    await expect(publishNote(data)).resolves.toEqual({ ok: true });
+    const target = { repo: "o/blog", token: "ghs_x", author: { name: "Mona", email: "m@x" } };
+
+    await expect(publishNote(data, target)).resolves.toEqual({ ok: true });
 
     expect(commitFile).toHaveBeenCalledTimes(1);
-    const [path, content, message] = commitFile.mock.calls[0];
+    const [path, content, message, passedTarget] = commitFile.mock.calls[0];
+    expect(passedTarget).toBe(target);
     expect(path).toBe("content/notes/2026/01/05/dont-panic-v1-0.md");
     expect(content).toBe(formatOutput(data, false));
     expect(message).toBe("Don't panic: v1.0!");

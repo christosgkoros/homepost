@@ -15,6 +15,26 @@ const LOGIN_ERRORS = {
   github: "GitHub sign-in didn't work. Try again in a moment.",
 };
 
+// Commits are authored by the signed-in user, with their GitHub noreply address
+function commitAuthor(user) {
+  return {
+    name: user.name || user.login,
+    email: `${user.githubUserId}+${user.login}@users.noreply.github.com`,
+  };
+}
+
+// Until the user has installed the App and picked a repo, send them to set it up.
+// app.locals.settings is db/settings.js (set in app.js, stubbed in tests).
+async function hasRepo(req, res, next) {
+  try {
+    req.publishing = await req.app.locals.settings.get(req.user.id);
+    if (!req.publishing?.repoId) return res.redirect("/setup");
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 router.get("/login", limiters.signIn, function (req, res) {
   if (req.isAuthenticated()) {
     return res.redirect("/");
@@ -27,12 +47,12 @@ router.get("/login", limiters.signIn, function (req, res) {
 });
 
 /* GET home page. */
-router.get("/", limiters.pages, isAuthenticated, function (req, res) {
+router.get("/", limiters.pages, isAuthenticated, hasRepo, function (req, res) {
   res.render("index", { title: "", note: "", tags: "", source: "" });
 });
 
 // Route to handle form submission
-router.post("/", limiters.pages, isAuthenticated, limiters.publish, async (req, res) => {
+router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, async (req, res) => {
   let date = new Date();
 
   let data = {
@@ -58,7 +78,12 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, async (req, 
     }
   } else {
     try {
-      await publishNote(data);
+      const { installationId, repoId, repoFullName } = req.publishing;
+      await publishNote(data, {
+        repo: repoFullName,
+        token: await req.app.locals.githubApp.repoToken({ installationId, repoId }),
+        author: commitAuthor(req.user),
+      });
     } catch (error) {
       console.error(error);
       return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
@@ -76,3 +101,4 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, async (req, 
 });
 
 module.exports = router;
+module.exports.commitAuthor = commitAuthor;

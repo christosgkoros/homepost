@@ -1,0 +1,133 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+const require = createRequire(import.meta.url);
+const express = require("express");
+const request = require("supertest");
+const { createSetupRouter } = require("./setup");
+const indexRouter = require("./index");
+const github = require("../util/github");
+const { commitAuthor } = indexRouter;
+
+const user = { id: "1", githubUserId: "42", login: "mona", name: "Mona" };
+
+function memorySettings(initial) {
+  let row = initial;
+  return {
+    get row() {
+      return row;
+    },
+    get: async () => row || null,
+    saveInstallation: async (userId, installationId) => {
+      row = { installationId, repoId: null, repoFullName: null };
+    },
+    saveRepo: async (userId, repo) => {
+      row = { ...row, repoId: String(repo.id), repoFullName: repo.fullName };
+    },
+  };
+}
+
+function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) {
+  const githubApp = {
+    listRepos: vi.fn(async () => repos),
+    getInstallationAccount: vi.fn(async () => account),
+    repoToken: vi.fn(async () => "ghs_repo-token"),
+  };
+  const app = express();
+  app.set("views", path.join(import.meta.dirname, "..", "views"));
+  app.set("view engine", "pug");
+  app.locals.settings = settings;
+  app.locals.githubApp = githubApp;
+  app.use(express.urlencoded({ extended: false }));
+  app.use((req, res, next) => {
+    req.user = user;
+    req.isAuthenticated = () => true;
+    next();
+  });
+  app.use("/", indexRouter);
+  app.use(
+    "/setup",
+    createSetupRouter({ config: { github_app_slug: "notes" }, settings, githubApp }),
+  );
+  return { app, githubApp };
+}
+
+describe("setup", () => {
+  it("sends a user with no installation from / to the App's install page", async () => {
+    const { app } = buildApp({ settings: memorySettings() });
+    expect((await request(app).get("/")).headers.location).toBe("/setup");
+    const res = await request(app).get("/setup");
+    expect(res.headers.location).toBe("https://github.com/apps/notes/installations/new");
+  });
+
+  it("records the installation from the setup callback and picks the only repo", async () => {
+    const settings = memorySettings();
+    const { app, githubApp } = buildApp({ settings, repos: [{ id: 7, fullName: "mona/blog" }] });
+
+    const res = await request(app).get("/setup/github?installation_id=99&setup_action=install");
+    expect(res.headers.location).toBe("/setup");
+    expect(githubApp.getInstallationAccount).toHaveBeenCalledWith("99");
+    expect(settings.row.installationId).toBe("99");
+
+    expect((await request(app).get("/setup")).headers.location).toBe("/");
+    expect(settings.row).toEqual({ installationId: "99", repoId: "7", repoFullName: "mona/blog" });
+  });
+
+  it("refuses an installation on someone else's account", async () => {
+    const settings = memorySettings();
+    const { app } = buildApp({ settings, account: { id: 1000, type: "User" } });
+    const res = await request(app).get("/setup/github?installation_id=99");
+    expect(res.status).toBe(403);
+    expect(settings.row).toBeUndefined();
+  });
+
+  it("lets the user pick one of several repos, and only one the installation covers", async () => {
+    const settings = memorySettings({ installationId: "99" });
+    const repos = [
+      { id: 7, fullName: "mona/blog" },
+      { id: 8, fullName: "mona/other" },
+    ];
+    const { app } = buildApp({ settings, repos });
+
+    const page = await request(app).get("/setup");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("mona/other");
+
+    await request(app).post("/setup").type("form").send({ repo_id: "123" });
+    expect(settings.row.repoId).toBeUndefined();
+
+    const res = await request(app).post("/setup").type("form").send({ repo_id: "8" });
+    expect(res.headers.location).toBe("/");
+    expect(settings.row).toMatchObject({ repoId: "8", repoFullName: "mona/other" });
+  });
+});
+
+describe("publishing", () => {
+  it("commits to the chosen repo with a repo token, authored by the user", async () => {
+    const settings = memorySettings({ installationId: "99", repoId: "7", repoFullName: "mona/b" });
+    const { app, githubApp } = buildApp({ settings });
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    // The Mastodon post after publishing goes nowhere
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 500 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ note: "Hi", title: "Hi", tags: "a", source: "" });
+
+    expect(res.status).toBe(200);
+    expect(githubApp.repoToken).toHaveBeenCalledWith({ installationId: "99", repoId: "7" });
+    expect(commitFile.mock.calls[0][3]).toEqual({
+      repo: "mona/b",
+      token: "ghs_repo-token",
+      author: { name: "Mona", email: "42+mona@users.noreply.github.com" },
+    });
+    vi.restoreAllMocks();
+  });
+
+  it("falls back to the login when the user has no name", () => {
+    expect(commitAuthor({ githubUserId: "5", login: "x", name: null }).name).toBe("x");
+  });
+});

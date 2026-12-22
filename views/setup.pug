@@ -1,0 +1,19 @@
+extends layout
+
+block content
+  form.composer(action="/setup" method="POST")
+    .composer-head
+      h1 Choose your blog
+      if repos.length
+        p.muted Notes are committed to this repository.
+      else
+        p.muted The app can't see any repository yet.
+    each repo, i in repos
+      .field
+        label
+          input(type="radio" name="repo_id" value=repo.id required checked=i === 0)
+          |  #{repo.fullName}
+    .composer-actions
+      if repos.length
+        button.button.button-primary(type="submit") Use this repository
+      a.button(href=installUrl) Change repository access on GitHub

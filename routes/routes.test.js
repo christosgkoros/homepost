@@ -20,6 +20,7 @@ function buildApp() {
   app.set("trust proxy", 1);
   app.set("views", path.join(import.meta.dirname, "..", "views"));
   app.set("view engine", "pug");
+  app.locals.settings = { get: async () => ({ installationId: "1", repoId: "2" }) };
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
     const id = req.get("x-test-user");
