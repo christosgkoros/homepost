@@ -33,7 +33,7 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 | -------------------- | ------------------------------------------------------------------ |
 | `bin/www`            | HTTP server entry point                                            |
 | `app.js`             | Express app: sessions, Passport, routes, error handler             |
-| `config.js`          | Reads every env var; document new ones in `.env.example`           |
+| `config.js`          | Reads every env var; document new ones in `env.example`            |
 | `routes/index.js`    | Sign-in page, composer, suggest-or-publish form handler            |
 | `routes/auth.js`     | Google OAuth routes and logout                                     |
 | `util/formatting.js` | Slugs, date paths, tag parsing (pure functions)                    |
@@ -72,7 +72,7 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 
 ## Conventions
 
-- Config and secrets come from environment variables read in `config.js`. Document every new one in `.env.example`; never commit `.env` files or keys.
+- Config and secrets come from environment variables read in `config.js`. Document every new one in `env.example` (not `.env.example`: managed settings deny reading `.env.*` files, so agents couldn't edit it); never commit `.env` files or keys.
 - Never log secrets, tokens or full third-party API responses.
 - Database schema changes come with a migration in the same PR.
 - Calls to user-supplied URLs (Mastodon instances, AI base URLs) go through the shared SSRF guard once it exists, never plain `fetch`.

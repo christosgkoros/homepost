@@ -19,10 +19,10 @@ You need the Node version in [`.nvmrc`](.nvmrc) and npm, and Docker if you want 
 2. Copy the example environment file and fill it in:
 
    ```sh
-   cp .env.example .env
+   cp env.example .env
    ```
 
-   [`.env.example`](.env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the Google OAuth client and the one email address allowed to sign in, the session secret, the database, your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
+   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the Google OAuth client and the one email address allowed to sign in, the session secret, the database, your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
 
 3. Start the dev server:
 

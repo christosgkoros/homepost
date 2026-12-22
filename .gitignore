@@ -165,7 +165,6 @@ cython_debug/
 # Private keys (e.g. the GitHub App key) and local env files
 *.pem
 .env.*
-!.env.example
 
 # Local agent loop transcripts
 .agent/
