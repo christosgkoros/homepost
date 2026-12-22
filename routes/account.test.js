@@ -32,6 +32,7 @@ beforeEach(() => {
     if (sql.includes("FROM settings")) {
       return { rows: [{ installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" }] };
     }
+    if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
     throw new Error(`Unexpected query in test: ${sql}`);
   });
   vi.spyOn(console, "error").mockImplementation(() => {});

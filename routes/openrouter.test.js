@@ -1,0 +1,295 @@
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const require = createRequire(import.meta.url);
+const express = require("express");
+const request = require("supertest");
+
+// The real app.js with Postgres stubbed for users (as in routes/mastodon.test.js), and the
+// settings store, Mastodon store and OpenRouter client replaced on app.locals
+const config = require("../config");
+config.express_session_secret = "test-secret";
+config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connected: query is stubbed
+const { getPool } = require("../db/pool");
+const { OpenRouterError, codeChallenge } = require("../util/openrouter");
+const { LIMITS, limiters } = require("../util/rateLimit");
+const app = require("../app");
+
+const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
+const KEY = "sk-or-v1-secret-key";
+const CALLBACK = /^http:\/\/127\.0\.0\.1:\d+\/settings\/openrouter\/callback$/;
+
+let session;
+let storedKey;
+let settings;
+let client;
+const realLocals = { ...app.locals };
+
+beforeEach(async () => {
+  await limiters.openrouter.resetKey(`user:${USER.id}`);
+  vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql) => {
+    if (sql.includes("FROM users")) return { rows: [USER] };
+    throw new Error(`Unexpected query in test: ${sql}`);
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  session = { passport: { user: USER.id }, save: (done) => done() };
+  storedKey = null;
+  settings = {
+    get: vi.fn(async () => ({ installationId: "7", repoId: "8", repoFullName: "mona/blog" })),
+    getOpenRouterKey: vi.fn(async () => storedKey),
+    hasOpenRouterKey: vi.fn(async () => Boolean(storedKey)),
+    saveOpenRouterKey: vi.fn(async () => {}),
+    deleteOpenRouterKey: vi.fn(async () => {}),
+    clearAiModel: vi.fn(async () => {}),
+  };
+  client = {
+    authorizeUrl: vi.fn(
+      ({ callbackUrl, codeChallenge: challenge, state }) =>
+        `https://openrouter.ai/auth?${new URLSearchParams({ callback_url: callbackUrl, code_challenge: challenge, code_challenge_method: "S256", state })}`,
+    ),
+    exchangeCode: vi.fn(async () => KEY),
+    keyInfo: vi.fn(async () => ({ label: "Homepost", usage: 1.5, limit: null })),
+  };
+  app.locals.settings = settings;
+  app.locals.mastodonStore = { getConnection: vi.fn(async () => null) };
+  app.locals.openrouterClient = client;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  Object.assign(app.locals, realLocals);
+});
+
+// Every request shares one session, so the CSRF token and OAuth state carry over
+function signedIn() {
+  const outer = express();
+  outer.use((req, res, next) => {
+    req.session = session;
+    next();
+  });
+  outer.use(app);
+  return outer;
+}
+
+async function settingsPage(query = "") {
+  const page = await request(signedIn()).get(`/settings${query}`);
+  expect(page.status).toBe(200);
+  return page.text;
+}
+
+async function csrf() {
+  return (await settingsPage()).match(/name="_csrf" value="([\w-]+)"/)[1];
+}
+
+async function connect() {
+  const _csrf = await csrf();
+  return request(signedIn()).post("/settings/openrouter/connect").type("form").send({ _csrf });
+}
+
+const callback = (query) => request(signedIn()).get(`/settings/openrouter/callback?${query}`);
+
+async function started() {
+  await connect();
+  return session.openrouterOAuth.state;
+}
+
+describe("the AI section of /settings", () => {
+  it("explains billing and offers to connect when not connected", async () => {
+    const html = await settingsPage();
+    expect(html).toContain("billed to your OpenRouter credits");
+    expect(html).toContain("BYOK");
+    expect(html).toContain('action="/settings/openrouter/connect"');
+    expect(html).toContain("Connect OpenRouter");
+    expect(html).not.toContain("/settings/openrouter/disconnect");
+    expect(client.keyInfo).not.toHaveBeenCalled();
+  });
+
+  it("shows the key's label and usage, and a disconnect that links to OpenRouter", async () => {
+    storedKey = KEY;
+    client.keyInfo.mockResolvedValue({ label: "Homepost", usage: 1.5, limit: 10 });
+    const html = await settingsPage();
+    expect(client.keyInfo).toHaveBeenCalledWith(KEY);
+    expect(html).toContain("Connected to OpenRouter");
+    expect(html).toContain("<strong>Homepost</strong>");
+    expect(html).toContain("$1.50 of a $10.00 limit");
+    expect(html).toContain('action="/settings/openrouter/disconnect"');
+    expect(html).toContain("can only be revoked on OpenRouter");
+    expect(html).toContain('href="https://openrouter.ai/settings/keys"');
+    expect(html).not.toContain("Connect OpenRouter");
+  });
+
+  it("says plain Connected when the key check fails", async () => {
+    storedKey = KEY;
+    client.keyInfo.mockRejectedValue(new OpenRouterError("OpenRouter key check failed: HTTP 401"));
+    const html = await settingsPage();
+    expect(html).toContain("<p>Connected</p>");
+    expect(html).not.toContain("Connected to OpenRouter");
+    expect(html).toContain('action="/settings/openrouter/disconnect"');
+  });
+
+  it("never puts the key in the page", async () => {
+    storedKey = KEY;
+    client.keyInfo.mockResolvedValue({ label: KEY.slice(0, 12), usage: 0, limit: null });
+    const html = await settingsPage();
+    expect(html).not.toContain(KEY);
+  });
+
+  it.each([
+    ["connected", 'role="status">OpenRouter connected.'],
+    ["disconnected", "OpenRouter disconnected."],
+    ["state", 'role="alert">OpenRouter wasn\'t connected'],
+    ["failed", 'role="alert">Couldn\'t connect to OpenRouter'],
+  ])("shows the outcome %s", async (outcome, text) => {
+    expect(await settingsPage(`?openrouter=${outcome}`)).toContain(text);
+  });
+
+  it("ignores unknown outcomes", async () => {
+    expect(await settingsPage("?openrouter=toString")).not.toContain('role="alert"');
+  });
+});
+
+describe("POST /settings/openrouter/connect", () => {
+  it("keeps a one-time state and PKCE verifier, then redirects to OpenRouter", async () => {
+    const res = await connect();
+    expect(res.status).toBe(302);
+    const { state, codeVerifier } = session.openrouterOAuth;
+    expect(state).toMatch(/^[\w-]{43}$/);
+    expect(codeVerifier).toMatch(/^[\w-]{43}$/);
+    const location = new URL(res.headers.location);
+    expect(location.origin + location.pathname).toBe("https://openrouter.ai/auth");
+    expect(location.searchParams.get("state")).toBe(state);
+    expect(location.searchParams.get("callback_url")).toMatch(CALLBACK);
+    expect(location.searchParams.get("code_challenge")).toBe(codeChallenge(codeVerifier));
+  });
+
+  it("refuses a POST without the CSRF token", async () => {
+    await csrf();
+    const res = await request(signedIn()).post("/settings/openrouter/connect").type("form");
+    expect(res.status).toBe(403);
+    expect(client.authorizeUrl).not.toHaveBeenCalled();
+    expect(session.openrouterOAuth).toBeUndefined();
+  });
+});
+
+describe("GET /settings/openrouter/callback", () => {
+  it("exchanges the code, checks the key and stores it", async () => {
+    const state = await started();
+    const { codeVerifier } = session.openrouterOAuth;
+    const res = await callback(`code=the-code&state=${state}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?openrouter=connected");
+    expect(client.exchangeCode).toHaveBeenCalledWith({ code: "the-code", codeVerifier });
+    expect(client.keyInfo).toHaveBeenCalledWith(KEY);
+    expect(settings.saveOpenRouterKey).toHaveBeenCalledWith("1", KEY);
+    expect(session.openrouterOAuth).toBeUndefined();
+    expect(JSON.stringify(session)).not.toContain(KEY);
+  });
+
+  it("accepts each state only once", async () => {
+    const state = await started();
+    await callback(`code=the-code&state=${state}`);
+    const again = await callback(`code=the-code&state=${state}`);
+    expect(again.headers.location).toBe("/settings?openrouter=state");
+    expect(settings.saveOpenRouterKey).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a wrong state", "code=the-code&state=wrong"],
+    ["no state (as on denial)", "code=the-code"],
+    ["neither code nor state", ""],
+  ])("rejects %s and stores nothing", async (_, query) => {
+    await started();
+    const res = await callback(query);
+    expect(res.headers.location).toBe("/settings?openrouter=state");
+    expect(client.exchangeCode).not.toHaveBeenCalled();
+    expect(settings.saveOpenRouterKey).not.toHaveBeenCalled();
+    expect(session.openrouterOAuth).toBeUndefined();
+  });
+
+  it("rejects a callback that was never started", async () => {
+    const res = await callback("code=the-code&state=anything");
+    expect(res.headers.location).toBe("/settings?openrouter=state");
+    expect(settings.saveOpenRouterKey).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing code and stores nothing", async () => {
+    const state = await started();
+    const res = await callback(`state=${state}`);
+    expect(res.headers.location).toBe("/settings?openrouter=failed");
+    expect(client.exchangeCode).not.toHaveBeenCalled();
+    expect(settings.saveOpenRouterKey).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed exchange and stores nothing", async () => {
+    const state = await started();
+    client.exchangeCode.mockRejectedValue(
+      new OpenRouterError("OpenRouter code exchange failed: HTTP 403", { status: 403 }),
+    );
+    const res = await callback(`code=the-code&state=${state}`);
+    expect(res.headers.location).toBe("/settings?openrouter=failed");
+    expect(settings.saveOpenRouterKey).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("HTTP 403"));
+  });
+
+  it("stores nothing when the new key doesn't work", async () => {
+    const state = await started();
+    client.keyInfo.mockRejectedValue(new OpenRouterError("OpenRouter key check failed: HTTP 401"));
+    const res = await callback(`code=the-code&state=${state}`);
+    expect(res.headers.location).toBe("/settings?openrouter=failed");
+    expect(settings.saveOpenRouterKey).not.toHaveBeenCalled();
+  });
+
+  it("never logs the key", async () => {
+    const state = await started();
+    settings.saveOpenRouterKey.mockRejectedValue(new Error("database down"));
+    const res = await callback(`code=the-code&state=${state}`);
+    expect(res.headers.location).toBe("/settings?openrouter=failed");
+    const logged = JSON.stringify([console.error.mock.calls, console.log.mock.calls]);
+    expect(logged).not.toContain(KEY);
+  });
+});
+
+describe("POST /settings/openrouter/disconnect", () => {
+  beforeEach(() => {
+    storedKey = KEY;
+  });
+
+  it("deletes the stored key and the chosen model", async () => {
+    const _csrf = await csrf();
+    const res = await request(signedIn())
+      .post("/settings/openrouter/disconnect")
+      .type("form")
+      .send({ _csrf });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?openrouter=disconnected");
+    expect(settings.deleteOpenRouterKey).toHaveBeenCalledWith("1");
+    expect(settings.clearAiModel).toHaveBeenCalledWith("1");
+  });
+
+  it("refuses a POST without the CSRF token", async () => {
+    await csrf();
+    const res = await request(signedIn()).post("/settings/openrouter/disconnect").type("form");
+    expect(res.status).toBe(403);
+    expect(settings.deleteOpenRouterKey).not.toHaveBeenCalled();
+    expect(settings.clearAiModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("rate limiting", () => {
+  it("limits each user's OpenRouter requests", async () => {
+    for (let i = 0; i < LIMITS.openrouter.limit; i++) {
+      expect((await callback("state=x")).status).toBe(302);
+    }
+    const res = await callback("state=x");
+    expect(res.status).toBe(429);
+  });
+});
+
+describe("signed out", () => {
+  it("sends the callback to sign in", async () => {
+    const res = await request(app).get("/settings/openrouter/callback?code=x&state=y");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+  });
+});

@@ -46,6 +46,11 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       );
     },
 
+    // On disconnect: the chosen model goes with the key, the blog description stays
+    async clearAiModel(userId) {
+      await db().query("UPDATE settings SET ai_model = NULL WHERE user_id = $1", [userId]);
+    },
+
     // Whether a key is stored, without decrypting it (the composer only needs to know)
     async hasOpenRouterKey(userId) {
       const { rows } = await db().query("SELECT 1 FROM secrets WHERE user_id = $1 AND field = $2", [
