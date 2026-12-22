@@ -7,6 +7,7 @@ const populateWithAI = require("../util/ai");
 const { createDatePath, formatTitle } = require("../util/formatting");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
+const { installUrl } = require("../util/githubApp");
 
 const LOGIN_ERRORS = {
   account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
@@ -23,12 +24,24 @@ function commitAuthor(user) {
   };
 }
 
-// Until the user has installed the App and picked a repo, send them to set it up.
+// A new user is sent to set up the App. Once they had a repo and lost it (they uninstalled the
+// App or took the repo away, see routes/webhooks.js), the composer asks them to reconnect and
+// keeps what they typed instead of publishing.
 // app.locals.settings is db/settings.js (set in app.js, stubbed in tests).
 async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
-    if (!req.publishing?.repoId) return res.redirect("/setup");
+    if (!req.publishing) return res.redirect("/setup");
+    if (!req.publishing.repoId) {
+      const { title = "", note = "", tags = "", source = "" } = req.body || {};
+      return res.render("index", {
+        title,
+        note,
+        tags,
+        source,
+        reconnectUrl: installUrl(config.github_app_slug),
+      });
+    }
     next();
   } catch (err) {
     next(err);

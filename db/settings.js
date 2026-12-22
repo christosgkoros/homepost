@@ -37,6 +37,25 @@ function createSettings(pool) {
         fullName,
       ]);
     },
+
+    // The App was uninstalled or suspended: whoever used it has no installation or repo now
+    async clearInstallation(installationId) {
+      await db().query(
+        `UPDATE settings SET installation_id = NULL, repo_id = NULL, repo_full_name = NULL
+         WHERE installation_id = $1`,
+        [installationId],
+      );
+    },
+
+    // Repos were taken out of the installation: forget the selected one if it was among them
+    async removeRepos(installationId, repoIds) {
+      if (!repoIds.length) return;
+      await db().query(
+        `UPDATE settings SET repo_id = NULL, repo_full_name = NULL
+         WHERE installation_id = $1 AND repo_id = ANY($2::bigint[])`,
+        [installationId, repoIds.map(String)],
+      );
+    },
   };
 }
 

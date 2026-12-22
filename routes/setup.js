@@ -1,13 +1,14 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { limiters } = require("../util/rateLimit");
+const { installUrl: appInstallUrl } = require("../util/githubApp");
 
 // Connecting the blog: install the GitHub App, then pick the one repo notes are committed to
 function createSetupRouter({ config, settings, githubApp }) {
   const router = express.Router();
   router.use(limiters.pages, isAuthenticated);
 
-  const installUrl = `https://github.com/apps/${encodeURIComponent(config.github_app_slug || "")}/installations/new`;
+  const installUrl = appInstallUrl(config.github_app_slug);
 
   router.get("/", async (req, res, next) => {
     try {

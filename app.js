@@ -26,6 +26,7 @@ const { createUsers } = require("./db/users");
 const { createSettings } = require("./db/settings");
 const { createGitHubApp } = require("./util/githubApp");
 const { createSetupRouter } = require("./routes/setup");
+const { createWebhookRouter } = require("./routes/webhooks");
 
 const users = createUsers(getPool(config.database_url));
 configurePassport(passport, users);
@@ -39,6 +40,9 @@ const app = express();
 app.locals.settings = settings; //used by routes/index.js
 app.locals.githubApp = githubApp;
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
+
+//GitHub webhooks: no session, and the raw body for the signature check, so before any body parser
+app.use("/webhooks", createWebhookRouter({ secret: config.github_app_webhook_secret, settings }));
 
 //auth: sessions live in Postgres when DATABASE_URL is set, in memory otherwise
 app.use(

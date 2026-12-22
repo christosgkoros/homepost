@@ -80,4 +80,9 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
   };
 }
 
-module.exports = { createAppJwt, createGitHubApp };
+// Where the user installs the App, or changes which repos it can see
+function installUrl(slug) {
+  return `https://github.com/apps/${encodeURIComponent(slug || "")}/installations/new`;
+}
+
+module.exports = { createAppJwt, createGitHubApp, installUrl };

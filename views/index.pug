@@ -9,6 +9,13 @@ block content
       else
         p.muted Leave the title or tags empty and AI will suggest them.
 
+    if reconnectUrl
+      .alert(role="alert")
+        | Your blog's repository isn't connected any more, so notes can't be published.
+        |
+        a(href=reconnectUrl) Reconnect your repository
+        | .
+
     if error
       .alert(role="alert")= error
 
