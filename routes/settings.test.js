@@ -33,6 +33,7 @@ beforeEach(() => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
     if (sql.includes("FROM mastodon_connections")) return { rows: [] };
+    if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
       return { rows: [] };

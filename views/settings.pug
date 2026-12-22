@@ -67,6 +67,48 @@ block content
       button.button.button-primary(type="submit") Save settings
       a.button(href="/") Back to notes
 
+  section.composer#ai(aria-labelledby="ai-title")
+    .composer-head
+      h2#ai-title AI suggestions
+      p.muted Title and tag suggestions come from OpenRouter. They are billed to your OpenRouter credits, or to your own provider key through OpenRouter BYOK.
+
+    if openrouterError
+      .alert(role="alert")= openrouterError
+    else if openrouterNotice
+      p.muted(role="status")= openrouterNotice
+
+    if openrouter
+      if openrouter.info
+        p
+          | Connected to OpenRouter
+          if openrouter.info.label
+            |  with the key
+            strong= openrouter.info.label
+          | .
+        if typeof openrouter.info.usage === 'number'
+          p.muted
+            | Used so far: $#{openrouter.info.usage.toFixed(2)}
+            if typeof openrouter.info.limit === 'number'
+              |  of a $#{openrouter.info.limit.toFixed(2)} limit
+            | .
+      else
+        p Connected
+      form(action="/settings/openrouter/disconnect" method="POST")
+        input(type="hidden" name="_csrf" value=csrfToken)
+        .field-meta
+          span
+            | Disconnecting deletes the key here. It can only be revoked on OpenRouter, in
+            |
+            a(href="https://openrouter.ai/settings/keys" rel="noopener noreferrer" target="_blank") your API keys
+            | .
+        .composer-actions
+          button.button(type="submit") Disconnect
+    else
+      form(action="/settings/openrouter/connect" method="POST")
+        input(type="hidden" name="_csrf" value=csrfToken)
+        .composer-actions
+          button.button.button-primary(type="submit") Connect OpenRouter
+
   section.composer#mastodon(aria-labelledby="mastodon-title")
     .composer-head
       h2#mastodon-title Mastodon

@@ -31,6 +31,8 @@ const { createWebhookRouter } = require("./routes/webhooks");
 const mastodonRouter = require("./routes/mastodon");
 const { createMastodonStore } = require("./db/mastodon");
 const { createMastodonClient } = require("./util/mastodon");
+const openrouterRouter = require("./routes/openrouter");
+const { createOpenRouterClient } = require("./util/openrouter");
 const accountRouter = require("./routes/account");
 const { createAccount } = require("./db/account");
 
@@ -49,6 +51,7 @@ app.locals.settings = settings; //used by routes/index.js
 app.locals.githubApp = githubApp;
 app.locals.mastodonStore = mastodonStore; //used by routes/index.js and routes/mastodon.js
 app.locals.mastodonClient = createMastodonClient({ apps: mastodonStore });
+app.locals.openrouterClient = createOpenRouterClient(); //used by routes/openrouter.js
 app.locals.account = createAccount(getPool(config.database_url)); //used by routes/account.js
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
 
@@ -85,6 +88,7 @@ app.use(express.static(path.join(__dirname, "public")));
 app.use(csrfProtection); //after the body parsers, before every route (/webhooks is above, HMAC-checked)
 
 app.use("/settings/mastodon", mastodonRouter);
+app.use("/settings/openrouter", openrouterRouter);
 app.use("/account", accountRouter);
 app.use("/", indexRouter);
 app.use("/auth", createAuthRouter({ config, users }));

@@ -13,6 +13,8 @@ const LIMITS = {
   publish: { windowMs: FIFTEEN_MINUTES, limit: 30 },
   // Connecting or disconnecting Mastodon (each calls the instance), per signed-in user
   mastodon: { windowMs: FIFTEEN_MINUTES, limit: 20 },
+  // Connecting or disconnecting OpenRouter, per signed-in user
+  openrouter: { windowMs: FIFTEEN_MINUTES, limit: 20 },
 };
 
 const MESSAGE = "Too many requests. Wait a few minutes and try again.";
@@ -37,6 +39,11 @@ function createLimiters(limits = LIMITS) {
       ...common,
       ...limits.mastodon,
       // Runs after isAuthenticated, so there is always a user
+      keyGenerator: (req) => `user:${req.user.id}`,
+    }),
+    openrouter: rateLimit({
+      ...common,
+      ...limits.openrouter,
       keyGenerator: (req) => `user:${req.user.id}`,
     }),
   };
