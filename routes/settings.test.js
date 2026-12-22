@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql, params) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
+    if (sql.includes("FROM mastodon_connections")) return { rows: [] };
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
       return { rows: [] };

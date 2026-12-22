@@ -127,24 +127,49 @@ async function hasSettings(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
+    req.mastodonConnection = await req.app.locals.mastodonStore.getConnection(req.user.id);
     next();
   } catch (err) {
     next(err);
   }
 }
 
-function renderSettings(res, values, extra = {}) {
-  res.render("settings", { pageTitle: "Settings", values, ...extra });
+// Outcomes of routes/mastodon.js, which redirects to /settings?mastodon=<outcome>
+const MASTODON_ERRORS = {
+  instance: "Enter a Mastodon instance such as mastodon.social.",
+  state: "That Mastodon link expired or didn't come from here. Try again.",
+  denied: "Mastodon access wasn't granted, so nothing was connected.",
+  failed: "Couldn't connect to Mastodon. Check the instance and try again in a moment.",
+};
+const MASTODON_NOTICES = {
+  connected: "Mastodon connected.",
+  disconnected: "Mastodon disconnected.",
+};
+
+function renderSettings(req, res, values, extra = {}) {
+  const outcome = req.query.mastodon;
+  res.render("settings", {
+    pageTitle: "Settings",
+    values,
+    mastodonConnection: req.mastodonConnection,
+    mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
+    mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
+      ? MASTODON_NOTICES[outcome]
+      : undefined,
+    ...extra,
+  });
 }
 
 router.get("/settings", limiters.pages, isAuthenticated, hasSettings, (req, res) => {
-  renderSettings(res, publishingSettings(req.publishing, config), { saved: "saved" in req.query });
+  renderSettings(req, res, publishingSettings(req.publishing, config), {
+    saved: "saved" in req.query,
+  });
 });
 
 // Invalid input re-renders what was typed, with the errors, and saves nothing
 router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   const { values, errors } = parseSettingsForm(req.body);
-  if (errors.length) return renderSettings(res.status(400), values, { errors });
+  if (errors.length) return renderSettings(req, res.status(400), values, { errors });
   try {
     await req.app.locals.settings.savePublishing(req.user.id, values);
     res.redirect("/settings?saved");

@@ -11,6 +11,8 @@ const LIMITS = {
   pages: { windowMs: FIFTEEN_MINUTES, limit: 300 },
   // Suggest (AI call) or publish (commit), per signed-in user
   publish: { windowMs: FIFTEEN_MINUTES, limit: 30 },
+  // Connecting or disconnecting Mastodon (each calls the instance), per signed-in user
+  mastodon: { windowMs: FIFTEEN_MINUTES, limit: 20 },
 };
 
 const MESSAGE = "Too many requests. Wait a few minutes and try again.";
@@ -28,6 +30,12 @@ function createLimiters(limits = LIMITS) {
     publish: rateLimit({
       ...common,
       ...limits.publish,
+      // Runs after isAuthenticated, so there is always a user
+      keyGenerator: (req) => `user:${req.user.id}`,
+    }),
+    mastodon: rateLimit({
+      ...common,
+      ...limits.mastodon,
       // Runs after isAuthenticated, so there is always a user
       keyGenerator: (req) => `user:${req.user.id}`,
     }),

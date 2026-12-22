@@ -61,32 +61,35 @@ async function tokenFrom(agent) {
 }
 
 describe("CSRF across the app", () => {
-  it.each(["/", "/setup", "/auth/logout"])(
-    "rejects a signed-out POST %s, with or without a token",
-    async (path) => {
-      for (const body of [{}, { _csrf: "forged" }]) {
-        const res = await request(app).post(path).type("form").send(body);
-        expect(res.status).toBe(403);
-        expect(res.text).toContain("Reload the page");
-      }
-    },
-  );
+  const POSTS = [
+    "/",
+    "/setup",
+    "/auth/logout",
+    "/settings",
+    "/settings/mastodon/connect",
+    "/settings/mastodon/disconnect",
+  ];
 
-  it.each(["/", "/setup", "/auth/logout"])(
-    "rejects a signed-in POST %s without the session's token",
-    async (path) => {
-      const agent = signedIn();
-      await tokenFrom(agent);
-      const missing = await request(agent).post(path).type("form").send({ note: "" });
-      expect(missing.status).toBe(403);
-      const forged = await request(agent)
-        .post(path)
-        .type("form")
-        .send({ _csrf: "a".repeat(43) });
-      expect(forged.status).toBe(403);
-      expect(forged.text).toContain("Reload the page");
-    },
-  );
+  it.each(POSTS)("rejects a signed-out POST %s, with or without a token", async (path) => {
+    for (const body of [{}, { _csrf: "forged" }]) {
+      const res = await request(app).post(path).type("form").send(body);
+      expect(res.status).toBe(403);
+      expect(res.text).toContain("Reload the page");
+    }
+  });
+
+  it.each(POSTS)("rejects a signed-in POST %s without the session's token", async (path) => {
+    const agent = signedIn();
+    await tokenFrom(agent);
+    const missing = await request(agent).post(path).type("form").send({ note: "" });
+    expect(missing.status).toBe(403);
+    const forged = await request(agent)
+      .post(path)
+      .type("form")
+      .send({ _csrf: "a".repeat(43) });
+    expect(forged.status).toBe(403);
+    expect(forged.text).toContain("Reload the page");
+  });
 
   it("puts the token in the composer and the sign-out form", async () => {
     const agent = signedIn();

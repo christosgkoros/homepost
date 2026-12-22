@@ -1,0 +1,101 @@
+const express = require("express");
+const { isAuthenticated } = require("../auth/isAuthenticated");
+const { createState, stateMatches } = require("../auth/github");
+const { normaliseInstance } = require("../util/mastodon");
+const { limiters } = require("../util/rateLimit");
+
+// Connecting a Mastodon account from /settings, through OAuth with the write:statuses scope.
+// app.locals.mastodonStore is db/mastodon.js and app.locals.mastodonClient is util/mastodon.js
+// (set in app.js, stubbed in tests). Tokens are never logged or put in the session; errors from
+// util/mastodon.js carry no bodies or tokens, so their messages are safe to log.
+const router = express.Router();
+router.use(limiters.pages, isAuthenticated, limiters.mastodon);
+
+// Owner decision: built from the request host, as routes/auth.js does
+const redirectUri = (req) => `${req.protocol}://${req.get("host")}/settings/mastodon/callback`;
+
+const back = (res, outcome) => res.redirect(`/settings?mastodon=${outcome}`);
+
+router.post("/connect", async (req, res) => {
+  const { mastodonClient: client } = req.app.locals;
+  let instance;
+  try {
+    instance = normaliseInstance(req.body.instance);
+  } catch {
+    return back(res, "instance");
+  }
+  let app;
+  try {
+    app = await client.registerApp(instance, redirectUri(req));
+  } catch (err) {
+    console.error(`Mastodon connect failed: ${err.message}`);
+    return back(res, "failed");
+  }
+  const state = createState();
+  req.session.mastodonOAuth = { state, instance };
+  req.session.save((err) => {
+    if (err) {
+      console.error(`Mastodon connect failed: ${err.message}`);
+      return back(res, "failed");
+    }
+    res.redirect(
+      client.authorizeUrl(instance, {
+        clientId: app.clientId,
+        redirectUri: redirectUri(req),
+        state,
+      }),
+    );
+  });
+});
+
+router.get("/callback", async (req, res) => {
+  const { mastodonClient: client, mastodonStore: store } = req.app.locals;
+  const pending = req.session.mastodonOAuth;
+  delete req.session.mastodonOAuth; //each state is good for one callback only
+  if (!pending || !stateMatches(pending.state, req.query.state)) return back(res, "state");
+  if (req.query.error === "access_denied") return back(res, "denied");
+  if (req.query.error || typeof req.query.code !== "string") return back(res, "failed");
+
+  const { instance } = pending;
+  let app;
+  let token;
+  try {
+    app = await client.registerApp(instance, redirectUri(req)); //the one stored at connect
+    token = await client.exchangeCode(instance, {
+      ...app,
+      redirectUri: redirectUri(req),
+      code: req.query.code,
+    });
+    const account = await client.verifyCredentials(instance, token);
+    await store.saveConnection(req.user.id, { instance, handle: account.handle, token });
+  } catch (err) {
+    console.error(`Mastodon connect failed: ${err.message}`);
+    // Nothing was stored, so don't leave a working token behind at the instance either
+    if (token) await client.revokeToken(instance, { ...app, token }).catch(() => {});
+    return back(res, "failed");
+  }
+  back(res, "connected");
+});
+
+// Revoking is best effort: the connection is deleted even when the instance can't be reached
+router.post("/disconnect", async (req, res, next) => {
+  const { mastodonClient: client, mastodonStore: store } = req.app.locals;
+  try {
+    const connection = await store.getConnection(req.user.id);
+    if (connection) {
+      try {
+        const token = await store.getToken(req.user.id);
+        const app = await store.findApp(connection.instance, redirectUri(req));
+        if (token && app) await client.revokeToken(connection.instance, { ...app, token });
+      } catch (err) {
+        console.error(`Mastodon token revocation failed: ${err.message}`);
+      }
+      await store.deleteConnection(req.user.id);
+    }
+    back(res, "disconnected");
+  } catch (err) {
+    next(err);
+  }
+});
+
+module.exports = router;
