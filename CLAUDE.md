@@ -44,14 +44,15 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 
 ## Commands
 
-| Task                                        | Command                                  |
-| ------------------------------------------- | ---------------------------------------- |
-| Dev server (needs a filled-in `.env`)       | `npm start` (http://localhost:3000)      |
-| All checks (run before saying you are done) | `npm run check`                          |
-| Tests                                       | `npm test` (watch: `npm run test:watch`) |
-| Lint                                        | `npm run lint`                           |
-| Format                                      | `npm run format`                         |
-| Production image                            | `docker build .`                         |
+| Task                                        | Command                                                |
+| ------------------------------------------- | ------------------------------------------------------ |
+| Dev server (needs a filled-in `.env`)       | `npm start` (http://localhost:3000)                    |
+| All checks (run before saying you are done) | `npm run check`                                        |
+| Tests                                       | `npm test` (watch: `npm run test:watch`)               |
+| Lint                                        | `npm run lint`                                         |
+| Format                                      | `npm run format`                                       |
+| Production image                            | `docker build .`                                       |
+| Agent loop (see below)                      | `npm run agent -- [--once] [--no-merge] [--issue <n>]` |
 
 ## How to work in this repo
 
@@ -77,13 +78,15 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 - Calls to user-supplied URLs (Mastodon instances, AI base URLs) go through the shared SSRF guard once it exists, never plain `fetch`.
 - Prefer the platform (`fetch`, `node:crypto`) and existing dependencies over new packages. Say why in the PR when you add one.
 
-## Unattended runs (the Agent workflow)
+## Unattended runs (the local agent loop)
 
-`.github/workflows/agent.yml` picks up open `task` issues that the owner opened, one at a time, and runs Claude on them with no one watching. When you run there:
+`npm run agent` (`scripts/agent-loop.mjs`) works through open `task` issues that the owner opened, one at a time, in this folder. For each one it starts a fresh headless Claude Code session (project settings only) on an `agent/issue-<n>-<time>` branch, waits for CI, starts a fix session when CI fails (up to 3 times), and squash-merges the PR itself when CI is green, it changes no protected path and it stays under 600 changed lines. Claude never merges. When you run there:
 
 - Nobody approves a plan: write it in the PR description instead of waiting.
 - Work on the branch you were given, open the PR with `Closes #<issue>`, and fill in the PR template honestly. A PR that passes CI is merged without review.
-- If the task is unclear, too big for one PR, or needs changes to `.github/`, `.claude/`, this file, the `Dockerfile`, secrets or real infrastructure (GitHub App settings, Cloud Run, KMS, the database), comment on the issue and stop instead.
+- If the task is unclear, too big for one PR, or needs changes to `.github/`, `.claude/`, this file, `scripts/agent-loop.mjs`, the `Dockerfile`, secrets or real infrastructure (GitHub App settings, Cloud Run, KMS, the database), comment on the issue and stop instead.
+
+Anything the loop won't finish gets the `needs-human` label and a comment. Remove the label to let it try again; add it to a PR to stop it merging. Transcripts go to `.agent/logs/` (gitignored).
 
 ## Boundaries
 

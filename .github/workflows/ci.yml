@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch: # the Agent workflow re-runs CI after updating a branch
+  workflow_dispatch: # re-run CI by hand on any branch
 
 concurrency:
   group: ci-${{ github.ref }}
