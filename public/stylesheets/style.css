@@ -529,6 +529,15 @@ kbd {
   color: var(--success);
 }
 
+.done-list li.failed {
+  color: var(--danger);
+}
+
+.done-list li.failed::before {
+  content: "✗";
+  color: var(--danger);
+}
+
 .done-actions {
   display: flex;
   flex-direction: column;

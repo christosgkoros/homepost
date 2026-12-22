@@ -2,7 +2,8 @@ const express = require("express");
 const router = express.Router();
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
-const post = require("../util/social");
+// Called through the module object so tests can replace configuredTargets
+const social = require("../util/social");
 const populateWithAI = require("../util/ai");
 const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
 const config = require("../config");
@@ -109,12 +110,14 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     }
     // Drafts aren't on the site yet, so they get no link anywhere
     const link = settings.draft ? "" : postUrl(settings.urlTemplate, data.date, data.title);
-    post(data, link);
+    // Awaited: on Cloud Run, work left running after the response may never finish
+    const posts = await social.postEverywhere(data, link, social.configuredTargets());
     res.render("success", {
       pageTitle: "Published",
       published: data,
       draft: settings.draft,
       postUrl: link,
+      posts,
     });
   }
 });
