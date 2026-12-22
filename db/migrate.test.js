@@ -107,8 +107,10 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     );
     expect(rows.map((row) => row.table_name)).toEqual([
       "schema_migrations",
+      "secrets",
       "session",
       "settings",
+      "user_keys",
       "users",
     ]);
   });
