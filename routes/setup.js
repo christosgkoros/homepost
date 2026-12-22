@@ -2,7 +2,12 @@ const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { limiters } = require("../util/rateLimit");
 const { installUrl: appInstallUrl } = require("../util/githubApp");
-const { chosenContentDir, contentDirError, suggestedContentDir } = require("../util/publishing");
+const {
+  chosenContentDir,
+  contentDirError,
+  contentDirOptions,
+  suggestedContentDir,
+} = require("../util/publishing");
 
 const LISTING_ERROR = "Couldn't read the repository's folders. Type the folder notes go to.";
 
@@ -89,9 +94,9 @@ function createSetupRouter({ config, settings, githubApp }) {
     res.render("setup-content", {
       pageTitle: "Where should notes go?",
       repoFullName: current.repoFullName,
-      folders,
+      folders: contentDirOptions(folders),
       listingError,
-      value: value ?? suggestedContentDir(folders, current.contentDir),
+      value: value ?? suggestedContentDir(current.contentDir),
       errors,
     });
   }

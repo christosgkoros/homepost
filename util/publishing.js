@@ -1,7 +1,8 @@
 const { createDatePath, formatTitle } = require("./formatting");
 
 const FRONT_MATTER = ["toml", "yaml"];
-const DEFAULT_CONTENT_DIR = "content/notes";
+// Hugo's own content root: the suggested folder, and always offered in the folder choice
+const DEFAULT_CONTENT_DIR = "content";
 const PLACEHOLDER = /\{(\w*)\}/g;
 const PLACEHOLDERS = ["yyyy", "mm", "dd", "slug"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -81,7 +82,7 @@ function pathTemplateError(template) {
 
 // Relative, no leading /, no . or .. segments, plain characters only
 function contentDirError(dir) {
-  if (!dir || dir.length > 200) return "Enter a content folder, such as content/notes.";
+  if (!dir || dir.length > 200) return "Enter a content folder, such as content or content/posts.";
   if (dir.startsWith("/")) return "The content folder must be relative (no leading /).";
   const segments = dir.split("/");
   if (segments.some((s) => s === "." || s === "..")) {
@@ -133,15 +134,24 @@ const OTHER_DIR = "_other";
 function chosenContentDir(body) {
   const choice = formText(body, "content_dir");
   const dir = !choice || choice === OTHER_DIR ? formText(body, "content_dir_other") : choice;
-  return dir.replace(/\/+$/, "");
+  return trimTrailingSlashes(dir);
 }
 
-// What the folder choice starts with: the saved folder if there is one, else the default only
-// when the repo has it or has no folders to pick from
-function suggestedContentDir(folders, current) {
-  if (current) return current;
-  if (!folders.length || folders.includes(DEFAULT_CONTENT_DIR)) return DEFAULT_CONTENT_DIR;
-  return "";
+// A loop, not /\/+$/, which backtracks polynomially on long runs of slashes
+function trimTrailingSlashes(text) {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
+// The folders offered: Hugo's content root first, then the repo's folders under it
+function contentDirOptions(folders) {
+  return [DEFAULT_CONTENT_DIR, ...folders.filter((folder) => folder !== DEFAULT_CONTENT_DIR)];
+}
+
+// What the folder choice starts with: the saved folder if there is one, else Hugo's content root
+function suggestedContentDir(current) {
+  return current || DEFAULT_CONTENT_DIR;
 }
 
 // The settings form body, trimmed and validated: { values, errors }
@@ -172,6 +182,7 @@ module.exports = {
   DEFAULT_CONTENT_DIR,
   OTHER_DIR,
   chosenContentDir,
+  contentDirOptions,
   suggestedContentDir,
   DEFAULT_PATH_TEMPLATE,
   PATH_PRESETS,

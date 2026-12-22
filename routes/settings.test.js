@@ -107,7 +107,7 @@ describe("/settings", () => {
     config.hugo_host = host;
     expect(res.status).toBe(200);
     expect(res.text).toContain("<title>Settings · Note taker</title>");
-    expect(res.text).toContain('value="content/notes"');
+    expect(res.text).toMatch(/value="content" checked/);
     expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
     expect(res.text).toMatch(/value="toml" checked/);
     expect(res.text).toMatch(/<input type="hidden" name="_csrf" value="[\w-]{43}">/);
@@ -153,10 +153,10 @@ describe("/settings", () => {
     for (const preset of ["{slug}.md", "{slug}/index.md", "{yyyy}-{mm}-{dd}-{slug}.md"]) {
       expect(res.text).toContain(`name="path_preset" value="${preset}"`);
     }
-    expect(res.text).toContain(`content/notes/${yyyy}/${mm}/${dd}/my-note.md`);
-    expect(res.text).toContain("content/notes/my-note.md");
-    expect(res.text).toContain("content/notes/my-note/index.md");
-    expect(res.text).toContain(`content/notes/${yyyy}-${mm}-${dd}-my-note.md`);
+    expect(res.text).toContain(`content/${yyyy}/${mm}/${dd}/my-note.md`);
+    expect(res.text).toContain("content/my-note.md");
+    expect(res.text).toContain("content/my-note/index.md");
+    expect(res.text).toContain(`content/${yyyy}-${mm}-${dd}-my-note.md`);
     expect(res.text).toMatch(/value="custom">/);
   });
 
@@ -233,12 +233,13 @@ describe("/settings", () => {
       expect(res.text).toMatch(/name="content_dir_other" value="content\/later"/);
     });
 
-    it("suggests nothing for a NULL folder when the repo has no content/notes", async () => {
+    it("suggests the content root for a NULL folder, listed before the repo's folders", async () => {
       listContentFolders.mockResolvedValue(["content/blog"]);
       const res = await request(signedIn()).get("/settings");
-      expect(checked(res.text).filter((v) => v.startsWith("content") || v === "_other")).toEqual(
-        [],
-      );
+      expect(checked(res.text).filter((v) => v.startsWith("content") || v === "_other")).toEqual([
+        "content",
+      ]);
+      expect(res.text).toContain('value="content/blog"');
     });
 
     it("saves a listed folder or a typed one", async () => {
@@ -248,7 +249,7 @@ describe("/settings", () => {
       expect(updates.map((params) => params[1])).toEqual(["content/blog", "content/new"]);
     });
 
-    it("falls back to a text field when the listing fails", async () => {
+    it("still offers the content root and a typed folder when the listing fails", async () => {
       settingsRow.content_dir = "content/posts";
       vi.spyOn(console, "error").mockImplementation(() => {});
       listContentFolders.mockRejectedValue(new Error("GitHub GET /x failed: 502"));
@@ -256,7 +257,8 @@ describe("/settings", () => {
       expect(res.status).toBe(200);
       expect(res.text).toMatch(/Couldn.{1,5}t read the repository/);
       expect(res.text).not.toContain("502");
-      expect(res.text).not.toContain('type="radio" name="content_dir"');
+      expect(res.text).toContain('value="content"');
+      expect(checked(res.text)).toContain("_other");
       expect(res.text).toMatch(/name="content_dir_other" value="content\/posts"/);
     });
 

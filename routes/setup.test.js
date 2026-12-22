@@ -147,7 +147,7 @@ describe("where notes go", () => {
     expect(res.headers.location).toBe("/setup");
   });
 
-  it("lists the repo's content folders on the user's branch, with nothing pre-selected", async () => {
+  it("lists the content root and the repo's folders on the user's branch, the root suggested", async () => {
     const settings = picked();
     const { app, githubApp } = buildApp({
       settings,
@@ -159,7 +159,11 @@ describe("where notes go", () => {
     expect(res.text).toContain('value="content/blog"');
     expect(res.text).toContain('value="content/posts"');
     expect(res.text).toContain("A new folder");
-    expect(checked(res.text)).toEqual([]);
+    expect(res.text).toContain("(the content root)");
+    expect(res.text.indexOf('value="content"')).toBeLessThan(
+      res.text.indexOf('value="content/blog"'),
+    );
+    expect(checked(res.text)).toEqual(["content"]);
     expect(githubApp.listContentFolders).toHaveBeenCalledWith({
       installationId: "99",
       repoId: "7",
@@ -168,12 +172,12 @@ describe("where notes go", () => {
     });
   });
 
-  it("suggests content/notes when the repo has it", async () => {
+  it("suggests the content root even when the repo has content/notes", async () => {
     const { app } = buildApp({
       settings: picked(),
       folders: async () => ["content/notes", "content/posts"],
     });
-    expect(checked((await request(app).get("/setup/content")).text)).toEqual(["content/notes"]);
+    expect(checked((await request(app).get("/setup/content")).text)).toEqual(["content"]);
   });
 
   it("saves a picked folder and goes to the composer", async () => {
@@ -220,16 +224,20 @@ describe("where notes go", () => {
     },
   );
 
-  it("shows a text field with content/notes when the repo has no content folder", async () => {
+  it("offers the content root, suggested, when the repo has no content folder", async () => {
     const settings = picked();
     const { app } = buildApp({ settings, folders: async () => [] });
     const res = await request(app).get("/setup/content");
     expect(res.status).toBe(200);
-    expect(res.text).not.toContain('type="radio"');
-    expect(res.text).toMatch(/name="content_dir_other" value="content\/notes"/);
+    expect(checked(res.text)).toEqual(["content"]);
     expect(res.text).toContain("no folders under content/");
 
-    await request(app).post("/setup/content").type("form").send({ content_dir_other: "content/n" });
+    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
+    expect(settings.row.contentDir).toBe("content");
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ content_dir: "_other", content_dir_other: "content/n" });
     expect(settings.row.contentDir).toBe("content/n");
   });
 

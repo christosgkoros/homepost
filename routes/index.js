@@ -12,6 +12,7 @@ const {
   pathLayouts,
   postUrl,
   suggestedContentDir,
+  contentDirOptions,
 } = require("../util/publishing");
 const { loadContentFolders } = require("./setup");
 const config = require("../config");
@@ -214,11 +215,11 @@ const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const { folders, listingError } = await contentFolders(req);
-  const contentDir = values.contentDir ?? suggestedContentDir(folders, req.publishing.contentDir);
+  const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
-    folders,
+    folders: contentDirOptions(folders),
     listingError,
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
@@ -230,7 +231,7 @@ async function renderSettings(req, res, values, extra = {}) {
   });
 }
 
-// A NULL folder isn't shown as content/notes: the choice suggests one from the repo's folders
+// A NULL folder isn't shown as saved: the choice suggests Hugo's content root
 router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
     const values = { ...publishingSettings(req.publishing, config), contentDir: undefined };
