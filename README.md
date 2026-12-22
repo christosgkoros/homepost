@@ -6,7 +6,7 @@ You sign in with GitHub (through a GitHub App), type a note in the composer and 
 
 The post link comes from your URL template, which can use `{yyyy}`, `{mm}`, `{dd}` and `{slug}`. Without one it is `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.
 
-The AI key still comes from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions.
+The AI key still comes from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions, and [`SECURITY.md`](SECURITY.md) for what the service stores, how it is protected and how to report a vulnerability.
 
 ## Run it locally
 

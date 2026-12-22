@@ -25,16 +25,29 @@ describe("footer", () => {
     );
   });
 
-  it("shows nothing without a SHA", () => {
-    expect(render("login", { commit: commitInfo("") })).not.toContain("site-footer");
-    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).not.toContain(
-      "site-footer",
+  const securityLink =
+    '<a href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md">Security</a>';
+
+  it("always links SECURITY.md, signed in or not", () => {
+    expect(render("login", {})).toContain(securityLink);
+    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).toContain(
+      securityLink,
+    );
+    expect(render("login", { commit: commitInfo(sha) })).toContain(
+      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/hugo-note-taker/commit/${sha}"`,
     );
   });
 
-  it("shows nothing for a bad value", () => {
+  it("shows no commit link without a SHA", () => {
+    expect(render("login", { commit: commitInfo("") })).not.toContain("/commit/");
+    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).not.toContain(
+      "/commit/",
+    );
+  });
+
+  it("shows no commit link for a bad value", () => {
     const html = render("login", { commit: commitInfo('"><script>alert(1)</script>') });
-    expect(html).not.toContain("site-footer");
+    expect(html).not.toContain("/commit/");
     expect(html).not.toContain("<script>alert");
   });
 });
