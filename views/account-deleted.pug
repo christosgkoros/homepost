@@ -1,0 +1,16 @@
+extends layout
+
+block content
+  section.done
+    .done-icon(aria-hidden="true")
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    h1 Account deleted
+    p.muted Everything this service held about you is gone, and you are signed out.
+    p.muted
+      | The GitHub App is still installed on your repository. To remove it, uninstall it from
+      |
+      a(href=installationsUrl target="_blank" rel="noopener") your GitHub installations
+      | .
+    .done-actions
+      a.button.button-primary(href=installationsUrl target="_blank" rel="noopener") Open GitHub installations
+      a.button(href="/login") Back to sign in

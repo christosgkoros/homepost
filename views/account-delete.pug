@@ -1,0 +1,16 @@
+extends layout
+
+block content
+  form.composer(action="/account/delete" method="POST")
+    input(type="hidden" name="_csrf" value=csrfToken)
+    .composer-head
+      h1 Delete your account?
+      p.muted This can't be undone.
+    ul.done-list
+      li Your Mastodon connection is revoked at your instance.
+      li Your OpenRouter key, settings and sessions are deleted.
+      li Notes already in your blog's repository stay there.
+      li The GitHub App stays installed until you uninstall it on GitHub.
+    .composer-actions
+      button.button.button-primary(type="submit") Delete my account
+      a.button(href="/settings") Cancel

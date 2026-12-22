@@ -1,0 +1,180 @@
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const require = createRequire(import.meta.url);
+const express = require("express");
+const request = require("supertest");
+
+// The real app.js with Postgres stubbed for users and settings (as in routes/mastodon.test.js),
+// and the account, Mastodon store and client replaced on app.locals
+const config = require("../config");
+config.express_session_secret = "test-secret";
+config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connected: query is stubbed
+const { getPool } = require("../db/pool");
+const { MastodonError } = require("../util/mastodon");
+const { INSTALLATIONS_URL } = require("./account");
+const app = require("../app");
+
+const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
+const INSTANCE = "https://mastodon.example";
+const APP = { clientId: "client-id", clientSecret: "client-secret" };
+
+let session;
+let connection;
+let store;
+let client;
+let account;
+const realLocals = { ...app.locals };
+
+beforeEach(() => {
+  vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql) => {
+    if (sql.includes("FROM users")) return { rows: [USER] };
+    if (sql.includes("FROM settings")) {
+      return { rows: [{ installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" }] };
+    }
+    throw new Error(`Unexpected query in test: ${sql}`);
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  session = {
+    passport: { user: USER.id },
+    save: (done) => done(),
+    destroy: vi.fn(function (done) {
+      session.destroyed = true;
+      done();
+    }),
+  };
+  connection = { instance: INSTANCE, handle: "@mona@mastodon.example" };
+  store = {
+    getConnection: vi.fn(async () => connection),
+    getToken: vi.fn(async () => (connection ? "user-token" : null)),
+    findApp: vi.fn(async () => APP),
+    deleteConnection: vi.fn(async () => {}),
+  };
+  client = { revokeToken: vi.fn(async () => {}) };
+  account = { deleteUser: vi.fn(async () => {}) };
+  Object.assign(app.locals, { mastodonStore: store, mastodonClient: client, account });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  Object.assign(app.locals, realLocals);
+});
+
+// Every request shares one session, so the CSRF token carries over
+function signedIn() {
+  const outer = express();
+  outer.use((req, res, next) => {
+    req.session = session;
+    next();
+  });
+  outer.use(app);
+  return outer;
+}
+
+async function confirmPage() {
+  const page = await request(signedIn()).get("/account/delete");
+  expect(page.status).toBe(200);
+  return page.text;
+}
+
+async function deleteAccount() {
+  const _csrf = (await confirmPage()).match(/name="_csrf" value="([\w-]+)"/)[1];
+  return request(signedIn()).post("/account/delete").type("form").send({ _csrf });
+}
+
+describe("the delete account flow", () => {
+  it("links from /settings to a confirmation step", async () => {
+    const settings = await request(signedIn()).get("/settings");
+    expect(settings.text).toContain('href="/account/delete"');
+    expect(account.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("asks for confirmation with a CSRF-protected POST form", async () => {
+    const html = await confirmPage();
+    expect(html).toContain('action="/account/delete" method="POST"');
+    expect(html).toContain("Delete my account");
+    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(2); //sign out, delete
+    expect(account.deleteUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /account/delete", () => {
+  it("revokes the Mastodon token, then deletes the user", async () => {
+    const res = await deleteAccount();
+    expect(res.status).toBe(200);
+    expect(client.revokeToken).toHaveBeenCalledWith(INSTANCE, { ...APP, token: "user-token" });
+    expect(account.deleteUser).toHaveBeenCalledWith("1");
+    expect(client.revokeToken.mock.invocationCallOrder[0]).toBeLessThan(
+      account.deleteUser.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("signs the user out and links to their GitHub installations", async () => {
+    const res = await deleteAccount();
+    expect(session.destroy).toHaveBeenCalled();
+    expect(res.text).toContain("Account deleted");
+    expect(res.text).toContain(`href="${INSTALLATIONS_URL}"`);
+    expect(INSTALLATIONS_URL).toBe("https://github.com/settings/installations");
+    expect(res.text).not.toContain('action="/auth/logout"'); //no signed-in header
+    expect(res.headers["set-cookie"]?.join()).toMatch(/connect\.sid=;/);
+  });
+
+  it("still deletes when revoking fails", async () => {
+    client.revokeToken.mockRejectedValue(new MastodonError("Mastodon token revocation failed"));
+    const res = await deleteAccount();
+    expect(res.status).toBe(200);
+    expect(account.deleteUser).toHaveBeenCalledWith("1");
+  });
+
+  it("still deletes when the Mastodon connection can't be read", async () => {
+    store.getConnection.mockRejectedValue(new Error("could not decrypt"));
+    const res = await deleteAccount();
+    expect(res.status).toBe(200);
+    expect(account.deleteUser).toHaveBeenCalledWith("1");
+  });
+
+  it("deletes a user who never connected Mastodon without calling an instance", async () => {
+    connection = null;
+    await deleteAccount();
+    expect(client.revokeToken).not.toHaveBeenCalled();
+    expect(account.deleteUser).toHaveBeenCalledWith("1");
+  });
+
+  it("refuses a POST without the CSRF token", async () => {
+    await confirmPage();
+    const res = await request(signedIn()).post("/account/delete").type("form");
+    expect(res.status).toBe(403);
+    expect(client.revokeToken).not.toHaveBeenCalled();
+    expect(account.deleteUser).not.toHaveBeenCalled();
+    expect(session.destroy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the user signed in when the deletion fails", async () => {
+    account.deleteUser.mockRejectedValue(new Error('duplicate key "mona"'));
+    const res = await deleteAccount();
+    expect(res.status).toBe(500);
+    expect(session.destroy).not.toHaveBeenCalled();
+  });
+
+  it("logs nothing about the user but their id", async () => {
+    store.getConnection.mockRejectedValue(new Error("lookup failed"));
+    account.deleteUser.mockRejectedValue(new Error('duplicate key "mona"'));
+    await deleteAccount();
+    account.deleteUser.mockResolvedValue();
+    await deleteAccount();
+    const logged = JSON.stringify([console.error.mock.calls, console.log.mock.calls]);
+    expect(logged).toContain("user 1");
+    for (const secret of ["user-token", "mona", "Mona", "42", INSTANCE]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
+});
+
+describe("signed out", () => {
+  it("sends the confirmation page to sign in", async () => {
+    const res = await request(app).get("/account/delete");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+  });
+});

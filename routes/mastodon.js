@@ -77,20 +77,28 @@ router.get("/callback", async (req, res) => {
   back(res, "connected");
 });
 
+// Revokes the signed-in user's token at their instance, best effort: a failure is logged (the
+// message carries no token) and swallowed. Returns whether the user had a connection.
+// Also used by routes/account.js when the account is deleted.
+async function revokeMastodonToken(req) {
+  const { mastodonClient: client, mastodonStore: store } = req.app.locals;
+  const connection = await store.getConnection(req.user.id);
+  if (!connection) return false;
+  try {
+    const token = await store.getToken(req.user.id);
+    const app = await store.findApp(connection.instance, redirectUri(req));
+    if (token && app) await client.revokeToken(connection.instance, { ...app, token });
+  } catch (err) {
+    console.error(`Mastodon token revocation failed: ${err.message}`);
+  }
+  return true;
+}
+
 // Revoking is best effort: the connection is deleted even when the instance can't be reached
 router.post("/disconnect", async (req, res, next) => {
-  const { mastodonClient: client, mastodonStore: store } = req.app.locals;
   try {
-    const connection = await store.getConnection(req.user.id);
-    if (connection) {
-      try {
-        const token = await store.getToken(req.user.id);
-        const app = await store.findApp(connection.instance, redirectUri(req));
-        if (token && app) await client.revokeToken(connection.instance, { ...app, token });
-      } catch (err) {
-        console.error(`Mastodon token revocation failed: ${err.message}`);
-      }
-      await store.deleteConnection(req.user.id);
+    if (await revokeMastodonToken(req)) {
+      await req.app.locals.mastodonStore.deleteConnection(req.user.id);
     }
     back(res, "disconnected");
   } catch (err) {
@@ -99,3 +107,4 @@ router.post("/disconnect", async (req, res, next) => {
 });
 
 module.exports = router;
+module.exports.revokeMastodonToken = revokeMastodonToken;
