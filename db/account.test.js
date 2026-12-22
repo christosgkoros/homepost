@@ -133,7 +133,14 @@ describe.skipIf(!databaseUrl)("createAccount (against Postgres)", () => {
        WHERE contype = 'f' AND confrelid = 'users'::regclass`,
     );
     expect(rows.map((r) => r.tbl).sort()).toEqual(
-      ["mastodon_connections", "secrets", "settings", "user_keys"].sort(),
+      [
+        "bluesky_connections",
+        "bluesky_oauth_states",
+        "mastodon_connections",
+        "secrets",
+        "settings",
+        "user_keys",
+      ].sort(),
     );
     expect(rows.every((r) => r.confdeltype === "c")).toBe(true);
   });
