@@ -1,11 +1,15 @@
 const config = require("../config");
 
 // Accept owner/repo, owner/repo.git or a full github.com URL
-const REPO = (config.github_repo || "")
-  .trim()
-  .replace(/^(https?:\/\/)?github\.com\//, "")
-  .replace(/\.git$/, "")
-  .replace(/\/+$/, "");
+function parseRepo(repo) {
+  return (repo || "")
+    .trim()
+    .replace(/^(https?:\/\/)?github\.com\//, "")
+    .replace(/\.git$/, "")
+    .replace(/\/+$/, "");
+}
+
+const REPO = parseRepo(config.github_repo);
 
 const API = `https://api.github.com/repos/${REPO}/contents`;
 
@@ -56,4 +60,4 @@ async function commitFile(path, content, message) {
   return response.json();
 }
 
-module.exports = { commitFile };
+module.exports = { commitFile, parseRepo };

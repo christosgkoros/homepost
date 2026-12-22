@@ -1,6 +1,7 @@
 {
   "name": "hugo-note-taker",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "start": "nodemon ./bin/www",
     "lint": "eslint",
@@ -9,21 +10,24 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run lint && npm test",
-    "agent": "node scripts/agent-loop.mjs"
+    "agent": "node scripts/agent-loop.mjs",
+    "db:up": "docker compose up -d --wait db",
+    "db:migrate": "node db/migrate.js"
   },
   "dependencies": {
-    "child_process": "^1.0.2",
-    "cookie-parser": "~1.4.4",
+    "connect-pg-simple": "^10.0.0",
+    "cookie-parser": "^1.4.7",
     "debug": "~2.6.9",
     "dotenv": "^16.4.5",
-    "express": "~4.21.0",
-    "express-session": "^1.18.0",
+    "express": "^4.22.3",
+    "express-session": "^1.19.0",
     "http-errors": "~1.6.3",
-    "jade": "~1.11.0",
-    "morgan": "~1.9.1",
-    "openai": "^4.47.1",
+    "morgan": "^1.12.1",
+    "openai": "^4.104.0",
     "passport": "^0.7.0",
-    "passport-google-oauth20": "^2.0.0"
+    "passport-google-oauth20": "^2.0.0",
+    "pg": "^8.23.1",
+    "pug": "^3.0.4"
   },
   "engines": {
     "node": ">=24"
@@ -33,6 +37,7 @@
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
     "prettier": "^3.10.3",
+    "supertest": "^7.3.2",
     "vitest": "^5.1.2"
   }
 }
