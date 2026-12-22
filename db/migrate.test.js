@@ -106,6 +106,8 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       [schema],
     );
     expect(rows.map((row) => row.table_name)).toEqual([
+      "mastodon_apps",
+      "mastodon_connections",
       "schema_migrations",
       "secrets",
       "session",
