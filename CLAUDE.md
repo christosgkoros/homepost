@@ -10,8 +10,8 @@ It is becoming an **open-source (AGPL-3.0) managed hosted service** that anyone 
 
 - Sign in with a **GitHub App** installed on one Hugo repo only. Publishing uses short-lived installation tokens scoped to that repo; no GitHub tokens are stored.
 - Connect **Mastodon** per instance through OAuth with the `write:statuses` scope only.
-- Optionally bring an **OpenAI-compatible base URL, model and key** for suggestions.
-- Per-user secrets (Mastodon token, AI key) are stored in Postgres with envelope encryption: AES-256-GCM, a per-user data key wrapped by Cloud KMS, and `user_id` + field name as additional authenticated data.
+- Optionally connect **OpenRouter** through OAuth (PKCE) for suggestions, and pick a model. It is the only AI provider for now: users never paste base URLs or API keys, and OpenRouter bills their own credits (or their own provider key through its BYOK).
+- Per-user secrets (Mastodon token, OpenRouter key) are stored in Postgres with envelope encryption: AES-256-GCM, a per-user data key wrapped by Cloud KMS, and `user_id` + field name as additional authenticated data.
 - Every server-side call to a user-supplied URL goes through SSRF guards (https only, no private/loopback/link-local addresses, no redirects, timeouts, size limits).
 
 The work is tracked as `task` issues, in order. Keep the single-user env-var setup working until the issue that replaces it says otherwise.
@@ -75,7 +75,7 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 - Config and secrets come from environment variables read in `config.js`. Document every new one in `env.example` (not `.env.example`: managed settings deny reading `.env.*` files, so agents couldn't edit it); never commit `.env` files or keys.
 - Never log secrets, tokens or full third-party API responses.
 - Database schema changes come with a migration in the same PR.
-- Calls to user-supplied URLs (Mastodon instances, AI base URLs) go through the shared SSRF guard once it exists, never plain `fetch`.
+- Calls to user-supplied URLs (such as Mastodon instances) go through the shared SSRF guard once it exists, never plain `fetch`.
 - Prefer the platform (`fetch`, `node:crypto`) and existing dependencies over new packages. Say why in the PR when you add one.
 
 ## Unattended runs (the local agent loop)

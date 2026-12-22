@@ -106,7 +106,7 @@ The app is becoming a free, open-source, managed hosted service that anyone can 
 
 - **GitHub App sign-in**: install the app on one Hugo repository only. Publishing uses short-lived installation tokens scoped to that repository, and no GitHub tokens are stored.
 - **Mastodon OAuth**: connect your account on any instance, asking only for the `write:statuses` scope.
-- **Bring your own AI key (optional)**: point suggestions at any OpenAI-compatible base URL, model and key.
+- **Connect OpenRouter for AI (optional)**: sign in to OpenRouter through OAuth and pick a model; suggestions are billed to your OpenRouter account.
 - **Encrypted secrets**: per-user secrets are stored with envelope encryption (AES-256-GCM, with a per-user data key wrapped by Cloud KMS).
 
 The work is tracked in the [open `task` issues](https://github.com/christosgkoros/homepost/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
