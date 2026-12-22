@@ -13,10 +13,15 @@ config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connect
 const { getPool } = require("../db/pool");
 const { OpenRouterError, codeChallenge } = require("../util/openrouter");
 const { LIMITS, limiters } = require("../util/rateLimit");
+const { DEFAULT_MODEL } = require("../util/ai");
 const app = require("../app");
 
 const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
 const KEY = "sk-or-v1-secret-key";
+const MODELS = [
+  { id: "anthropic/claude-x", name: "Claude X" },
+  { id: DEFAULT_MODEL, name: "GPT Luna" },
+];
 const CALLBACK = /^http:\/\/127\.0\.0\.1:\d+\/settings\/openrouter\/callback$/;
 
 let session;
@@ -42,6 +47,7 @@ beforeEach(async () => {
     saveOpenRouterKey: vi.fn(async () => {}),
     deleteOpenRouterKey: vi.fn(async () => {}),
     clearAiModel: vi.fn(async () => {}),
+    saveAi: vi.fn(async () => {}),
   };
   client = {
     authorizeUrl: vi.fn(
@@ -50,6 +56,7 @@ beforeEach(async () => {
     ),
     exchangeCode: vi.fn(async () => KEY),
     keyInfo: vi.fn(async () => ({ label: "Homepost", usage: 1.5, limit: null })),
+    listModels: vi.fn(async () => MODELS),
   };
   app.locals.settings = settings;
   app.locals.mastodonStore = { getConnection: vi.fn(async () => null) };
@@ -310,6 +317,134 @@ describe("POST /settings/openrouter/disconnect", () => {
     expect(res.status).toBe(403);
     expect(settings.deleteOpenRouterKey).not.toHaveBeenCalled();
     expect(settings.clearAiModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("the model and blog description form", () => {
+  beforeEach(() => {
+    storedKey = KEY;
+  });
+
+  it("isn't shown when OpenRouter isn't connected", async () => {
+    storedKey = null;
+    const html = await settingsPage();
+    expect(html).not.toContain('action="/settings/openrouter/ai"');
+    expect(client.listModels).not.toHaveBeenCalled();
+  });
+
+  it("lists the models with the default preselected, and the description field", async () => {
+    const html = await settingsPage();
+    expect(html).toContain('<form action="/settings/openrouter/ai" method="POST">');
+    expect(html).toContain('<option value="anthropic/claude-x">Claude X</option>');
+    expect(html).toContain(`<option value="${DEFAULT_MODEL}" selected>GPT Luna</option>`);
+    expect(html).toMatch(/<textarea id="blog_description" name="blog_description" maxlength="300"/);
+  });
+
+  it("preselects the saved model and shows the saved description", async () => {
+    settings.get.mockResolvedValue({
+      installationId: "7",
+      aiModel: "anthropic/claude-x",
+      blogDescription: "gardening & bees",
+    });
+    const html = await settingsPage();
+    expect(html).toContain('<option value="anthropic/claude-x" selected>Claude X</option>');
+    expect(html).toContain(`<option value="${DEFAULT_MODEL}">GPT Luna</option>`);
+    expect(html).toContain("gardening &amp; bees</textarea>");
+  });
+
+  it("shows only the current model and an error when the list can't be loaded", async () => {
+    client.listModels.mockRejectedValue(
+      new OpenRouterError("OpenRouter model list failed: HTTP 502"),
+    );
+    const html = await settingsPage();
+    expect(html).toContain(`<option value="${DEFAULT_MODEL}" selected>${DEFAULT_MODEL}</option>`);
+    expect(html).not.toContain("Claude X");
+    expect(html).toContain("Couldn't load OpenRouter's models");
+  });
+
+  async function save(body) {
+    const _csrf = await csrf();
+    return request(signedIn())
+      .post("/settings/openrouter/ai")
+      .type("form")
+      .send({ _csrf, ...body });
+  }
+
+  it("saves a model from the list and a description", async () => {
+    const res = await save({ ai_model: "anthropic/claude-x", blog_description: "  bees  " });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?openrouter=saved");
+    expect(settings.saveAi).toHaveBeenCalledWith("1", {
+      aiModel: "anthropic/claude-x",
+      blogDescription: "bees",
+    });
+    expect(await settingsPage("?openrouter=saved")).toContain('role="status">AI settings saved.');
+  });
+
+  it("stores the default model as NULL", async () => {
+    settings.get.mockResolvedValue({ installationId: "7", aiModel: "anthropic/claude-x" });
+    await save({ ai_model: DEFAULT_MODEL, blog_description: "" });
+    expect(settings.saveAi).toHaveBeenCalledWith("1", { aiModel: null, blogDescription: "" });
+  });
+
+  it("accepts a description of exactly 300 characters", async () => {
+    const res = await save({ ai_model: DEFAULT_MODEL, blog_description: "a".repeat(300) });
+    expect(res.headers.location).toBe("/settings?openrouter=saved");
+  });
+
+  it("rejects a model that isn't in the list", async () => {
+    const res = await save({ ai_model: "evil/model", blog_description: "bees" });
+    expect(res.headers.location).toBe("/settings?openrouter=model");
+    expect(settings.saveAi).not.toHaveBeenCalled();
+    expect(await settingsPage("?openrouter=model")).toContain(
+      'role="alert">Choose a model from the list.',
+    );
+  });
+
+  it("rejects a description that's too long", async () => {
+    const res = await save({ ai_model: "anthropic/claude-x", blog_description: "a".repeat(301) });
+    expect(res.headers.location).toBe("/settings?openrouter=description");
+    expect(settings.saveAi).not.toHaveBeenCalled();
+    expect(await settingsPage("?openrouter=description")).toContain("300 characters or fewer");
+  });
+
+  it("keeps the current model and shows an error when the list can't be loaded", async () => {
+    client.listModels.mockRejectedValue(
+      new OpenRouterError("OpenRouter model list failed: HTTP 502"),
+    );
+    const res = await save({ ai_model: "anthropic/claude-x", blog_description: "bees" });
+    expect(res.headers.location).toBe("/settings?openrouter=models");
+    expect(settings.saveAi).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("HTTP 502"));
+    expect(await settingsPage("?openrouter=models")).toContain(
+      "role=\"alert\">Couldn't load OpenRouter's models, so the model wasn't changed",
+    );
+  });
+
+  it("saves a description with the current model without needing the list", async () => {
+    client.listModels.mockRejectedValue(
+      new OpenRouterError("OpenRouter model list failed: HTTP 502"),
+    );
+    const res = await save({ ai_model: DEFAULT_MODEL, blog_description: "bees" });
+    expect(res.headers.location).toBe("/settings?openrouter=saved");
+    expect(settings.saveAi).toHaveBeenCalledWith("1", { aiModel: null, blogDescription: "bees" });
+  });
+
+  it("saves nothing when OpenRouter isn't connected", async () => {
+    storedKey = null;
+    const res = await save({ ai_model: "anthropic/claude-x", blog_description: "bees" });
+    expect(res.headers.location).toBe("/settings#ai");
+    expect(settings.saveAi).not.toHaveBeenCalled();
+  });
+
+  it("refuses a POST without the CSRF token", async () => {
+    await csrf();
+    const res = await request(signedIn())
+      .post("/settings/openrouter/ai")
+      .type("form")
+      .send({ ai_model: "anthropic/claude-x", blog_description: "bees" });
+    expect(res.status).toBe(403);
+    expect(settings.saveAi).not.toHaveBeenCalled();
   });
 });
 

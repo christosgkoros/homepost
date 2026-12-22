@@ -15,7 +15,7 @@ const {
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
-const { openRouterStatus } = require("./openrouter");
+const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 
 const LOGIN_ERRORS = {
   account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
@@ -206,8 +206,13 @@ const MASTODON_NOTICES = {
 const OPENROUTER_ERRORS = {
   state: "OpenRouter wasn't connected: the link expired, didn't come from here, or was cancelled.",
   failed: "Couldn't connect to OpenRouter. Try again in a moment.",
+  model: "Choose a model from the list. Nothing was saved.",
+  description: "Keep the blog description to 300 characters or fewer. Nothing was saved.",
+  models:
+    "Couldn't load OpenRouter's models, so the model wasn't changed and nothing was saved. Try again in a moment.",
 };
 const OPENROUTER_NOTICES = {
+  saved: "AI settings saved.",
   connected: "OpenRouter connected.",
   disconnected: "OpenRouter disconnected. Revoke the key on OpenRouter too.",
 };
@@ -227,6 +232,7 @@ function renderSettings(req, res, values, extra = {}) {
       ? MASTODON_NOTICES[outcome]
       : undefined,
     openrouter: req.openrouter,
+    blogDescriptionMax: BLOG_DESCRIPTION_MAX,
     openrouterError: pick(OPENROUTER_ERRORS, openrouterOutcome),
     openrouterNotice: pick(OPENROUTER_NOTICES, openrouterOutcome),
     ...extra,
