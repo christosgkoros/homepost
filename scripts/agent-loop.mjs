@@ -37,6 +37,8 @@ export const PROTECTED_PATHS = [
 export const MAX_CHANGED_LINES = 600;
 export const MAX_CI_FIXES = 3;
 export const BRANCH_PREFIX = "agent/issue-";
+// The CI job whose result decides fix or merge.
+export const CI_CHECK = "check";
 
 const BUILD_TOOLS =
   "Edit,Write,Read,Glob,Grep,Bash(npm run *),Bash(npm test*),Bash(npm ci),Bash(npm install *),Bash(npx vitest *),Bash(npx prettier *),Bash(npx eslint *),Bash(git *),Bash(gh issue view *),Bash(gh issue comment *),Bash(gh pr create *),Bash(gh pr view *)";
@@ -58,6 +60,14 @@ export function mergeBlocker(pr, files) {
     .filter((f) => !/(^|\/)package-lock\.json$/.test(f.filename))
     .reduce((n, f) => n + f.additions + f.deletions, 0);
   if (lines > MAX_CHANGED_LINES) return `it changes ${lines} lines (limit ${MAX_CHANGED_LINES})`;
+  return null;
+}
+
+// CI's verdict from a PR's checks, or null while it is still pending.
+export function ciVerdict(checks) {
+  const ci = checks.filter((c) => c.name === CI_CHECK);
+  if (ci.some((c) => c.bucket === "fail")) return "fail";
+  if (ci.length && ci.every((c) => c.bucket === "pass")) return "pass";
   return null;
 }
 
@@ -264,25 +274,18 @@ function pickIssue(owner) {
   return issue?.number ?? null;
 }
 
-// Waits for the required checks (CI's `check` job) on the PR's head commit:
-// "pass", "fail", or "none" if CI never reported. Other checks such as CodeQL don't count.
+// Waits for CI's `check` job on the PR's head commit: "pass", "fail", or "none" if it never
+// finished. Matching by name works without branch protection (private repos on GitHub Free
+// have no required checks), and other checks such as CodeQL don't count.
 async function waitForChecks(pr) {
-  for (let i = 0; i < 30; i++) {
-    const watched = run(
-      "gh",
-      ["pr", "checks", String(pr), "--required", "--watch", "--fail-fast", "--interval", "15"],
-      {
-        allowFail: true,
-      },
-    );
-    if (watched.status === 0) return "pass";
-    const { out } = run("gh", ["pr", "checks", String(pr), "--required", "--json", "bucket"], {
+  for (let i = 0; i < 120; i++) {
+    const { out } = run("gh", ["pr", "checks", String(pr), "--json", "name,bucket"], {
       allowFail: true,
     });
-    const buckets = out ? JSON.parse(out).map((c) => c.bucket) : [];
-    if (buckets.includes("fail")) return "fail";
-    // No checks yet right after a push, or a run cancelled by a newer push: look again.
-    await sleep(10_000);
+    const verdict = ciVerdict(out ? JSON.parse(out) : []);
+    if (verdict) return verdict;
+    // Not reported yet, still running, or cancelled by a newer push: look again.
+    await sleep(15_000);
   }
   return "none";
 }

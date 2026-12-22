@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { activeAgentPrs, buildPrompt, MAX_CHANGED_LINES, mergeBlocker } from "./agent-loop.mjs";
+import {
+  activeAgentPrs,
+  buildPrompt,
+  ciVerdict,
+  MAX_CHANGED_LINES,
+  mergeBlocker,
+} from "./agent-loop.mjs";
 
 const pr = (overrides = {}) => ({
   number: 30,
@@ -60,6 +66,25 @@ describe("mergeBlocker", () => {
     expect(mergeBlocker(pr({ isDraft: true }), [])).toMatch(/draft/);
     expect(mergeBlocker(pr({ baseRefName: "chore/x" }), [])).toMatch(/targets/);
     expect(mergeBlocker(pr({ labels: [{ name: "needs-human" }] }), [])).toMatch(/needs-human/);
+  });
+});
+
+describe("ciVerdict", () => {
+  const c = (name, bucket) => ({ name, bucket });
+
+  it("waits while CI has not reported or is pending", () => {
+    expect(ciVerdict([])).toBe(null);
+    expect(ciVerdict([c("CodeQL", "pass")])).toBe(null);
+    expect(ciVerdict([c("check", "pending")])).toBe(null);
+    expect(ciVerdict([c("check", "cancel")])).toBe(null);
+  });
+
+  it("passes on a green check and ignores other checks", () => {
+    expect(ciVerdict([c("check", "pass"), c("CodeQL", "fail")])).toBe("pass");
+  });
+
+  it("fails when the check fails", () => {
+    expect(ciVerdict([c("check", "fail"), c("CodeQL", "pass")])).toBe("fail");
   });
 });
 
