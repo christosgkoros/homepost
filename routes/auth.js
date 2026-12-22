@@ -1,10 +1,13 @@
 const express = require("express");
 const github = require("../auth/github");
+const { limiters } = require("../util/rateLimit");
 
 // GitHub App sign-in. The user-to-server token is used once to read the profile, then dropped:
 // it is never put in the session, the database or the logs.
 function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
   const router = express.Router();
+  // Every OAuth route and logout, per client IP
+  router.use(limiters.signIn);
   const allowed = config.github_allowed_logins;
 
   // req.protocol honours X-Forwarded-Proto (trust proxy), so this stays https behind Cloud Run

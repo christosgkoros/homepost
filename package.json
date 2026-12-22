@@ -15,11 +15,13 @@
     "db:migrate": "node db/migrate.js"
   },
   "dependencies": {
+    "@google-cloud/kms": "^6.5.1",
     "connect-pg-simple": "^10.0.0",
     "cookie-parser": "^1.4.7",
     "debug": "~2.6.9",
     "dotenv": "^16.4.5",
     "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
     "express-session": "^1.19.0",
     "http-errors": "~1.6.3",
     "morgan": "^1.12.1",

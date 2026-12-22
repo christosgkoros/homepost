@@ -135,6 +135,12 @@ describe("error", () => {
     expect(html).not.toContain("stack");
   });
 
+  it("renders a 429", () => {
+    const html = render("error", { status: 429, message: "Too many requests", error: {} });
+    expect(html).toContain("Slow down");
+    expect(html).toContain("Too many requests");
+  });
+
   it("renders a 500 with the stack in development", () => {
     const html = render("error", {
       status: 500,

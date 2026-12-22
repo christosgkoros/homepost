@@ -17,6 +17,9 @@ const config = {
     .filter(Boolean),
   express_session_secret: process.env.SESSION_SECRET,
   database_url: process.env.DATABASE_URL, //postgres://user:password@host:5432/db; sessions stay in memory without it
+  production: process.env.NODE_ENV === "production",
+  kms_key_name: process.env.KMS_KEY_NAME, //projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>
+  local_master_key: process.env.LOCAL_MASTER_KEY, //32 bytes, base64; development and tests only
   hugo_host: process.env.HUGO_HOST,
   hugo_draft_mode: process.env.DRAFT_MODE,
   mastodon_host: process.env.MASTODON_HOST,

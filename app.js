@@ -13,6 +13,11 @@ const { configurePassport } = require("./auth/passport");
 const config = require("./config");
 const { createSessionStore, sessionOptions } = require("./auth/session");
 const { getPool } = require("./db/pool");
+const { checkSecretsConfig } = require("./util/secrets");
+
+// Refuse to start in production with the local (development) key wrapper
+checkSecretsConfig(config);
+
 const { createUsers } = require("./db/users");
 
 const users = createUsers(getPool(config.database_url));
