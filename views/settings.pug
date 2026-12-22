@@ -49,3 +49,32 @@ block content
     .composer-actions
       button.button.button-primary(type="submit") Save settings
       a.button(href="/") Back to notes
+
+  section.composer#mastodon(aria-labelledby="mastodon-title")
+    .composer-head
+      h2#mastodon-title Mastodon
+      p.muted Share each published note from your Mastodon account. Only permission to post is asked for.
+
+    if mastodonError
+      .alert(role="alert")= mastodonError
+    else if mastodonNotice
+      p.muted(role="status")= mastodonNotice
+
+    if mastodonConnection
+      p
+        | Connected as
+        strong= mastodonConnection.handle
+      form(action="/settings/mastodon/disconnect" method="POST")
+        input(type="hidden" name="_csrf" value=csrfToken)
+        .composer-actions
+          button.button(type="submit") Disconnect
+    else
+      form(action="/settings/mastodon/connect" method="POST")
+        input(type="hidden" name="_csrf" value=csrfToken)
+        .field
+          label(for="instance") Instance
+          input#instance(type="text" name="instance" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="mastodon.social")
+          .field-meta
+            span Your server's address, or your handle such as @you@mastodon.social.
+        .composer-actions
+          button.button.button-primary(type="submit") Connect Mastodon
