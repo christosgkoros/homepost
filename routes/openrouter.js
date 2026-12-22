@@ -53,12 +53,17 @@ router.get("/callback", async (req, res) => {
   back(res, "connected");
 });
 
-// OpenRouter has no API to revoke a key from here: the user does that on openrouter.ai
-router.post("/disconnect", async (req, res, next) => {
+// OpenRouter has no API to revoke a key from here: the user does that on openrouter.ai.
+// Also used by routes/account.js.
+async function disconnectOpenRouter(req) {
   const { settings } = req.app.locals;
+  await settings.deleteOpenRouterKey(req.user.id);
+  await settings.clearAiModel(req.user.id);
+}
+
+router.post("/disconnect", async (req, res, next) => {
   try {
-    await settings.deleteOpenRouterKey(req.user.id);
-    await settings.clearAiModel(req.user.id);
+    await disconnectOpenRouter(req);
     back(res, "disconnected");
   } catch (err) {
     next(err);
@@ -82,3 +87,4 @@ async function openRouterStatus(req) {
 
 module.exports = router;
 module.exports.openRouterStatus = openRouterStatus;
+module.exports.disconnectOpenRouter = disconnectOpenRouter;

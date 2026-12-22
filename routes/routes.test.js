@@ -214,6 +214,37 @@ describe("POST / publishing", () => {
     expect(client.postStatus).not.toHaveBeenCalled();
   });
 
+  it("records when the repo and Mastodon were last used, and a failure there fails nothing", async () => {
+    const settings = app.locals.settings;
+    const fail = vi.fn(async () => {
+      throw new Error("database down");
+    });
+    app.locals.settings = { ...settings, markRepoUsed: fail };
+    connect({ "publisher-6": { connection, token: "token-6" } });
+    app.locals.mastodonStore.markUsed = fail;
+    mastodonClient(async () => ({ id: "1", url: "https://mastodon.example/@me/1" }));
+    try {
+      const res = await publish("publisher-6");
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("<h1>Published</h1>");
+      expect(res.text).toContain("Posted to Mastodon");
+      expect(fail.mock.calls).toEqual([["publisher-6"], ["publisher-6"]]); //repo, then Mastodon
+      expect(console.error).toHaveBeenCalledWith("Recording the last use of Mastodon failed");
+    } finally {
+      app.locals.settings = settings;
+    }
+  });
+
+  it("records no Mastodon use when the post fails", async () => {
+    connect({ "publisher-7": { connection, token: "token-7" } });
+    app.locals.mastodonStore.markUsed = vi.fn(async () => {});
+    mastodonClient(async () => {
+      throw new Error("nope");
+    });
+    await publish("publisher-7");
+    expect(app.locals.mastodonStore.markUsed).not.toHaveBeenCalled();
+  });
+
   it("posts nothing for a user with no connection", async () => {
     connect({ someone: { connection, token: "t" } });
     const client = mastodonClient(async () => ({ id: "1" }));

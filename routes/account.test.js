@@ -84,10 +84,139 @@ async function deleteAccount() {
   return request(signedIn()).post("/account/delete").type("form").send({ _csrf });
 }
 
+describe("the account page", () => {
+  const USED = new Date("2026-12-20T09:15:00Z");
+  let settings;
+  let githubApp;
+
+  beforeEach(() => {
+    connection = { ...connection, lastUsedAt: USED };
+    settings = {
+      get: vi.fn(async () => ({
+        installationId: "7",
+        repoId: "8",
+        repoFullName: "mona/blog",
+        repoLastUsedAt: USED,
+        aiModel: "anthropic/claude-x",
+      })),
+      getOpenRouterConnection: vi.fn(async () => ({ lastUsedAt: null })),
+      clearRepo: vi.fn(async () => {}),
+      deleteOpenRouterKey: vi.fn(async () => {}),
+      clearAiModel: vi.fn(async () => {}),
+    };
+    githubApp = {
+      getInstallationPermissions: vi.fn(async () => ({ contents: "write", metadata: "read" })),
+    };
+    Object.assign(app.locals, { settings, githubApp });
+  });
+
+  async function accountPage() {
+    const page = await request(signedIn()).get("/account");
+    expect(page.status).toBe(200);
+    return page.text;
+  }
+
+  async function disconnect(name) {
+    const _csrf = (await accountPage()).match(/name="_csrf" value="([\w-]+)"/)[1];
+    return request(signedIn()).post(`/account/${name}/disconnect`).type("form").send({ _csrf });
+  }
+
+  it("is linked from the top bar, and /settings points to it", async () => {
+    expect(await accountPage()).toContain('<a class="link-button" href="/account">Account</a>');
+    const settingsPage = await request(signedIn()).get("/settings");
+    expect(settingsPage.text).toContain('href="/account"');
+  });
+
+  it("lists the repo with its App permissions, Mastodon and OpenRouter, with last use", async () => {
+    const html = await accountPage();
+    expect(html).toContain("<strong>mona/blog</strong>");
+    expect(html).toMatch(/<code>contents: write<\/code>,\s<code>metadata: read<\/code>/);
+    expect(githubApp.getInstallationPermissions).toHaveBeenCalledWith("7");
+    expect(html).toContain("<strong>@mona@mastodon.example</strong>");
+    expect(html).toContain("<code>write:statuses</code>");
+    expect(html).toContain("<code>anthropic/claude-x</code>");
+    expect(html).toContain('<time datetime="2026-12-20T09:15:00.000Z">2026-12-20 09:15 UTC</time>');
+    expect(html.match(/2026-12-20 09:15 UTC/g)).toHaveLength(2); //repo and Mastodon
+    expect(html).toContain("Last used: never"); //OpenRouter
+    for (const name of ["repo", "mastodon", "openrouter"]) {
+      expect(html).toMatch(
+        new RegExp(
+          `action="/account/${name}/disconnect" method="POST"><input type="hidden" name="_csrf" value="[\\w-]{43}"`,
+        ),
+      );
+    }
+    expect(html).toContain('href="/account/delete"');
+  });
+
+  it("shows the default model and says what isn't connected", async () => {
+    settings.get.mockResolvedValue({ installationId: null, repoId: null, repoFullName: null });
+    settings.getOpenRouterConnection.mockResolvedValue(null);
+    connection = null;
+    const html = await accountPage();
+    expect(html.match(/Not connected\./g)).toHaveLength(3);
+    expect(html).not.toContain("/disconnect");
+    expect(githubApp.getInstallationPermissions).not.toHaveBeenCalled();
+
+    settings.getOpenRouterConnection.mockResolvedValue({ lastUsedAt: null });
+    expect(await accountPage()).toContain(`<code>${require("../util/ai").DEFAULT_MODEL}</code>`);
+  });
+
+  it("still renders when GitHub can't be asked for the permissions", async () => {
+    githubApp.getInstallationPermissions.mockRejectedValue(new Error("GitHub GET failed: 502"));
+    const html = await accountPage();
+    expect(html).toContain("<strong>mona/blog</strong>");
+    expect(html).toContain("permissions couldn't be loaded");
+  });
+
+  it("disconnects the blog repo", async () => {
+    const res = await disconnect("repo");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/account?disconnected=repo");
+    expect(settings.clearRepo).toHaveBeenCalledWith("1");
+    const html = (await request(signedIn()).get(res.headers.location)).text;
+    expect(html).toContain("Blog repository disconnected.");
+  });
+
+  it("disconnects Mastodon, revoking the token at the instance", async () => {
+    const res = await disconnect("mastodon");
+    expect(res.headers.location).toBe("/account?disconnected=mastodon");
+    expect(client.revokeToken).toHaveBeenCalledWith(INSTANCE, { ...APP, token: "user-token" });
+    expect(store.deleteConnection).toHaveBeenCalledWith("1");
+  });
+
+  it("disconnects OpenRouter, forgetting the key and the model", async () => {
+    const res = await disconnect("openrouter");
+    expect(res.headers.location).toBe("/account?disconnected=openrouter");
+    expect(settings.deleteOpenRouterKey).toHaveBeenCalledWith("1");
+    expect(settings.clearAiModel).toHaveBeenCalledWith("1");
+  });
+
+  it("refuses each disconnect without the CSRF token", async () => {
+    await accountPage();
+    for (const name of ["repo", "mastodon", "openrouter"]) {
+      const res = await request(signedIn()).post(`/account/${name}/disconnect`).type("form");
+      expect(res.status).toBe(403);
+    }
+    expect(settings.clearRepo).not.toHaveBeenCalled();
+    expect(store.deleteConnection).not.toHaveBeenCalled();
+    expect(client.revokeToken).not.toHaveBeenCalled();
+    expect(settings.deleteOpenRouterKey).not.toHaveBeenCalled();
+  });
+
+  it("ignores an unknown notice", async () => {
+    const res = await request(signedIn()).get("/account?disconnected=__proto__");
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain('role="status"');
+  });
+});
+
 describe("the delete account flow", () => {
-  it("links from /settings to a confirmation step", async () => {
-    const settings = await request(signedIn()).get("/settings");
-    expect(settings.text).toContain('href="/account/delete"');
+  it("is on the account page, with a confirmation step", async () => {
+    Object.assign(app.locals, {
+      githubApp: { getInstallationPermissions: async () => ({}) },
+    });
+    const page = await request(signedIn()).get("/account");
+    expect(page.text).toContain('href="/account/delete"');
     expect(account.deleteUser).not.toHaveBeenCalled();
   });
 
@@ -173,6 +302,12 @@ describe("POST /account/delete", () => {
 });
 
 describe("signed out", () => {
+  it("sends the account page to sign in", async () => {
+    const res = await request(app).get("/account");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+  });
+
   it("sends the confirmation page to sign in", async () => {
     const res = await request(app).get("/account/delete");
     expect(res.status).toBe(302);

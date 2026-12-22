@@ -58,6 +58,12 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
       return { id: account.id, type: account.type };
     },
 
+    // What the installation was granted, such as { contents: "write", metadata: "read" }
+    async getInstallationPermissions(installationId) {
+      const { permissions } = await api(`/app/installations/${encodeURIComponent(installationId)}`);
+      return { ...permissions };
+    },
+
     // Repos the installation can see (first 100), for the repo picker
     async listRepos(installationId) {
       const { token } = await mint(installationId, { permissions: { metadata: "read" } });

@@ -104,6 +104,32 @@ describe("composer with AI", () => {
     });
   });
 
+  it("records when the user's key was last used, and a failure there doesn't fail the suggestion", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    settings.markOpenRouterUsed = vi.fn(async () => {});
+    fakeSuggestion();
+    await suggest();
+    expect(settings.markOpenRouterUsed).toHaveBeenCalledTimes(1);
+
+    settings.markOpenRouterUsed.mockRejectedValue(new Error('value "sk-or-user" rejected'));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await suggest();
+    expect(res.text).toContain('value="Suggested"');
+    expect(log).toHaveBeenCalledWith("Recording the last use of OpenRouter failed");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("sk-or-user");
+  });
+
+  it("records no use when the suggestion fails", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    settings.markOpenRouterUsed = vi.fn(async () => {});
+    vi.spyOn(ai, "populateWithAI").mockRejectedValue(new Error("No credits"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await suggest();
+    expect(settings.markOpenRouterUsed).not.toHaveBeenCalled();
+  });
+
   it("falls back to the env configuration when the user has no key", async () => {
     config.openai_token = "sk-env";
     const spy = fakeSuggestion();

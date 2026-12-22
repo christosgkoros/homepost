@@ -53,7 +53,7 @@ function createMastodonStore(pool, secrets = require("../util/secrets")) {
          VALUES ($1, $7, $8)
          ON CONFLICT (user_id) DO UPDATE
            SET instance = EXCLUDED.instance, account_handle = EXCLUDED.account_handle,
-               connected_at = now()`,
+               connected_at = now(), last_used_at = NULL`,
         [
           String(userId),
           TOKEN_FIELD,
@@ -67,13 +67,23 @@ function createMastodonStore(pool, secrets = require("../util/secrets")) {
       );
     },
 
-    // { instance, handle } without the token, or null when the user has not connected
+    // { instance, handle, lastUsedAt } without the token, or null when the user has not connected
     async getConnection(userId) {
       const { rows } = await db().query(
-        "SELECT instance, account_handle FROM mastodon_connections WHERE user_id = $1",
+        "SELECT instance, account_handle, last_used_at FROM mastodon_connections WHERE user_id = $1",
         [String(userId)],
       );
-      return rows[0] ? { instance: rows[0].instance, handle: rows[0].account_handle } : null;
+      const row = rows[0];
+      return row
+        ? { instance: row.instance, handle: row.account_handle, lastUsedAt: row.last_used_at }
+        : null;
+    },
+
+    // After a note was posted with the connection
+    async markUsed(userId) {
+      await db().query("UPDATE mastodon_connections SET last_used_at = now() WHERE user_id = $1", [
+        String(userId),
+      ]);
     },
 
     // The decrypted access token, or null when none is stored
