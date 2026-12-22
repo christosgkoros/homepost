@@ -22,6 +22,7 @@ const config = {
   ai_gateway_url: process.env.AI_GATEWAY_URL, //e.g. https://<team>.dp.fabricgateway.ai/openai/v1
   ai_gateway_key: process.env.AI_GATEWAY_KEY, //sent on the fg-api-key header
   openai_model: "gpt-6-luna",
+  commit_sha: process.env.COMMIT_SHA || "", //the deployed commit, shown in the footer
 };
 
 module.exports = config;
