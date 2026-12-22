@@ -7,7 +7,7 @@ const DEFAULT_MODEL = "openai/gpt-6-luna"; //supports structured outputs on Open
 // OpenRouter's app attribution headers
 const ATTRIBUTION = {
   "HTTP-Referer": "https://github.com/christosgkoros/homepost",
-  "X-Title": "Hugo note taker",
+  "X-Title": "Homepost",
 };
 const CLIENT_OPTIONS = { timeout: 30_000, maxRetries: 0 };
 
