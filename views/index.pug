@@ -2,6 +2,7 @@ extends layout
 
 block content
   form.composer(action="/" method="POST" data-composer)
+    input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 New note
       if suggested

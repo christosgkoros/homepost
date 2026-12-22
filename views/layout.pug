@@ -22,6 +22,7 @@ html(lang="en")
             img.avatar(src=user.avatarUrl alt="" width="28" height="28" referrerpolicy="no-referrer")
           span.account-email= user.login
           form(action="/auth/logout" method="POST")
+            input(type="hidden" name="_csrf" value=csrfToken)
             button.link-button(type="submit") Sign out
     main.main
       block content
