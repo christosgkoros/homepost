@@ -15,6 +15,7 @@
     "db:migrate": "node db/migrate.js"
   },
   "dependencies": {
+    "@google-cloud/kms": "^6.5.1",
     "connect-pg-simple": "^10.0.0",
     "cookie-parser": "^1.4.7",
     "debug": "~2.6.9",
