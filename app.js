@@ -35,6 +35,9 @@ const openrouterRouter = require("./routes/openrouter");
 const { createOpenRouterClient } = require("./util/openrouter");
 const accountRouter = require("./routes/account");
 const { createAccount } = require("./db/account");
+const { createBlueskyStore } = require("./db/bluesky");
+const { parsePrivateKey, loadKey, createClientFactory } = require("./util/bluesky/oauth");
+const { createBlueskyOAuthRouter } = require("./routes/blueskyOAuth");
 
 const users = createUsers(getPool(config.database_url));
 configurePassport(passport, users);
@@ -46,6 +49,11 @@ const githubApp = createGitHubApp({
 
 const mastodonStore = createMastodonStore(getPool(config.database_url));
 
+// Bluesky: no key, no client. A malformed key throws here, so the app doesn't start with it.
+const blueskyJwk = parsePrivateKey(config.bluesky_oauth_private_key);
+const blueskyKey = blueskyJwk ? loadKey(blueskyJwk) : null;
+blueskyKey?.catch((err) => console.error(`Bluesky key failed to load: ${err.message}`));
+
 const app = express();
 app.locals.settings = settings; //used by routes/index.js
 app.locals.githubApp = githubApp;
@@ -53,7 +61,18 @@ app.locals.mastodonStore = mastodonStore; //used by routes/index.js and routes/m
 app.locals.mastodonClient = createMastodonClient({ apps: mastodonStore });
 app.locals.openrouterClient = createOpenRouterClient(); //used by routes/openrouter.js
 app.locals.account = createAccount(getPool(config.database_url)); //used by routes/account.js
+// blueskyClientFor(req.user.id, origin) builds a client bound to that user's stores; null
+// without BLUESKY_OAUTH_PRIVATE_KEY, which hides the Bluesky features
+app.locals.blueskyClientFor = blueskyKey
+  ? createClientFactory({
+      key: blueskyKey,
+      store: createBlueskyStore(getPool(config.database_url)),
+    })
+  : null;
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
+
+//Bluesky client metadata and JWKS: public GETs fetched by authorization servers, so no session
+app.use("/oauth/bluesky", createBlueskyOAuthRouter({ key: blueskyKey }));
 
 //GitHub webhooks: no session, and the raw body for the signature check, so before any body parser
 app.use("/webhooks", createWebhookRouter({ secret: config.github_app_webhook_secret, settings }));
