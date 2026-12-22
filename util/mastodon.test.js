@@ -1,0 +1,263 @@
+import { describe, expect, it, vi } from "vitest";
+import { createMastodonClient, normaliseInstance, MastodonError, SCOPE } from "./mastodon.js";
+import safeFetch from "./safeFetch.js";
+
+const INSTANCE = "https://mastodon.example";
+const REDIRECT = "https://notes.example/mastodon/callback";
+
+// A mocked Mastodon instance: answers by "METHOD /path" and records every request
+function fakeInstance(routes) {
+  const calls = [];
+  const fetch = vi.fn(async (url, options) => {
+    const { origin, pathname } = new URL(url);
+    const key = `${options.method} ${pathname}`;
+    calls.push({
+      origin,
+      key,
+      url,
+      ...options,
+      form: Object.fromEntries(new URLSearchParams(options.body || "")),
+    });
+    const route = routes[key];
+    if (!route) return new Response("{}", { status: 404 });
+    const { status = 200, json } = typeof route === "function" ? route(options) : route;
+    return new Response(JSON.stringify(json), { status });
+  });
+  return { fetch, calls };
+}
+
+function memoryApps() {
+  const rows = new Map();
+  return {
+    rows,
+    findApp: vi.fn(async (instance, redirectUri) => rows.get(`${instance} ${redirectUri}`) || null),
+    saveApp: vi.fn(async ({ instance, redirectUri, clientId, clientSecret }) => {
+      const id = `${instance} ${redirectUri}`;
+      if (!rows.has(id)) rows.set(id, { clientId, clientSecret });
+      return rows.get(id);
+    }),
+  };
+}
+
+describe("normaliseInstance", () => {
+  it.each([
+    ["mastodon.social", "https://mastodon.social"],
+    ["  Mastodon.Social  ", "https://mastodon.social"],
+    ["https://mastodon.social/", "https://mastodon.social"],
+    ["https://mastodon.social", "https://mastodon.social"],
+    ["@me@mastodon.social", "https://mastodon.social"],
+    ["me@mastodon.social", "https://mastodon.social"],
+    ["social.example.co.uk:8443", "https://social.example.co.uk:8443"],
+    ["mastodon.social.", "https://mastodon.social"],
+  ])("turns %j into %s", (input, origin) => {
+    expect(normaliseInstance(input)).toBe(origin);
+  });
+
+  it.each([
+    "",
+    "   ",
+    undefined,
+    42,
+    "http://mastodon.social",
+    "ftp://mastodon.social",
+    "javascript:alert(1)",
+    "https://mastodon.social/@me",
+    "https://mastodon.social/?x=1",
+    "https://mastodon.social/#top",
+    "https://user:pass@mastodon.social",
+    "@me@other@mastodon.social",
+    "@me",
+    "localhost",
+    "127.0.0.1",
+    "[::1]",
+    "https://10.0.0.1",
+    "mastodon social",
+    "mastodon_social.example",
+    "-bad.example",
+  ])("rejects %j", (input) => {
+    expect(() => normaliseInstance(input)).toThrow(MastodonError);
+  });
+});
+
+describe("createMastodonClient", () => {
+  it("uses safeFetch unless told otherwise", async () => {
+    const client = createMastodonClient();
+    // A private address is refused by safeFetch before any connection is made
+    await expect(client.postStatus("https://10.0.0.1", "t", "hi")).rejects.toThrow(
+      /failed: blocked_address/,
+    );
+    expect(typeof safeFetch).toBe("function");
+  });
+
+  it("registers the app once with write:statuses, then reuses the stored one", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v1/apps": { json: { client_id: "cid", client_secret: "csecret", id: "1" } },
+    });
+    const apps = memoryApps();
+    const client = createMastodonClient({ fetch, apps });
+
+    const first = await client.registerApp(INSTANCE, REDIRECT);
+    const second = await client.registerApp(INSTANCE, REDIRECT);
+
+    expect(first).toEqual({ clientId: "cid", clientSecret: "csecret" });
+    expect(second).toEqual(first);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].origin).toBe(INSTANCE);
+    expect(calls[0].headers["content-type"]).toBe("application/x-www-form-urlencoded");
+    expect(calls[0].form).toEqual({
+      client_name: "Hugo note taker",
+      redirect_uris: REDIRECT,
+      scopes: "write:statuses",
+    });
+    expect(apps.saveApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("registers separately per redirect URI", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v1/apps": { json: { client_id: "cid", client_secret: "cs" } },
+    });
+    const client = createMastodonClient({ fetch, apps: memoryApps() });
+    await client.registerApp(INSTANCE, REDIRECT);
+    await client.registerApp(INSTANCE, "https://other.example/cb");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("fails registration without the response body, and saves nothing", async () => {
+    const { fetch } = fakeInstance({
+      "POST /api/v1/apps": { status: 422, json: { error: "secret detail" } },
+    });
+    const apps = memoryApps();
+    const client = createMastodonClient({ fetch, apps });
+    const error = await client.registerApp(INSTANCE, REDIRECT).catch((e) => e);
+    expect(error).toBeInstanceOf(MastodonError);
+    expect(error.message).toBe("Mastodon app registration failed: HTTP 422");
+    expect(error.status).toBe(422);
+    expect(error.message).not.toContain("secret detail");
+    expect(apps.saveApp).not.toHaveBeenCalled();
+  });
+
+  it("refuses an app response without credentials", async () => {
+    const { fetch } = fakeInstance({ "POST /api/v1/apps": { json: { client_id: "cid" } } });
+    const client = createMastodonClient({ fetch, apps: memoryApps() });
+    await expect(client.registerApp(INSTANCE, REDIRECT)).rejects.toThrow("no client secret");
+  });
+
+  it("builds the authorize URL with the scope and state", () => {
+    const client = createMastodonClient({ fetch: vi.fn() });
+    const url = new URL(
+      client.authorizeUrl(INSTANCE, { clientId: "cid", redirectUri: REDIRECT, state: "st4te" }),
+    );
+    expect(url.origin + url.pathname).toBe(`${INSTANCE}/oauth/authorize`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      response_type: "code",
+      client_id: "cid",
+      redirect_uri: REDIRECT,
+      scope: SCOPE,
+      state: "st4te",
+    });
+    expect(() => client.authorizeUrl(INSTANCE, { clientId: "cid", redirectUri: REDIRECT })).toThrow(
+      "state",
+    );
+  });
+
+  it("exchanges the code for a token", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /oauth/token": { json: { access_token: "user-token", scope: "write:statuses" } },
+    });
+    const client = createMastodonClient({ fetch });
+    const token = await client.exchangeCode(INSTANCE, {
+      clientId: "cid",
+      clientSecret: "csecret",
+      redirectUri: REDIRECT,
+      code: "the-code",
+    });
+    expect(token).toBe("user-token");
+    expect(calls[0].form).toEqual({
+      grant_type: "authorization_code",
+      client_id: "cid",
+      client_secret: "csecret",
+      redirect_uri: REDIRECT,
+      code: "the-code",
+      scope: "write:statuses",
+    });
+  });
+
+  it("reports a failed token exchange without the body", async () => {
+    const { fetch } = fakeInstance({
+      "POST /oauth/token": { status: 400, json: { error: "invalid_grant" } },
+    });
+    const client = createMastodonClient({ fetch });
+    await expect(
+      client.exchangeCode(INSTANCE, {
+        clientId: "c",
+        clientSecret: "s",
+        redirectUri: REDIRECT,
+        code: "x",
+      }),
+    ).rejects.toThrow(/^Mastodon token exchange failed: HTTP 400$/);
+  });
+
+  it("verifies the account and builds its handle", async () => {
+    const { fetch, calls } = fakeInstance({
+      "GET /api/v1/accounts/verify_credentials": { json: { id: "42", username: "me", acct: "me" } },
+    });
+    const client = createMastodonClient({ fetch });
+    expect(await client.verifyCredentials(INSTANCE, "user-token")).toEqual({
+      id: "42",
+      handle: "@me@mastodon.example",
+    });
+    expect(calls[0].headers.authorization).toBe("Bearer user-token");
+    expect(calls[0].body).toBeUndefined();
+  });
+
+  it("posts a status with the user's token", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v1/statuses": { json: { id: "1001", url: `${INSTANCE}/@me/1001` } },
+    });
+    const client = createMastodonClient({ fetch });
+    expect(await client.postStatus(INSTANCE, "user-token", "Hello\n\nhttps://blog/x")).toEqual({
+      id: "1001",
+      url: `${INSTANCE}/@me/1001`,
+    });
+    expect(calls[0].headers.authorization).toBe("Bearer user-token");
+    expect(calls[0].form).toEqual({ status: "Hello\n\nhttps://blog/x" });
+  });
+
+  it("reports a failed post", async () => {
+    const { fetch } = fakeInstance({ "POST /api/v1/statuses": { status: 401, json: {} } });
+    const client = createMastodonClient({ fetch });
+    await expect(client.postStatus(INSTANCE, "bad", "hi")).rejects.toMatchObject({
+      name: "MastodonError",
+      status: 401,
+    });
+  });
+
+  it("revokes the token", async () => {
+    const { fetch, calls } = fakeInstance({ "POST /oauth/revoke": { json: {} } });
+    const client = createMastodonClient({ fetch });
+    await client.revokeToken(INSTANCE, {
+      clientId: "cid",
+      clientSecret: "cs",
+      token: "user-token",
+    });
+    expect(calls[0].key).toBe("POST /oauth/revoke");
+    expect(calls[0].form).toEqual({ client_id: "cid", client_secret: "cs", token: "user-token" });
+    expect(calls[0].headers.authorization).toBeUndefined();
+  });
+
+  it("wraps network errors without leaking the token", async () => {
+    const fetch = vi.fn(async () => {
+      throw Object.assign(new Error("connect ECONNREFUSED"), { code: "timeout" });
+    });
+    const client = createMastodonClient({ fetch });
+    const error = await client.postStatus(INSTANCE, "user-token", "hi").catch((e) => e);
+    expect(error.message).toBe("Mastodon post failed: timeout");
+    expect(error.message).not.toContain("user-token");
+  });
+
+  it("rejects a response that is not JSON", async () => {
+    const fetch = vi.fn(async () => new Response("<html>", { status: 200 }));
+    const client = createMastodonClient({ fetch });
+    await expect(client.verifyCredentials(INSTANCE, "t")).rejects.toThrow("not JSON");
+  });
+});
