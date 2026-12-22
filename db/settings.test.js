@@ -32,4 +32,23 @@ describe("createSettings", () => {
     expect(pool.queries[0].params).toEqual(["1", "99"]);
     expect(pool.queries[1].params).toEqual(["1", 7, "mona/blog"]);
   });
+
+  it("clears the installation and repo of whoever used an installation", async () => {
+    const pool = fakePool();
+    await createSettings(pool).clearInstallation("99");
+    expect(pool.queries[0].sql).toMatch(/installation_id = NULL, repo_id = NULL/);
+    expect(pool.queries[0].sql).toMatch(/WHERE installation_id = \$1/);
+    expect(pool.queries[0].params).toEqual(["99"]);
+  });
+
+  it("clears the repo only when it is one of the removed ones", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.removeRepos("99", [7, 8]);
+    await settings.removeRepos("99", []);
+    expect(pool.queries).toHaveLength(1);
+    expect(pool.queries[0].sql).toMatch(/repo_id = ANY\(\$2::bigint\[\]\)/);
+    expect(pool.queries[0].sql).not.toMatch(/installation_id = NULL/);
+    expect(pool.queries[0].params).toEqual(["99", ["7", "8"]]);
+  });
 });

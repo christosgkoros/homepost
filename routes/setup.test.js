@@ -34,6 +34,7 @@ function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) 
     getInstallationAccount: vi.fn(async () => account),
     repoToken: vi.fn(async () => "ghs_repo-token"),
   };
+  require("../config").github_app_slug = "notes"; //routes/index.js reads config directly
   const app = express();
   app.set("views", path.join(import.meta.dirname, "..", "views"));
   app.set("view engine", "pug");
@@ -100,6 +101,45 @@ describe("setup", () => {
     const res = await request(app).post("/setup").type("form").send({ repo_id: "8" });
     expect(res.headers.location).toBe("/");
     expect(settings.row).toMatchObject({ repoId: "8", repoFullName: "mona/other" });
+  });
+});
+
+describe("reconnecting", () => {
+  // What settings look like after the uninstall webhook cleared them
+  const cleared = () => memorySettings({ installationId: null, repoId: null, repoFullName: null });
+
+  it("shows the composer with a reconnect link once the repo is gone", async () => {
+    const { app } = buildApp({ settings: cleared() });
+    const res = await request(app).get("/");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Reconnect your repository");
+    expect(res.text).toContain('href="https://github.com/apps/notes/installations/new"');
+  });
+
+  it("also asks after only the repo was removed from the installation", async () => {
+    const { app } = buildApp({ settings: memorySettings({ installationId: "99", repoId: null }) });
+    expect((await request(app).get("/")).text).toContain("Reconnect your repository");
+  });
+
+  it("keeps the note and publishes nothing", async () => {
+    const { app, githubApp } = buildApp({ settings: cleared() });
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ note: "Unsent thought", title: "Hi", tags: "a", source: "" });
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Reconnect your repository");
+    expect(res.text).toContain("Unsent thought");
+    expect(githubApp.repoToken).not.toHaveBeenCalled();
+    expect(commitFile).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("does not show the link to a connected user", async () => {
+    const settings = memorySettings({ installationId: "99", repoId: "7", repoFullName: "mona/b" });
+    const { app } = buildApp({ settings });
+    expect((await request(app).get("/")).text).not.toContain("Reconnect your repository");
   });
 });
 
