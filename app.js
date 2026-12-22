@@ -11,17 +11,21 @@ const session = require("express-session");
 const passport = require("passport");
 require("./auth/passport");
 const config = require("./config");
+const { createSessionStore, sessionOptions } = require("./auth/session");
+const { getPool } = require("./db/pool");
 
 const app = express();
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
 
-//auth
+//auth: sessions live in Postgres when DATABASE_URL is set, in memory otherwise
 app.use(
-  session({
-    secret: config.express_session_secret, // Choose a strong secret for session encryption
-    resave: false,
-    saveUninitialized: true,
-  }),
+  session(
+    sessionOptions({
+      secret: config.express_session_secret,
+      store: createSessionStore(getPool(config.database_url)),
+      production: app.get("env") === "production",
+    }),
+  ),
 );
 app.use(passport.initialize());
 app.use(passport.session());

@@ -9,9 +9,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run lint && npm test",
-    "agent": "node scripts/agent-loop.mjs"
+    "agent": "node scripts/agent-loop.mjs",
+    "db:up": "docker compose up -d --wait db",
+    "db:migrate": "node db/migrate.js"
   },
   "dependencies": {
+    "connect-pg-simple": "^10.0.0",
     "cookie-parser": "^1.4.7",
     "debug": "~2.6.9",
     "dotenv": "^16.4.5",
@@ -22,6 +25,7 @@
     "openai": "^4.104.0",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
+    "pg": "^8.23.1",
     "pug": "^3.0.4"
   },
   "engines": {
