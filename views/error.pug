@@ -3,7 +3,7 @@ extends layout
 block content
   section.done
     .done-icon.done-icon-error(aria-hidden="true") !
-    h1= status === 404 ? 'Page not found' : 'Something went wrong'
+    h1= status === 404 ? 'Page not found' : status === 429 ? 'Slow down' : 'Something went wrong'
     p.muted= message
     .done-actions
       a.button.button-primary(href="/") Back to notes

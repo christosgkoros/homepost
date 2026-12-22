@@ -2,6 +2,10 @@ const express = require("express");
 const router = express.Router();
 const passport = require("passport");
 require("../auth/passport");
+const { limiters } = require("../util/rateLimit");
+
+// Every OAuth route and logout, per client IP
+router.use(limiters.signIn);
 
 // Trigger Google OAuth flow
 router.get(
