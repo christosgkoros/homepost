@@ -1,0 +1,161 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const require = createRequire(import.meta.url);
+const pug = require("pug");
+const express = require("express");
+const request = require("supertest");
+
+const views = import.meta.dirname;
+const render = (name, locals = {}) => pug.renderFile(path.join(views, `${name}.pug`), locals);
+
+const user = { email: "owner@example.com", photo: "https://example.com/me.png" };
+
+describe("layout", () => {
+  it("shows the account bar only when signed in", () => {
+    const signedOut = render("login", {});
+    expect(signedOut).not.toContain("topbar");
+
+    const signedIn = render("index", { user, note: "", title: "", tags: "", source: "" });
+    expect(signedIn).toContain('<header class="topbar">');
+    expect(signedIn).toContain("owner@example.com");
+    expect(signedIn).toContain('src="https://example.com/me.png"');
+  });
+
+  it("builds the page title from pageTitle", () => {
+    expect(render("login", { pageTitle: "Sign in" })).toContain(
+      "<title>Sign in · Note taker</title>",
+    );
+    expect(render("error", { message: "x", error: {}, status: 500 })).toContain(
+      "<title>Note taker</title>",
+    );
+  });
+});
+
+describe("login", () => {
+  it("renders the Google sign-in button and an error", () => {
+    const html = render("login", {
+      pageTitle: "Sign in",
+      bodyClass: "login-page",
+      error: "That Google account isn't allowed",
+    });
+    expect(html).toContain('<body class="login-page">');
+    expect(html).toContain('href="/auth/google"');
+    expect(html).toContain("<svg");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(
+      '<div class="alert" role="alert">That Google account isn\'t allowed</div>',
+    );
+  });
+});
+
+describe("composer", () => {
+  it("renders an empty composer", () => {
+    const html = render("index", { user, title: "", note: "", tags: "", source: "" });
+    expect(html).toContain("Leave the title or tags empty");
+    expect(html).toContain("0 characters");
+    expect(html).toContain("autofocus");
+    expect(html).toContain("Suggest title &amp; tags");
+    expect(html).not.toContain("badge");
+    expect(html).toContain('src="/javascripts/composer.js"');
+  });
+
+  it("renders the suggestion state with escaped values", () => {
+    const html = render("index", {
+      user,
+      mastodon: true,
+      suggested: true,
+      note: "Hello <b>world</b>",
+      title: 'A "quoted" title',
+      tags: "apis ai",
+      source: "https://example.com/a?b=1&c=2",
+    });
+    expect(html).toContain("Review the suggestions");
+    expect(html.match(/class="badge"/g)).toHaveLength(2);
+    expect(html).toContain("Hello &lt;b&gt;world&lt;/b&gt;</textarea>");
+    expect(html).toContain('value="A &quot;quoted&quot; title"');
+    expect(html).toContain('value="apis ai"');
+    expect(html).toContain('value="https://example.com/a?b=1&amp;c=2"');
+    expect(html).toContain("18 characters");
+    expect(html).toContain("data-mastodon");
+    expect(html).not.toContain("autofocus");
+    expect(html).toContain(">Publish</span>");
+  });
+
+  it("shows an error", () => {
+    const html = render("index", {
+      user,
+      note: "n",
+      title: "",
+      tags: "",
+      source: "",
+      error: "Could not publish",
+    });
+    expect(html).toContain('<div class="alert" role="alert">Could not publish</div>');
+  });
+});
+
+describe("success", () => {
+  it("renders a published note with a post link", () => {
+    const html = render("success", {
+      user,
+      mastodon: true,
+      pageTitle: "Published",
+      published: { title: "Hello world" },
+      draft: false,
+      postUrl: "https://blog.example.com/notes/2026/01/05/hello-world/",
+    });
+    expect(html).toContain("<h1>Published</h1>");
+    expect(html).toContain("Hello world");
+    expect(html).toContain("Posting to Mastodon");
+    expect(html).toContain('href="https://blog.example.com/notes/2026/01/05/hello-world/"');
+    expect(html).toContain("finishes building");
+  });
+
+  it("renders a draft without a post link", () => {
+    const html = render("success", {
+      published: { title: "Hello world" },
+      draft: true,
+      postUrl: "https://blog.example.com/notes/x/",
+    });
+    expect(html).toContain("Saved as a draft");
+    expect(html).not.toContain("View post");
+    expect(html).not.toContain("Posting to Mastodon");
+  });
+});
+
+describe("error", () => {
+  it("renders a 404", () => {
+    const html = render("error", { status: 404, message: "Not Found", error: {} });
+    expect(html).toContain("Page not found");
+    expect(html).toContain("Not Found");
+    expect(html).not.toContain("stack");
+  });
+
+  it("renders a 500 with the stack in development", () => {
+    const html = render("error", {
+      status: 500,
+      message: "Boom",
+      error: { stack: "Error: Boom\n  at x" },
+    });
+    expect(html).toContain("Something went wrong");
+    expect(html).toContain('<pre class="stack">Error: Boom');
+  });
+});
+
+describe("Express view engine", () => {
+  it("renders the .pug templates through res.render", async () => {
+    const app = express();
+    app.set("views", views);
+    app.set("view engine", "pug");
+    app.get("/", (req, res) =>
+      res.render("error", { status: 404, message: "Not Found", error: {} }),
+    );
+
+    const res = await request(app).get("/");
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("text/html");
+    expect(res.text).toContain("Page not found");
+  });
+});
