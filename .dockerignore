@@ -1,7 +1,6 @@
 # Keep secrets and development-only files out of the image (the Dockerfile copies the whole folder)
 .env
 .env.*
-!.env.example
 *.pem
 .git
 .github
