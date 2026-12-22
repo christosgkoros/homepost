@@ -4,7 +4,7 @@ const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
 const post = require("../util/social");
 const populateWithAI = require("../util/ai");
-const { createDatePath, formatTitle } = require("../util/formatting");
+const { publishingSettings, postUrl } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
@@ -90,25 +90,31 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       res.render("index", { ...data, error: `Could not generate title/tags: ${error.message}` });
     }
   } else {
+    const { installationId, repoId, repoFullName } = req.publishing;
+    const settings = publishingSettings(req.publishing, config);
     try {
-      const { installationId, repoId, repoFullName } = req.publishing;
-      await publishNote(data, {
-        repo: repoFullName,
-        token: await req.app.locals.githubApp.repoToken({ installationId, repoId }),
-        author: commitAuthor(req.user),
-      });
+      await publishNote(
+        data,
+        {
+          repo: repoFullName,
+          token: await req.app.locals.githubApp.repoToken({ installationId, repoId }),
+          author: commitAuthor(req.user),
+          branch: settings.branch,
+        },
+        settings,
+      );
     } catch (error) {
       console.error(error);
       return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
     }
-    post(data);
+    // Drafts aren't on the site yet, so they get no link anywhere
+    const link = settings.draft ? "" : postUrl(settings.urlTemplate, data.date, data.title);
+    post(data, link);
     res.render("success", {
       pageTitle: "Published",
       published: data,
-      draft: config.hugo_draft_mode === "true",
-      postUrl:
-        config.hugo_host &&
-        `${config.hugo_host}/notes/${createDatePath(data.date)}/${formatTitle(data.title)}/`,
+      draft: settings.draft,
+      postUrl: link,
     });
   }
 });

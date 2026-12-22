@@ -42,6 +42,24 @@ describe("commitFile", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body).sha).toBe("blob1");
   });
 
+  it("reads and commits on the given branch", async () => {
+    const fetch = mockGitHub("blob2");
+    await commitFile("content/notes/a.md", "x", "A", { ...target, branch: "release/v2" }, fetch);
+    expect(fetch.mock.calls[0][0]).toBe(`${url}?ref=release%2Fv2`);
+    expect(fetch.mock.calls[1][0]).toBe(url);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      branch: "release/v2",
+      sha: "blob2",
+    });
+  });
+
+  it("uses the default branch when none is given", async () => {
+    const fetch = mockGitHub();
+    await commitFile("content/notes/a.md", "x", "A", { ...target, branch: "" }, fetch);
+    expect(fetch.mock.calls[0][0]).toBe(url);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty("branch");
+  });
+
   it("reports failures with the status only", async () => {
     const fetch = vi.fn(async () => new Response("secret details", { status: 403 }));
     await expect(commitFile("a.md", "x", "A", target, fetch)).rejects.toThrow(
