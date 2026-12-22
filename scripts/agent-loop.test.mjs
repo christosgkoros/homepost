@@ -95,6 +95,9 @@ describe("dependencies", () => {
     const body = "See #3 for background.\n\nDepends on #13 and #18.\ndepends on #19";
     expect(dependencies(body)).toEqual([13, 18, 19]);
     expect(dependencies("Related to #4")).toEqual([]);
+    expect(
+      dependencies("Part 2 (#55 is the first, #57 the third). Depends on #18 and #55."),
+    ).toEqual([18, 55]);
     expect(dependencies(undefined)).toEqual([]);
   });
 });

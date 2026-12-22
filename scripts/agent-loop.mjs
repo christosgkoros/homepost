@@ -76,10 +76,13 @@ export function ciVerdict(checks) {
 
 // Issue numbers named on "Depends on" lines in an issue body, e.g. "Depends on #13 and #18."
 export function dependencies(body = "") {
-  return body
-    .split("\n")
-    .filter((line) => /depends on/i.test(line))
-    .flatMap((line) => [...line.matchAll(/#(\d+)/g)].map((m) => Number(m[1])));
+  return (
+    body
+      .split("\n")
+      .flatMap((line) => [...line.matchAll(/depends on([^.\n]*)/gi)])
+      // Only the numbers in the "Depends on ..." sentence, not others on the same line
+      .flatMap((match) => [...match[1].matchAll(/#(\d+)/g)].map((m) => Number(m[1])))
+  );
 }
 
 // The oldest issue the loop may start: a `task` the owner opened, not held or in progress,
