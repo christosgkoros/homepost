@@ -6,7 +6,7 @@ You sign in with GitHub (through a GitHub App), type a note in the composer and 
 
 The post link comes from your URL template, which can use `{yyyy}`, `{mm}`, `{dd}` and `{slug}`. Without one it is `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.
 
-The AI key still comes from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions, and [`SECURITY.md`](SECURITY.md) for what the service stores, how it is protected and how to report a vulnerability.
+AI suggestions are optional: each user connects their own OpenRouter account on `/settings`, and without one the composer asks for a title and tags. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions, and [`SECURITY.md`](SECURITY.md) for what the service stores, how it is protected and how to report a vulnerability.
 
 ## Run it locally
 
@@ -24,7 +24,7 @@ You need the Node version in [`.nvmrc`](.nvmrc) and npm, and Docker if you want 
    cp env.example .env
    ```
 
-   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), your Hugo site's host, and the AI key. Mastodon is connected per user on `/settings`, not through environment variables. Never commit `.env`.
+   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), and your Hugo site's host. Mastodon and OpenRouter are connected per user on `/settings`, not through environment variables. Never commit `.env`.
 
 3. Start the dev server:
 

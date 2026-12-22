@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   populateWithAI,
-  envAvailable,
   createClient,
   errorMessage,
   OPENROUTER_BASE_URL,
   DEFAULT_MODEL,
 } from "./ai.js";
-
-const NO_ENV = { openai_model: "gpt-6-luna" };
 
 // Records each request and answers with the given status and a suggestion
 function fakeFetch(status = 200) {
@@ -36,7 +33,7 @@ const note = () => ({ note: "A note about things", title: "", tags: "" });
 describe("populateWithAI", () => {
   it("calls OpenRouter with the user's key, attribution headers and the default model", async () => {
     const { fetch, calls } = fakeFetch();
-    const data = await populateWithAI(note(), { apiKey: "sk-or-user" }, { config: NO_ENV, fetch });
+    const data = await populateWithAI(note(), { apiKey: "sk-or-user" }, { fetch });
 
     expect(data).toMatchObject({ title: "T", tags: "a b" });
     expect(calls).toHaveLength(1);
@@ -57,7 +54,7 @@ describe("populateWithAI", () => {
     await populateWithAI(
       note(),
       { apiKey: "k", model: "anthropic/claude-x", blogDescription: "gardening and bees" },
-      { config: NO_ENV, fetch },
+      { fetch },
     );
     expect(calls[0].body.model).toBe("anthropic/claude-x");
     const prompt = calls[0].body.messages[0].content;
@@ -66,63 +63,49 @@ describe("populateWithAI", () => {
     expect(prompt).toContain("A note about things");
   });
 
-  it("falls back to OPENAI_TOKEN when the user has no key", async () => {
+  it("refuses without the user's key, even with the old env vars set, and calls nothing", async () => {
     const { fetch, calls } = fakeFetch();
-    const config = { ...NO_ENV, openai_token: "sk-env" };
-    await populateWithAI(note(), { model: "ignored" }, { config, fetch });
-    expect(calls[0].url).toBe("https://api.openai.com/v1/chat/completions");
-    expect(calls[0].headers.get("authorization")).toBe("Bearer sk-env");
-    expect(calls[0].body.model).toBe("gpt-6-luna");
-    expect(calls[0].body).not.toHaveProperty("reasoning_effort");
-  });
-
-  it("falls back to the AI gateway without a bearer token", async () => {
-    const { fetch, calls } = fakeFetch();
-    const config = { ...NO_ENV, ai_gateway_url: "https://gw.example/v1", ai_gateway_key: "gk" };
-    await populateWithAI(note(), {}, { config, fetch });
-    expect(calls[0].url).toBe("https://gw.example/v1/chat/completions");
-    expect(calls[0].headers.get("fg-api-key")).toBe("gk");
-    expect(calls[0].headers.get("authorization")).toBeNull();
-  });
-
-  it("prefers the user's key over the env fallback", async () => {
-    const { fetch, calls } = fakeFetch();
-    const config = { ...NO_ENV, openai_token: "sk-env" };
-    await populateWithAI(note(), { apiKey: "sk-or-user" }, { config, fetch });
-    expect(calls[0].url).toBe("https://openrouter.ai/api/v1/chat/completions");
-    expect(calls[0].headers.get("authorization")).toBe("Bearer sk-or-user");
-  });
-
-  it("refuses without any provider and calls nothing", async () => {
-    const { fetch, calls } = fakeFetch();
-    await expect(populateWithAI(note(), {}, { config: NO_ENV, fetch })).rejects.toThrow(
-      "No AI provider",
-    );
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      OPENAI_TOKEN: "sk-env",
+      AI_GATEWAY_URL: "https://gw.example/v1",
+      AI_GATEWAY_KEY: "gk",
+    });
+    try {
+      await expect(populateWithAI(note(), { model: "x" }, { fetch })).rejects.toThrow(
+        "No AI provider",
+      );
+    } finally {
+      for (const key of ["OPENAI_TOKEN", "AI_GATEWAY_URL", "AI_GATEWAY_KEY"]) {
+        if (key in saved) process.env[key] = saved[key];
+        else delete process.env[key];
+      }
+    }
     expect(calls).toHaveLength(0);
   });
 
   it("does not retry a failed request", async () => {
     const { fetch, calls } = fakeFetch(500);
-    await expect(
-      populateWithAI(note(), { apiKey: "k" }, { config: NO_ENV, fetch }),
-    ).rejects.toThrow();
+    await expect(populateWithAI(note(), { apiKey: "k" }, { fetch })).rejects.toThrow();
     expect(calls).toHaveLength(1);
   });
 });
 
 describe("createClient", () => {
   it("sets a 30 s timeout and no retries", () => {
-    const { openai } = createClient({ apiKey: "k" }, { config: NO_ENV });
+    const { openai } = createClient({ apiKey: "k" });
     expect(openai.timeout).toBe(30_000);
     expect(openai.maxRetries).toBe(0);
     expect(openai.baseURL).toBe(OPENROUTER_BASE_URL);
   });
+
+  it("returns no client without the user's key", () => {
+    expect(createClient({})).toBeNull();
+    expect(createClient()).toBeNull();
+  });
 });
 
-it("knows the env fallback and bounds error messages", () => {
-  expect(envAvailable(NO_ENV)).toBe(false);
-  expect(envAvailable({ openai_token: "t" })).toBe(true);
-  expect(envAvailable({ ai_gateway_url: "https://gw" })).toBe(true);
+it("bounds error messages", () => {
   expect(errorMessage(new Error("x".repeat(1000)))).toHaveLength(300);
   expect(errorMessage(null)).toBe("Unknown error");
 });

@@ -59,10 +59,9 @@ async function hasRepo(req, res, next) {
   }
 }
 
-// Suggestions need the user's OpenRouter key or the env fallback. The key isn't decrypted here,
-// only when a suggestion is requested.
+// Suggestions need the user's OpenRouter key; without one the composer has no AI. The key isn't
+// decrypted here, only when a suggestion is requested.
 async function hasAi(req) {
-  if (ai.envAvailable(config)) return true;
   try {
     return await req.app.locals.settings.hasOpenRouterKey(req.user.id);
   } catch (err) {
