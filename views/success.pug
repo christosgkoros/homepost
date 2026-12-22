@@ -11,8 +11,14 @@ block content
     p.done-title= published.title
     ul.done-list
       li Committed to the blog repository
-      if mastodon
-        li Posting to Mastodon
+      each result in posts || []
+        if result.ok
+          li
+            | Posted to #{result.network}
+            if result.url
+              |  #[a(href=result.url target="_blank" rel="noopener") View]
+        else
+          li.failed Couldn't post to #{result.network}: #{result.error}
     .done-actions
       a.button.button-primary(href="/") Write another note
       if postUrl && !draft

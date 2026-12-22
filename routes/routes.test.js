@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
 const express = require("express");
@@ -110,5 +110,59 @@ describe("rate limits", () => {
     const res = await request(app).post("/").set("X-Forwarded-For", "198.51.100.5");
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe("/login");
+  });
+});
+
+describe("POST / publishing", () => {
+  const github = require("../util/github");
+  const social = require("../util/social");
+  const publish = (user) =>
+    request(app)
+      .post("/")
+      .set("x-test-user", user)
+      .type("form")
+      .send({ title: "Hello world", note: "A note", tags: "a", source: "" });
+
+  beforeEach(() => {
+    app.locals.githubApp = { repoToken: async () => "ghs_repo-token" };
+    vi.spyOn(github, "commitFile").mockResolvedValue({});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete app.locals.githubApp;
+  });
+
+  it("waits for every network and lists each result", async () => {
+    vi.spyOn(social, "configuredTargets").mockReturnValue([
+      { network: "Mastodon", post: async () => "https://mastodon.example/@me/1" },
+      {
+        network: "Other",
+        post: async () => {
+          throw new social.PostError("HTTP 503");
+        },
+      },
+    ]);
+
+    const res = await publish("publisher-1");
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("Posted to Mastodon");
+    expect(res.text).toContain('href="https://mastodon.example/@me/1"');
+    expect(res.text).toContain("Couldn't post to Other: HTTP 503");
+  });
+
+  it("lists no networks when none is configured", async () => {
+    vi.spyOn(social, "configuredTargets").mockReturnValue([]);
+
+    const res = await publish("publisher-2");
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Committed to the blog repository");
+    expect(res.text).not.toContain("Posted to");
+    expect(res.text).not.toContain("post to");
   });
 });
