@@ -1,0 +1,131 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const require = createRequire(import.meta.url);
+const express = require("express");
+const request = require("supertest");
+const config = require("../config");
+const ai = require("../util/ai");
+const indexRouter = require("./index");
+
+const ENV_KEYS = ["openai_token", "ai_gateway_url", "ai_gateway_key"];
+let savedEnv;
+let row;
+let settings;
+let userCount = 0;
+
+beforeEach(() => {
+  savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, config[key]]));
+  for (const key of ENV_KEYS) config[key] = undefined; //no env fallback unless a test sets one
+  row = { installationId: "1", repoId: "2", repoFullName: "mona/blog" };
+  settings = {
+    get: async () => row,
+    hasOpenRouterKey: vi.fn(async () => false),
+    getOpenRouterKey: vi.fn(async () => null),
+  };
+});
+
+afterEach(() => {
+  Object.assign(config, savedEnv);
+  vi.restoreAllMocks();
+});
+
+// The real router with stubbed settings, signed in as a fresh user (so rate limits never bite)
+function buildApp() {
+  const app = express();
+  app.set("views", path.join(import.meta.dirname, "..", "views"));
+  app.set("view engine", "pug");
+  app.locals.settings = settings;
+  app.locals.mastodonStore = { getConnection: async () => null };
+  app.use(express.urlencoded({ extended: false }));
+  const id = `compose-${userCount++}`;
+  app.use((req, res, next) => {
+    req.user = { id, login: "mona" };
+    req.isAuthenticated = () => true;
+    next();
+  });
+  app.use("/", indexRouter);
+  return app;
+}
+
+function suggest() {
+  return request(buildApp())
+    .post("/")
+    .type("form")
+    .send({ note: "A note", title: "", tags: "", source: "" });
+}
+
+function fakeSuggestion() {
+  return vi
+    .spyOn(ai, "populateWithAI")
+    .mockImplementation(async (data) => ({ ...data, title: "Suggested", tags: "ai" }));
+}
+
+describe("composer without AI", () => {
+  it("requires a title and tags and offers Publish", async () => {
+    const res = await request(buildApp()).get("/");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('data-ai="off"');
+    expect(res.text).toContain("Add a title and tags, then publish.");
+    expect(res.text).toMatch(/name="title" value=""[^>]*required/);
+    expect(res.text).toContain(">Publish</span>");
+  });
+
+  it("re-renders with 'Enter a title and tags', calls no model and decrypts no key", async () => {
+    const spy = fakeSuggestion();
+    const res = await suggest();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Enter a title and tags");
+    expect(res.text).toContain("A note</textarea>");
+    expect(spy).not.toHaveBeenCalled();
+    expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("composer with AI", () => {
+  it("suggests with the user's OpenRouter key, model and blog description", async () => {
+    row = { ...row, aiModel: "anthropic/claude-x", blogDescription: "bees" };
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    const spy = fakeSuggestion();
+
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toContain('data-ai="on"');
+    expect(page.text).toContain("Suggest title &amp; tags");
+    expect(settings.getOpenRouterKey).not.toHaveBeenCalled(); //only decrypted to suggest
+
+    const res = await suggest();
+    expect(res.text).toContain('value="Suggested"');
+    expect(spy.mock.calls[0][1]).toEqual({
+      apiKey: "sk-or-user",
+      model: "anthropic/claude-x",
+      blogDescription: "bees",
+    });
+  });
+
+  it("falls back to the env configuration when the user has no key", async () => {
+    config.openai_token = "sk-env";
+    const spy = fakeSuggestion();
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toContain('data-ai="on"');
+    expect(settings.hasOpenRouterKey).not.toHaveBeenCalled();
+
+    const res = await suggest();
+    expect(res.text).toContain('value="Suggested"');
+    expect(spy.mock.calls[0][1]).toMatchObject({ apiKey: null });
+  });
+
+  it("shows and logs only the provider's error message", async () => {
+    config.openai_token = "sk-env";
+    const error = Object.assign(new Error("Incorrect API key provided"), {
+      response: { body: "secret response body" },
+    });
+    vi.spyOn(ai, "populateWithAI").mockRejectedValue(error);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await suggest();
+    expect(res.text).toContain("Could not generate title/tags: Incorrect API key provided");
+    expect(log).toHaveBeenCalledWith("AI suggestion failed: Incorrect API key provided");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("secret response body");
+  });
+});

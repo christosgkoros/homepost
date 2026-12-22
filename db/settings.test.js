@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { createSettings } from "./settings.js";
+import crypto from "node:crypto";
+import { createSettings, OPENROUTER_KEY_FIELD } from "./settings.js";
+import { createSecrets, LocalKeyWrapper } from "../util/secrets.js";
+
+// Real envelope encryption with a local master key and an in-memory key store
+function memorySecrets() {
+  const keys = new Map();
+  return createSecrets({
+    keyWrapper: new LocalKeyWrapper(crypto.randomBytes(32).toString("base64")),
+    keyStore: {
+      currentKey: async (userId) => keys.get(`${userId}:1`) || null,
+      getKey: async (userId, version) => keys.get(`${userId}:${version}`) || null,
+      addKey: async (userId, version, wrapped) => {
+        const id = `${userId}:${version}`;
+        if (!keys.has(id)) keys.set(id, { key_version: version, wrapped_key: wrapped });
+        return keys.get(id);
+      },
+    },
+  });
+}
 
 function fakePool(rows = []) {
   const queries = [];
@@ -22,6 +41,8 @@ describe("createSettings", () => {
         url_template: null,
         branch: "live",
         draft: true,
+        ai_model: "anthropic/claude-x",
+        blog_description: null,
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -33,8 +54,12 @@ describe("createSettings", () => {
       urlTemplate: null,
       branch: "live",
       draft: true,
+      aiModel: "anthropic/claude-x",
+      blogDescription: null,
     });
-    expect(pool.queries[0].sql).toMatch(/content_dir, front_matter, url_template,\s+branch, draft/);
+    expect(pool.queries[0].sql).toMatch(
+      /content_dir, front_matter, url_template,\s+branch, draft, ai_model, blog_description/,
+    );
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 
@@ -76,5 +101,61 @@ describe("createSettings", () => {
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1/);
     expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true]);
+  });
+
+  it("saves the AI model and blog description, storing empty values as NULL", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.saveAi("1", { aiModel: "openai/x", blogDescription: "" });
+    await settings.saveAi("1", { aiModel: "", blogDescription: "bees" });
+    expect(pool.queries[0].sql).toMatch(
+      /SET ai_model = \$2, blog_description = \$3 WHERE user_id = \$1/,
+    );
+    expect(pool.queries[0].params).toEqual(["1", "openai/x", null]);
+    expect(pool.queries[1].params).toEqual(["1", null, "bees"]);
+  });
+
+  describe("OpenRouter key", () => {
+    it("stores only ciphertext and round-trips it", async () => {
+      const secrets = memorySecrets();
+      const writer = fakePool();
+      await createSettings(writer, secrets).saveOpenRouterKey("7", "sk-or-plain");
+
+      const [{ sql, params }] = writer.queries;
+      expect(sql).toMatch(/INSERT INTO secrets[\s\S]*ON CONFLICT \(user_id, field\) DO UPDATE/);
+      const [userId, field, iv, ciphertext, tag, key_version] = params;
+      expect([userId, field, key_version]).toEqual(["7", OPENROUTER_KEY_FIELD, 1]);
+      expect(OPENROUTER_KEY_FIELD).toBe("openrouter_key");
+      expect(JSON.stringify(params)).not.toContain("sk-or-plain");
+      expect(ciphertext.toString("utf8")).not.toContain("sk-or-plain");
+
+      const reader = fakePool([{ iv, ciphertext, tag, key_version }]);
+      expect(await createSettings(reader, secrets).getOpenRouterKey("7")).toBe("sk-or-plain");
+      expect(reader.queries[0].params).toEqual(["7", OPENROUTER_KEY_FIELD]);
+      // Another user's row can't be opened with this one's keys
+      await expect(createSettings(reader, secrets).getOpenRouterKey("8")).rejects.toThrow(
+        "Could not decrypt secret",
+      );
+    });
+
+    it("says whether a key is stored without decrypting it", async () => {
+      const secrets = null; //any decryption attempt would throw
+      const stored = fakePool([{ "?column?": 1 }]);
+      expect(await createSettings(stored, secrets).hasOpenRouterKey(7)).toBe(true);
+      expect(stored.queries[0].sql).toMatch(/SELECT 1 FROM secrets/);
+      expect(stored.queries[0].params).toEqual(["7", OPENROUTER_KEY_FIELD]);
+      expect(await createSettings(fakePool(), secrets).hasOpenRouterKey(7)).toBe(false);
+    });
+
+    it("returns null when no key is stored, and deletes by user and field", async () => {
+      const pool = fakePool();
+      const settings = createSettings(pool, memorySecrets());
+      expect(await settings.getOpenRouterKey("7")).toBeNull();
+      await settings.deleteOpenRouterKey("7");
+      expect(pool.queries[1].sql).toMatch(
+        /DELETE FROM secrets WHERE user_id = \$1 AND field = \$2/,
+      );
+      expect(pool.queries[1].params).toEqual(["7", OPENROUTER_KEY_FIELD]);
+    });
   });
 });
