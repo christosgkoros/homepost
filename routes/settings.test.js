@@ -1,0 +1,161 @@
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const require = createRequire(import.meta.url);
+const express = require("express");
+const request = require("supertest");
+
+// The real app.js with Postgres stubbed (as in routes/csrf.test.js), signed in through a
+// shared session so every request carries the same CSRF token
+const config = require("../config");
+config.express_session_secret = "test-secret";
+config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connected: query is stubbed
+const { getPool } = require("../db/pool");
+const app = require("../app");
+
+const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
+let settingsRow;
+let updates;
+
+beforeEach(() => {
+  settingsRow = {
+    installation_id: "7",
+    repo_id: "8",
+    repo_full_name: "mona/blog",
+    content_dir: null,
+    front_matter: null,
+    url_template: null,
+    branch: null,
+    draft: false,
+  };
+  updates = [];
+  vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql, params) => {
+    if (sql.includes("FROM users")) return { rows: [USER] };
+    if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
+    if (sql.includes("UPDATE settings SET content_dir")) {
+      updates.push(params);
+      return { rows: [] };
+    }
+    throw new Error(`Unexpected query in test: ${sql}`);
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+function signedIn() {
+  const session = { passport: { user: USER.id }, save: (done) => done() };
+  const outer = express();
+  outer.use((req, res, next) => {
+    req.session = session;
+    next();
+  });
+  outer.use(app);
+  return outer;
+}
+
+async function tokenFrom(agent) {
+  const page = await request(agent).get("/settings");
+  expect(page.status).toBe(200);
+  return page.text.match(/name="_csrf" value="([\w-]+)"/)[1];
+}
+
+const VALID = {
+  content_dir: "content/posts/",
+  front_matter: "yaml",
+  url_template: "https://blog.example/{yyyy}/{mm}/{dd}/{slug}/",
+  branch: "live",
+  draft: "on",
+};
+
+async function save(fields) {
+  const agent = signedIn();
+  const _csrf = await tokenFrom(agent);
+  return request(agent)
+    .post("/settings")
+    .type("form")
+    .send({ _csrf, ...fields });
+}
+
+describe("/settings", () => {
+  it("sends signed-out visitors to sign in", async () => {
+    const res = await request(app).get("/settings");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+  });
+
+  it("sends a user without settings to /setup", async () => {
+    settingsRow = null;
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/setup");
+  });
+
+  it("shows the current settings with defaults, the CSRF token and the top bar link", async () => {
+    const host = config.hugo_host;
+    config.hugo_host = "https://blog.example";
+    const res = await request(signedIn()).get("/settings");
+    config.hugo_host = host;
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<title>Settings · Note taker</title>");
+    expect(res.text).toContain('value="content/notes"');
+    expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
+    expect(res.text).toMatch(/value="toml" checked/);
+    expect(res.text).toMatch(/<input type="hidden" name="_csrf" value="[\w-]{43}">/);
+    expect(res.text).toContain('<a class="link-button" href="/settings">Settings</a>');
+  });
+
+  it("saves valid settings and says so", async () => {
+    const res = await save(VALID);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?saved");
+    expect(updates).toEqual([
+      ["1", "content/posts", "yaml", "https://blog.example/{yyyy}/{mm}/{dd}/{slug}/", "live", true],
+    ]);
+
+    const page = await request(signedIn()).get("/settings?saved");
+    expect(page.text).toContain("Settings saved.");
+  });
+
+  it("saves an empty branch as the default branch and an empty template as no links", async () => {
+    const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
+    expect(res.status).toBe(302);
+    expect(updates).toEqual([["1", "content/posts", "yaml", "", null, false]]);
+  });
+
+  it("lets a user whose repo was removed still edit settings", async () => {
+    settingsRow.repo_id = null;
+    expect((await request(signedIn()).get("/settings")).status).toBe(200);
+  });
+
+  it.each([
+    ["content_dir", "/content/notes", "must be relative"],
+    ["content_dir", "content/../notes", "contain . or .. segments"],
+    ["content_dir", "./notes", "contain . or .. segments"],
+    ["content_dir", "content//notes", "separated by single slashes"],
+    ["content_dir", "", "Enter a content folder"],
+    ["front_matter", "json", "Choose TOML or YAML"],
+    ["url_template", "http://blog.example/{slug}/", "must be an https URL"],
+    ["url_template", "https://blog.example/{year}/{slug}/", "Unknown placeholder {year}"],
+    ["url_template", "blog.example/{slug}", "must be a full URL"],
+    ["branch", "feature..x", "valid branch name"],
+    ["branch", "-x", "valid branch name"],
+    ["branch", "has space", "valid branch name"],
+    ["branch", "main.lock", "valid branch name"],
+  ])("rejects %s %j, re-rendering the form and saving nothing", async (name, value, message) => {
+    const res = await save({ ...VALID, [name]: value });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain('role="alert"');
+    expect(res.text).toContain(message);
+    expect(res.text).toContain('action="/settings"');
+    expect(updates).toEqual([]);
+  });
+
+  it("refuses a POST without the CSRF token and saves nothing", async () => {
+    const agent = signedIn();
+    await tokenFrom(agent);
+    const res = await request(agent).post("/settings").type("form").send(VALID);
+    expect(res.status).toBe(403);
+    expect(res.text).toContain("Reload the page");
+    expect(updates).toEqual([]);
+  });
+});

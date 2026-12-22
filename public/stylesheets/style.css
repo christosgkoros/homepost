@@ -223,6 +223,30 @@ label {
   font-weight: 600;
 }
 
+fieldset.field {
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.choice {
+  font-weight: 400;
+  font-size: 1rem;
+}
+
+.choice input {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .optional {
   font-weight: 400;
   color: var(--muted);

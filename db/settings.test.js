@@ -68,4 +68,13 @@ describe("createSettings", () => {
     expect(pool.queries[0].sql).not.toMatch(/installation_id = NULL/);
     expect(pool.queries[0].params).toEqual(["99", ["7", "8"]]);
   });
+
+  it("saves publishing settings, storing an empty branch as NULL", async () => {
+    const pool = fakePool();
+    const values = { contentDir: "posts", frontMatter: "yaml", urlTemplate: "", branch: "" };
+    await createSettings(pool).savePublishing("1", { ...values, draft: true });
+    expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
+    expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1/);
+    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true]);
+  });
 });
