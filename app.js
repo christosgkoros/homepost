@@ -14,6 +14,9 @@ const config = require("./config");
 const { createSessionStore, sessionOptions } = require("./auth/session");
 const { getPool } = require("./db/pool");
 const { checkSecretsConfig } = require("./util/secrets");
+const { commitInfo } = require("./util/version");
+
+const commit = commitInfo(config.commit_sha);
 
 // Refuse to start in production with the local (development) key wrapper
 checkSecretsConfig(config);
@@ -36,6 +39,7 @@ app.use(passport.session());
 app.use((req, res, next) => {
   res.locals.user = req.user;
   res.locals.mastodon = Boolean(config.mastodon_host);
+  res.locals.commit = commit;
   next();
 });
 
