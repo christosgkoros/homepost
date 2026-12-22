@@ -10,7 +10,7 @@ describe("commitInfo", () => {
     expect(commitInfo(sha)).toEqual({
       sha,
       short: "14215ca",
-      url: `https://github.com/christosgkoros/hugo-note-taker/commit/${sha}`,
+      url: `https://github.com/christosgkoros/homepost/commit/${sha}`,
     });
   });
 

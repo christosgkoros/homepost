@@ -21,7 +21,7 @@ describe("footer", () => {
     const html = render("login", { commit: commitInfo(sha) });
     expect(html).toContain('<footer class="site-footer">');
     expect(html).toContain(
-      `<a href="https://github.com/christosgkoros/hugo-note-taker/commit/${sha}" title="${sha}"><code>14215ca</code></a>`,
+      `<a href="https://github.com/christosgkoros/homepost/commit/${sha}" title="${sha}"><code>14215ca</code></a>`,
     );
   });
 
@@ -34,7 +34,7 @@ describe("footer", () => {
       securityLink,
     );
     expect(render("login", { commit: commitInfo(sha) })).toContain(
-      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/hugo-note-taker/commit/${sha}"`,
+      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
     );
   });
 
@@ -65,10 +65,10 @@ describe("layout", () => {
 
   it("builds the page title from pageTitle", () => {
     expect(render("login", { pageTitle: "Sign in" })).toContain(
-      "<title>Sign in · Note taker</title>",
+      "<title>Sign in · Homepost</title>",
     );
     expect(render("error", { message: "x", error: {}, status: 500 })).toContain(
-      "<title>Note taker</title>",
+      "<title>Homepost</title>",
     );
   });
 });

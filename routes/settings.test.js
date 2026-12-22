@@ -37,6 +37,7 @@ beforeEach(() => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
     if (sql.includes("FROM mastodon_connections")) return { rows: [] };
+    if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
       return { rows: [] };
@@ -106,7 +107,7 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     config.hugo_host = host;
     expect(res.status).toBe(200);
-    expect(res.text).toContain("<title>Settings · Note taker</title>");
+    expect(res.text).toContain("<title>Settings · Homepost</title>");
     expect(res.text).toMatch(/value="content" checked/);
     expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
     expect(res.text).toMatch(/value="toml" checked/);

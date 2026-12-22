@@ -1,6 +1,6 @@
 {
-  "name": "Note taker",
-  "short_name": "Notes",
+  "name": "Homepost",
+  "short_name": "Homepost",
   "start_url": "/",
   "icons": [
     { "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" },

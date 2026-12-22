@@ -14,7 +14,7 @@ const { JoseKey } = require("@atproto/oauth-client-node");
 const APP = "https://notes.example";
 const CLIENT_METADATA = {
   client_id: `${APP}/oauth/bluesky/client-metadata.json`,
-  client_name: "Hugo note taker",
+  client_name: "Homepost",
   client_uri: APP,
   redirect_uris: [`${APP}/bluesky/callback`],
   grant_types: ["authorization_code", "refresh_token"],

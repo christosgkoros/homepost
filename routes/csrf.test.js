@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
+    if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
     throw new Error(`Unexpected query in test: ${sql}`);
   });
 });

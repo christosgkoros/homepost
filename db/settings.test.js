@@ -126,6 +126,13 @@ describe("createSettings", () => {
     expect(pool.queries[1].params).toEqual(["1", null, "bees"]);
   });
 
+  it("clears only the AI model", async () => {
+    const pool = fakePool();
+    await createSettings(pool).clearAiModel("1");
+    expect(pool.queries[0].sql).toBe("UPDATE settings SET ai_model = NULL WHERE user_id = $1");
+    expect(pool.queries[0].params).toEqual(["1"]);
+  });
+
   describe("OpenRouter key", () => {
     it("stores only ciphertext and round-trips it", async () => {
       const secrets = memorySecrets();

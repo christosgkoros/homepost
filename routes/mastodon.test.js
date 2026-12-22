@@ -33,6 +33,7 @@ beforeEach(async () => {
     if (sql.includes("FROM settings")) {
       return { rows: [{ installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" }] };
     }
+    if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
     throw new Error(`Unexpected query in test: ${sql}`);
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -103,7 +104,7 @@ describe("the Mastodon section of /settings", () => {
     expect(html).toContain('name="instance"');
     expect(html).toContain("Connect Mastodon");
     expect(html).not.toContain("/settings/mastodon/disconnect");
-    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(3); //sign out, settings, connect
+    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(4); //sign out, settings, OpenRouter, connect
   });
 
   it("shows the handle and a disconnect button when connected", async () => {

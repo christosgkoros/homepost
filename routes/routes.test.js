@@ -58,7 +58,7 @@ function expect429(res) {
   expect(res.type).toBe("text/html");
   expect(res.text).toContain("Slow down");
   expect(res.text).toContain(MESSAGE);
-  expect(res.text).toContain("<title>Note taker</title>"); //the normal layout
+  expect(res.text).toContain("<title>Homepost</title>"); //the normal layout
 }
 
 describe("rate limits", () => {

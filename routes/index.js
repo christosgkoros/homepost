@@ -18,6 +18,7 @@ const { loadContentFolders } = require("./setup");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
+const { openRouterStatus } = require("./openrouter");
 
 const LOGIN_ERRORS = {
   account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
@@ -187,6 +188,7 @@ async function hasSettings(req, res, next) {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
     req.mastodonConnection = await req.app.locals.mastodonStore.getConnection(req.user.id);
+    req.openrouter = await openRouterStatus(req);
     next();
   } catch (err) {
     next(err);
@@ -205,6 +207,18 @@ const MASTODON_NOTICES = {
   disconnected: "Mastodon disconnected.",
 };
 
+// Outcomes of routes/openrouter.js, which redirects to /settings?openrouter=<outcome>
+const OPENROUTER_ERRORS = {
+  state: "OpenRouter wasn't connected: the link expired, didn't come from here, or was cancelled.",
+  failed: "Couldn't connect to OpenRouter. Try again in a moment.",
+};
+const OPENROUTER_NOTICES = {
+  connected: "OpenRouter connected.",
+  disconnected: "OpenRouter disconnected. Revoke the key on OpenRouter too.",
+};
+
+const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
+
 // The repo's content/ folders for the folder choice; without a repo there is nothing to list
 async function contentFolders(req) {
   if (!req.publishing.repoId) return { folders: [], listingError: RECONNECT_TO_LIST };
@@ -214,6 +228,7 @@ const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
 
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
+  const openrouterOutcome = req.query.openrouter;
   const { folders, listingError } = await contentFolders(req);
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   res.render("settings", {
@@ -227,6 +242,9 @@ async function renderSettings(req, res, values, extra = {}) {
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
       ? MASTODON_NOTICES[outcome]
       : undefined,
+    openrouter: req.openrouter,
+    openrouterError: pick(OPENROUTER_ERRORS, openrouterOutcome),
+    openrouterNotice: pick(OPENROUTER_NOTICES, openrouterOutcome),
     ...extra,
   });
 }

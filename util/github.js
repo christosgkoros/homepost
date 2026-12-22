@@ -20,7 +20,7 @@ async function commitFile(path, content, message, target, fetch = globalThis.fet
     Accept: "application/vnd.github+json",
     Authorization: `Bearer ${token}`,
     "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "hugo-note-taker",
+    "User-Agent": "homepost",
   };
   const options = { redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) };
 
