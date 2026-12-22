@@ -18,9 +18,9 @@ html(lang="en")
           img(src="/favicon-32x32.png" alt="" width="24" height="24")
           span Note taker
         .account
-          if user.photo
-            img.avatar(src=user.photo alt="" width="28" height="28" referrerpolicy="no-referrer")
-          span.account-email= user.email
+          if user.avatarUrl
+            img.avatar(src=user.avatarUrl alt="" width="28" height="28" referrerpolicy="no-referrer")
+          span.account-email= user.login
           form(action="/auth/logout" method="POST")
             button.link-button(type="submit") Sign out
     main.main

@@ -2,9 +2,9 @@
 
 Write a short note, let AI suggest a title and tags, commit it to a [Hugo](https://gohugo.io/) blog's GitHub repository and share it on Mastodon.
 
-You sign in with Google, type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML front matter under `content/notes/` in your blog repository as a single commit, then posts the note and its link to your Mastodon account.
+You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML front matter under `content/notes/` in your blog repository as a single commit, then posts the note and its link to your Mastodon account.
 
-Today the app is single-user: one Google account may sign in, and the blog repository, Mastodon account and AI key all come from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions.
+Today publishing is still single-user: the blog repository, Mastodon account and AI key all come from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions.
 
 ## Run it locally
 
@@ -22,7 +22,7 @@ You need the Node version in [`.nvmrc`](.nvmrc) and npm, and Docker if you want 
    cp env.example .env
    ```
 
-   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the Google OAuth client and the one email address allowed to sign in, the session secret, the database, your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
+   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
 
 3. Start the dev server:
 
@@ -34,7 +34,7 @@ You need the Node version in [`.nvmrc`](.nvmrc) and npm, and Docker if you want 
 
 ### Postgres (optional)
 
-Without `DATABASE_URL` the app keeps sessions in memory, which is fine for a quick local run. To use Postgres, as production will:
+Sign-in stores users in Postgres, so you need it to sign in. Without `DATABASE_URL` the app starts and keeps sessions in memory, but the GitHub callback fails. To use Postgres, as production does:
 
 1. `npm run db:up` starts Postgres 17 from `docker-compose.yml` on `localhost:5432` (user, password and database are all `notes`).
 2. Set `DATABASE_URL=postgres://notes:notes@localhost:5432/notes` in `.env`.
@@ -45,14 +45,15 @@ Add a schema change as a new file such as `migrations/002_add_something.sql`; ne
 
 Stop the database with `docker compose down` (add `-v` to delete its data).
 
-| Variable            | Purpose                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`      | Postgres connection string. Sessions use Postgres when set, memory otherwise.                                             |
-| `TEST_DATABASE_URL` | Postgres for the database tests. They create and drop their own schema. Without it those tests are skipped.               |
-| `NODE_ENV`          | Set to `production` on Cloud Run so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.   |
-| `KMS_KEY_NAME`      | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets.   |
-| `LOCAL_MASTER_KEY`  | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production. |
-| `COMMIT_SHA`        | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.    |
+| Variable                | Purpose                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | Postgres connection string. Sessions use Postgres when set, memory otherwise.                                                                     |
+| `TEST_DATABASE_URL`     | Postgres for the database tests. They create and drop their own schema. Without it those tests are skipped.                                       |
+| `NODE_ENV`              | Set to `production` on Cloud Run so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                           |
+| `KMS_KEY_NAME`          | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets.                           |
+| `LOCAL_MASTER_KEY`      | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production.                         |
+| `COMMIT_SHA`            | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                            |
+| `GITHUB_ALLOWED_LOGINS` | Comma-separated GitHub logins allowed to sign in. Set it to your own login while publishing still uses `GITHUB_TOKEN`. Empty lets anyone sign in. |
 
 ## Scripts
 

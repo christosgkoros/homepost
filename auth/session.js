@@ -18,7 +18,9 @@ function sessionOptions({ secret, store, production }) {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: Boolean(production),
+      // Always Secure in production. Elsewhere "auto" still marks it Secure on any https
+      // request (trust proxy is set, so that includes Cloud Run) and allows http on localhost.
+      secure: production ? true : "auto",
       sameSite: "lax",
     },
   };

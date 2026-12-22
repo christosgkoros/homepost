@@ -5,11 +5,11 @@ const cookieParser = require("cookie-parser");
 const logger = require("morgan");
 
 const indexRouter = require("./routes/index");
-const authRouter = require("./routes/auth");
+const { createAuthRouter } = require("./routes/auth");
 const session = require("express-session");
 
 const passport = require("passport");
-require("./auth/passport");
+const { configurePassport } = require("./auth/passport");
 const config = require("./config");
 const { createSessionStore, sessionOptions } = require("./auth/session");
 const { getPool } = require("./db/pool");
@@ -20,6 +20,11 @@ const commit = commitInfo(config.commit_sha);
 
 // Refuse to start in production with the local (development) key wrapper
 checkSecretsConfig(config);
+
+const { createUsers } = require("./db/users");
+
+const users = createUsers(getPool(config.database_url));
+configurePassport(passport, users);
 
 const app = express();
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
@@ -54,7 +59,7 @@ app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
 
 app.use("/", indexRouter);
-app.use("/auth", authRouter);
+app.use("/auth", createAuthRouter({ config, users }));
 
 // catch 404 and forward to error handler
 app.use(function (req, res, next) {

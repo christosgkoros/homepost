@@ -4,6 +4,10 @@ FROM node:24
 # Set the working directory in the container
 WORKDIR /usr/src/app
 
+# Production mode: Secure session cookies, no stack traces on error pages, the production
+# secrets checks, and npm install skips devDependencies
+ENV NODE_ENV=production
+
 # Copy package.json and package-lock.json
 COPY package*.json ./
 

@@ -6,9 +6,15 @@ const config = {
   github_repo: process.env.GITHUB_REPO, //owner/repo
   git_email: process.env.GIT_EMAIL, //the committer email, defaults to the token owner
   git_name: process.env.GIT_NAME, //the committer name, defaults to the token owner
-  google_user_email: process.env.GOOGLE_USER_EMAIL,
-  google_client_id: process.env.GOOGLE_CLIENT_ID,
-  google_client_secret: process.env.GOOGLE_CLIENT_SECRET,
+  github_app_id: process.env.GITHUB_APP_ID,
+  github_app_client_id: process.env.GITHUB_APP_CLIENT_ID,
+  github_app_client_secret: process.env.GITHUB_APP_CLIENT_SECRET,
+  github_app_slug: process.env.GITHUB_APP_SLUG, //the App's URL name, github.com/apps/<slug>
+  //comma-separated GitHub logins allowed to sign in; empty lets anyone in
+  github_allowed_logins: (process.env.GITHUB_ALLOWED_LOGINS || "")
+    .split(",")
+    .map((login) => login.trim().toLowerCase())
+    .filter(Boolean),
   express_session_secret: process.env.SESSION_SECRET,
   database_url: process.env.DATABASE_URL, //postgres://user:password@host:5432/db; sessions stay in memory without it
   production: process.env.NODE_ENV === "production",

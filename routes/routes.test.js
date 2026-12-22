@@ -2,15 +2,16 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The Google strategy refuses to load without a client ID
-process.env.GOOGLE_CLIENT_ID ||= "test-client-id";
-process.env.GOOGLE_CLIENT_SECRET ||= "test-client-secret";
-
 const require = createRequire(import.meta.url);
 const express = require("express");
 const request = require("supertest");
 const indexRouter = require("./index");
-const authRouter = require("./auth");
+const { createAuthRouter } = require("./auth");
+
+const authRouter = createAuthRouter({
+  config: { github_app_client_id: "test-client-id", github_allowed_logins: [] },
+  users: {},
+});
 const { LIMITS, MESSAGE } = require("../util/rateLimit");
 
 // The real routers behind a stand-in for Passport; x-test-user signs the request in
@@ -24,6 +25,7 @@ function buildApp() {
     const id = req.get("x-test-user");
     req.user = id ? { id, email: `${id}@example.com` } : undefined;
     req.isAuthenticated = () => Boolean(id);
+    req.session = { save: (done) => done() };
     next();
   });
   app.use("/", indexRouter);
@@ -67,11 +69,11 @@ describe("rate limits", () => {
   it("limits /auth/* per IP", async () => {
     const ip = "198.51.100.3";
     const statuses = await hit(LIMITS.signIn.limit, () =>
-      request(app).get("/auth/google").set("X-Forwarded-For", ip),
+      request(app).get("/auth/github").set("X-Forwarded-For", ip),
     );
-    expect(statuses.every((status) => status === 302)).toBe(true); //off to Google
+    expect(statuses.every((status) => status === 302)).toBe(true); //off to GitHub
 
-    expect429(await request(app).get("/auth/google").set("X-Forwarded-For", ip));
+    expect429(await request(app).get("/auth/github").set("X-Forwarded-For", ip));
     expect429(await request(app).post("/auth/logout").set("X-Forwarded-For", ip));
   });
 

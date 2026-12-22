@@ -12,7 +12,7 @@ const render = (name, locals = {}) => pug.renderFile(path.join(views, `${name}.p
 
 const { commitInfo } = require("../util/version");
 
-const user = { email: "owner@example.com", photo: "https://example.com/me.png" };
+const user = { login: "octocat", avatarUrl: "https://example.com/me.png" };
 
 describe("footer", () => {
   const sha = "14215ca0123456789abcdef0123456789abcdef0";
@@ -46,7 +46,7 @@ describe("layout", () => {
 
     const signedIn = render("index", { user, note: "", title: "", tags: "", source: "" });
     expect(signedIn).toContain('<header class="topbar">');
-    expect(signedIn).toContain("owner@example.com");
+    expect(signedIn).toContain('<span class="account-email">octocat</span>');
     expect(signedIn).toContain('src="https://example.com/me.png"');
   });
 
@@ -61,18 +61,20 @@ describe("layout", () => {
 });
 
 describe("login", () => {
-  it("renders the Google sign-in button and an error", () => {
+  it("renders the GitHub sign-in button, the one-repository note and an error", () => {
     const html = render("login", {
       pageTitle: "Sign in",
       bodyClass: "login-page",
-      error: "That Google account isn't allowed",
+      error: "That GitHub account isn't allowed",
     });
     expect(html).toContain('<body class="login-page">');
-    expect(html).toContain('href="/auth/google"');
+    expect(html).toContain('href="/auth/github"');
+    expect(html).toContain("<span>Continue with GitHub</span>");
+    expect(html).toContain("access to one repository");
+    expect(html).not.toMatch(/google/i);
     expect(html).toContain("<svg");
-    expect(html).toContain('role="alert"');
     expect(html).toContain(
-      '<div class="alert" role="alert">That Google account isn\'t allowed</div>',
+      '<div class="alert" role="alert">That GitHub account isn\'t allowed</div>',
     );
   });
 });

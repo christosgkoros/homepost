@@ -9,8 +9,24 @@ describe("sessionOptions", () => {
       secret: "s",
       resave: false,
       saveUninitialized: false,
-      cookie: { httpOnly: true, secure: false, sameSite: "lax" },
+      cookie: { httpOnly: true, secure: "auto", sameSite: "lax" },
     });
+  });
+
+  it("marks the cookie secure on https requests outside production", async () => {
+    const express = (await import("express")).default;
+    const request = (await import("supertest")).default;
+    const app = express();
+    app.set("trust proxy", 1);
+    app.use(session(sessionOptions({ secret: "s", production: false })));
+    app.get("/", (req, res) => {
+      req.session.seen = true;
+      res.end();
+    });
+    const https = await request(app).get("/").set("X-Forwarded-Proto", "https");
+    expect(https.headers["set-cookie"][0]).toMatch(/; Secure/);
+    const http = await request(app).get("/");
+    expect(http.headers["set-cookie"][0]).not.toMatch(/; Secure/);
   });
 
   it("marks the cookie secure in production", () => {
