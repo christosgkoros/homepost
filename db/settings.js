@@ -8,16 +8,31 @@ function createSettings(pool) {
   return {
     async get(userId) {
       const { rows } = await db().query(
-        "SELECT installation_id, repo_id, repo_full_name FROM settings WHERE user_id = $1",
+        `SELECT installation_id, repo_id, repo_full_name, content_dir, front_matter, url_template,
+           branch, draft FROM settings WHERE user_id = $1`,
         [userId],
       );
       if (!rows[0]) return null;
-      const { installation_id, repo_id, repo_full_name } = rows[0];
+      const row = rows[0];
       return {
-        installationId: installation_id && String(installation_id),
-        repoId: repo_id && String(repo_id),
-        repoFullName: repo_full_name,
+        installationId: row.installation_id && String(row.installation_id),
+        repoId: row.repo_id && String(row.repo_id),
+        repoFullName: row.repo_full_name,
+        contentDir: row.content_dir,
+        frontMatter: row.front_matter,
+        urlTemplate: row.url_template,
+        branch: row.branch,
+        draft: row.draft,
       };
+    },
+
+    // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch
+    async savePublishing(userId, { contentDir, frontMatter, urlTemplate, branch, draft }) {
+      await db().query(
+        `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
+           draft = $6 WHERE user_id = $1`,
+        [userId, contentDir, frontMatter, urlTemplate, branch || null, draft],
+      );
     },
 
     // A new installation forgets the repo picked from the old one

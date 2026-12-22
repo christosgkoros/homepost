@@ -2,6 +2,7 @@ extends layout
 
 block content
   form.composer(action="/setup" method="POST")
+    input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Choose your blog
       if repos.length

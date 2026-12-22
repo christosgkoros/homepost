@@ -42,6 +42,14 @@ describe("commitFile", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body).sha).toBe("blob1");
   });
 
+  it("reads and commits on the given branch", async () => {
+    const fetch = mockGitHub("blob1");
+    await commitFile("content/notes/a.md", "x", "A", { ...target, branch: "gh/pages" }, fetch);
+    expect(fetch.mock.calls[0][0]).toBe(`${url}?ref=gh%2Fpages`);
+    expect(fetch.mock.calls[1][0]).toBe(url);
+    expect(JSON.parse(fetch.mock.calls[1][1].body).branch).toBe("gh/pages");
+  });
+
   it("reports failures with the status only", async () => {
     const fetch = vi.fn(async () => new Response("secret details", { status: 403 }));
     await expect(commitFile("a.md", "x", "A", target, fetch)).rejects.toThrow(

@@ -15,6 +15,7 @@ const { createSessionStore, sessionOptions } = require("./auth/session");
 const { getPool } = require("./db/pool");
 const { checkSecretsConfig } = require("./util/secrets");
 const { commitInfo } = require("./util/version");
+const { csrfProtection } = require("./util/csrf");
 
 const commit = commitInfo(config.commit_sha);
 
@@ -68,6 +69,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
+app.use(csrfProtection); //after the body parsers, before every route
 
 app.use("/", indexRouter);
 app.use("/auth", createAuthRouter({ config, users }));

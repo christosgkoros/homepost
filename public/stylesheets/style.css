@@ -261,6 +261,17 @@ textarea {
   line-height: 1.6;
 }
 
+input[type="radio"],
+input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
+
+label.choice {
+  font-weight: 400;
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--muted);

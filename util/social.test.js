@@ -94,13 +94,22 @@ describe("postToMastodon logging", () => {
       .mockResolvedValue(new Response(JSON.stringify({ id: "8" }), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
 
-    await post(note);
+    await post(note, "https://blog.example/notes/2026/12/22/hello-world/");
 
     const [url, options] = fetch.mock.calls[0];
     expect(url).toBe("https://mastodon.example/api/v1/statuses");
     expect(options.headers.Authorization).toBe("Bearer secret-token");
-    expect(options.body.get("status")).toContain(
-      "https://blog.example/notes/2026/12/22/hello-world/",
+    expect(options.body.get("status")).toBe(
+      "A note\n\nhttps://blog.example/notes/2026/12/22/hello-world/",
     );
+  });
+
+  it("posts just the note when there is no link", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ id: "9" }));
+    vi.stubGlobal("fetch", fetch);
+
+    await post(note, "");
+
+    expect(fetch.mock.calls[0][1].body.get("status")).toBe("A note");
   });
 });

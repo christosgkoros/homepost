@@ -12,11 +12,27 @@ describe("createSettings", () => {
   });
 
   it("maps the row, with bigints as strings", async () => {
-    const pool = fakePool([{ installation_id: "99", repo_id: "7", repo_full_name: "mona/blog" }]);
+    const pool = fakePool([
+      {
+        installation_id: "99",
+        repo_id: "7",
+        repo_full_name: "mona/blog",
+        content_dir: "content/notes",
+        front_matter: "yaml",
+        url_template: null,
+        branch: null,
+        draft: true,
+      },
+    ]);
     expect(await createSettings(pool).get("1")).toEqual({
       installationId: "99",
       repoId: "7",
       repoFullName: "mona/blog",
+      contentDir: "content/notes",
+      frontMatter: "yaml",
+      urlTemplate: null,
+      branch: null,
+      draft: true,
     });
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
@@ -31,5 +47,13 @@ describe("createSettings", () => {
     expect(pool.queries[0].sql).toMatch(/repo_id = NULL/);
     expect(pool.queries[0].params).toEqual(["1", "99"]);
     expect(pool.queries[1].params).toEqual(["1", 7, "mona/blog"]);
+  });
+
+  it("saves publishing settings, storing an empty branch as NULL", async () => {
+    const pool = fakePool();
+    const values = { contentDir: "posts", frontMatter: "yaml", urlTemplate: "", branch: "" };
+    await createSettings(pool).savePublishing("1", { ...values, draft: true });
+    expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
+    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true]);
   });
 });

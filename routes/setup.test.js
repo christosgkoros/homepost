@@ -25,6 +25,9 @@ function memorySettings(initial) {
     saveRepo: async (userId, repo) => {
       row = { ...row, repoId: String(repo.id), repoFullName: repo.fullName };
     },
+    savePublishing: async (userId, values) => {
+      row = { ...row, ...values };
+    },
   };
 }
 
@@ -103,6 +106,60 @@ describe("setup", () => {
   });
 });
 
+describe("settings page", () => {
+  const connected = { installationId: "99", repoId: "7", repoFullName: "mona/b" };
+  const form = {
+    content_dir: "blog/notes",
+    front_matter: "yaml",
+    url_template: "https://mona.example/{yyyy}/{slug}/",
+    branch: "main",
+    draft: "on",
+  };
+
+  it("sends a user without a repo to setup", async () => {
+    const { app } = buildApp({ settings: memorySettings() });
+    expect((await request(app).get("/settings")).headers.location).toBe("/setup");
+  });
+
+  it("shows the defaults, then saves valid settings", async () => {
+    const settings = memorySettings({ ...connected });
+    const { app } = buildApp({ settings });
+
+    const page = await request(app).get("/settings");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('value="content/notes"');
+    expect(page.text).toMatch(/value="toml" checked/);
+
+    const res = await request(app).post("/settings").type("form").send(form);
+    expect(res.headers.location).toBe("/settings?saved");
+    expect(settings.row).toMatchObject({
+      contentDir: "blog/notes",
+      frontMatter: "yaml",
+      urlTemplate: "https://mona.example/{yyyy}/{slug}/",
+      branch: "main",
+      draft: true,
+    });
+    const saved = await request(app).get("/settings?saved");
+    expect(saved.text).toContain("Settings saved.");
+    expect(saved.text).toMatch(/value="yaml" checked/);
+    expect(saved.text).toMatch(/name="draft" checked/);
+  });
+
+  it("refuses invalid settings and keeps what was typed", async () => {
+    const settings = memorySettings({ ...connected });
+    const { app } = buildApp({ settings });
+    const res = await request(app)
+      .post("/settings")
+      .type("form")
+      .send({ ...form, content_dir: "../secrets", url_template: "http://mona.example/{slug}" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("can't contain . or ..");
+    expect(res.text).toContain("must be an https URL");
+    expect(res.text).toContain('value="../secrets"');
+    expect(settings.row.contentDir).toBeUndefined();
+  });
+});
+
 describe("publishing", () => {
   it("commits to the chosen repo with a repo token, authored by the user", async () => {
     const settings = memorySettings({ installationId: "99", repoId: "7", repoFullName: "mona/b" });
@@ -123,7 +180,32 @@ describe("publishing", () => {
       repo: "mona/b",
       token: "ghs_repo-token",
       author: { name: "Mona", email: "42+mona@users.noreply.github.com" },
+      branch: "", //the repo's default branch
     });
+    vi.restoreAllMocks();
+  });
+
+  it("uses the saved branch, folder, front matter and URL template", async () => {
+    const settings = memorySettings({
+      ...{ installationId: "99", repoId: "7", repoFullName: "mona/b", contentDir: "posts" },
+      ...{ frontMatter: "yaml", branch: "live", urlTemplate: "https://mona.example/{slug}/" },
+    });
+    const { app } = buildApp({ settings });
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id: "1" }));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ note: "Hi", title: "Hi there", tags: "a", source: "" });
+
+    const [path, content, , target] = commitFile.mock.calls[0];
+    expect(path).toMatch(/^posts\/\d{4}\/\d{2}\/\d{2}\/hi-there\.md$/);
+    expect(content).toMatch(/^---\ntitle: "Hi there"\n/);
+    expect(target.branch).toBe("live");
+    expect(res.text).toContain('href="https://mona.example/hi-there/"');
+    expect(fetch.mock.calls[0][1].body.get("status")).toBe("Hi\n\nhttps://mona.example/hi-there/");
     vi.restoreAllMocks();
   });
 
