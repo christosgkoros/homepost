@@ -1,9 +1,9 @@
 function formatTitle(title) {
   let formattedTitle = title
     .toLowerCase()
-    .replace(/'/g, '') //Remove '
-    .replace(/[^\p{L}\p{N}]+/gu, '-') //Replace whitespace and symbols (incl. / and .) with -
-    .replace(/^-+|-+$/g, ''); //Trim leading and trailing -
+    .replace(/'/g, "") //Remove '
+    .replace(/[^\p{L}\p{N}]+/gu, "-") //Replace whitespace and symbols (incl. / and .) with -
+    .replace(/^-+|-+$/g, ""); //Trim leading and trailing -
   return formattedTitle;
 }
 
@@ -24,7 +24,7 @@ function createDatePath(date) {
 }
 
 function formatTags(tags) {
-  return tags.split(/\s+/).filter(tag => tag !== "");
+  return tags.split(/\s+/).filter((tag) => tag !== "");
 }
 
-module.exports = {formatTitle, applyLeadingZero, createDatePath, formatTags};
+module.exports = { formatTitle, applyLeadingZero, createDatePath, formatTags };
