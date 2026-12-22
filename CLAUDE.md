@@ -1,6 +1,6 @@
 # Project guide for agents
 
-Hugo note taker: write a short note, let AI suggest a title and tags, commit it to a Hugo blog's GitHub repo and share it on Mastodon.
+Homepost: post from your phone to your own Hugo site, then to Mastodon. Write a short note, let AI suggest a title and tags, commit it to a Hugo blog's GitHub repo and share it on Mastodon.
 
 ## Status and direction
 

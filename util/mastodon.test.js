@@ -105,7 +105,7 @@ describe("createMastodonClient", () => {
     expect(calls[0].origin).toBe(INSTANCE);
     expect(calls[0].headers["content-type"]).toBe("application/x-www-form-urlencoded");
     expect(calls[0].form).toEqual({
-      client_name: "Hugo note taker",
+      client_name: "Homepost",
       redirect_uris: REDIRECT,
       scopes: "write:statuses",
     });

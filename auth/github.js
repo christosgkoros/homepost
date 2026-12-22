@@ -62,7 +62,7 @@ async function fetchProfile({ token, fetch = globalThis.fetch }) {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${token}`,
       "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "hugo-note-taker",
+      "User-Agent": "homepost",
     },
     redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),

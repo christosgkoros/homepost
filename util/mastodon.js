@@ -7,7 +7,7 @@ const net = require("node:net");
 const defaultSafeFetch = require("./safeFetch");
 
 const SCOPE = "write:statuses";
-const CLIENT_NAME = "Hugo note taker";
+const CLIENT_NAME = "Homepost";
 const HOSTNAME =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 

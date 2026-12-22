@@ -5,7 +5,7 @@ html(lang="en")
     meta(name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover")
     meta(name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)")
     meta(name="theme-color" content="#131518" media="(prefers-color-scheme: dark)")
-    title= pageTitle ? pageTitle + ' · Note taker' : 'Note taker'
+    title= pageTitle ? pageTitle + ' · Homepost' : 'Homepost'
     link(rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png")
     link(rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png")
     link(rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png")
@@ -16,7 +16,7 @@ html(lang="en")
       header.topbar
         a.brand(href="/")
           img(src="/favicon-32x32.png" alt="" width="24" height="24")
-          span Note taker
+          span Homepost
         .account
           if user.avatarUrl
             img.avatar(src=user.avatarUrl alt="" width="28" height="28" referrerpolicy="no-referrer")

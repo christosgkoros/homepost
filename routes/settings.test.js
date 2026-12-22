@@ -100,7 +100,7 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     config.hugo_host = host;
     expect(res.status).toBe(200);
-    expect(res.text).toContain("<title>Settings · Note taker</title>");
+    expect(res.text).toContain("<title>Settings · Homepost</title>");
     expect(res.text).toContain('value="content/notes"');
     expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
     expect(res.text).toMatch(/value="toml" checked/);
