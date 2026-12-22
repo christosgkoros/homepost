@@ -135,6 +135,7 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     } = await pool.query("INSERT INTO settings (user_id) VALUES ($1) RETURNING *", [user.id]);
     expect(settings).toMatchObject({
       content_dir: "content/notes",
+      path_template: null,
       front_matter: "toml",
       draft: false,
       ai_model: null,

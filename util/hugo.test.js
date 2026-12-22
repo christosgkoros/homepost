@@ -143,4 +143,13 @@ describe("publishNote", () => {
     expect(path).toBe("blog/posts/2026/01/05/hello-world.md");
     expect(content).toBe(formatOutput(data, true, "yaml"));
   });
+
+  it("names the file with the user's layout", async () => {
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };
+
+    await publishNote(data, {}, { ...toml, contentDir: "posts", pathTemplate: "{slug}/index.md" });
+
+    expect(commitFile.mock.calls[0][0]).toBe("posts/hello-world/index.md");
+  });
 });

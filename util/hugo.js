@@ -37,11 +37,12 @@ ${body}`;
 }
 
 // target is { repo, token, author, branch }, see github.commitFile.
-// publishing is { contentDir, frontMatter, draft }, see util/publishing.js publishingSettings.
+// publishing is { contentDir, pathTemplate, frontMatter, draft }, see util/publishing.js
+// publishingSettings.
 async function publishNote(data, target, publishing) {
-  const { contentDir, frontMatter, draft } = publishing;
+  const { contentDir, pathTemplate, frontMatter, draft } = publishing;
   return github.commitFile(
-    notePath(contentDir, data.date, data.title),
+    notePath(contentDir, pathTemplate, data.date, data.title),
     formatOutput(data, draft, frontMatter),
     data.title,
     target,
