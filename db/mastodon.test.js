@@ -177,11 +177,15 @@ describe.skipIf(!databaseUrl)("createMastodonStore (against Postgres)", () => {
       handle: "@me@b.example",
       token: "two",
     });
+    // Replacing the connection starts it afresh: not used yet
     expect(await store.getConnection(user.id)).toEqual({
       instance: "https://b.example",
       handle: "@me@b.example",
+      lastUsedAt: null,
     });
     expect(await store.getToken(user.id)).toBe("two");
+    await store.markUsed(user.id);
+    expect((await store.getConnection(user.id)).lastUsedAt).toBeInstanceOf(Date);
     const { rows } = await pool.query("SELECT ciphertext FROM secrets WHERE user_id = $1", [
       user.id,
     ]);
