@@ -6,12 +6,13 @@ const post = require("../util/social");
 const populateWithAI = require("../util/ai");
 const { createDatePath, formatTitle } = require("../util/formatting");
 const config = require("../config");
+const { limiters } = require("../util/rateLimit");
 
 const LOGIN_ERRORS = {
   account: "That Google account isn't allowed to post here. Sign in with the blog owner's account.",
 };
 
-router.get("/login", function (req, res) {
+router.get("/login", limiters.signIn, function (req, res) {
   if (req.isAuthenticated()) {
     return res.redirect("/");
   }
@@ -23,12 +24,12 @@ router.get("/login", function (req, res) {
 });
 
 /* GET home page. */
-router.get("/", isAuthenticated, function (req, res) {
+router.get("/", limiters.pages, isAuthenticated, function (req, res) {
   res.render("index", { title: "", note: "", tags: "", source: "" });
 });
 
 // Route to handle form submission
-router.post("/", isAuthenticated, async (req, res) => {
+router.post("/", limiters.pages, isAuthenticated, limiters.publish, async (req, res) => {
   let date = new Date();
 
   let data = {

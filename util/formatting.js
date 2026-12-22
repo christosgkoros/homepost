@@ -1,10 +1,18 @@
+// Trim leading and trailing - in linear time (a regex like /^-+|-+$/ backtracks on long runs)
+function trimDashes(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === "-") start++;
+  while (end > start && text[end - 1] === "-") end--;
+  return text.slice(start, end);
+}
+
 function formatTitle(title) {
   let formattedTitle = title
     .toLowerCase()
     .replace(/'/g, "") //Remove '
-    .replace(/[^\p{L}\p{N}]+/gu, "-") //Replace whitespace and symbols (incl. / and .) with -
-    .replace(/^-+|-+$/g, ""); //Trim leading and trailing -
-  return formattedTitle;
+    .replace(/[^\p{L}\p{N}]+/gu, "-"); //Replace whitespace and symbols (incl. / and .) with -
+  return trimDashes(formattedTitle);
 }
 
 function applyLeadingZero(dateOrMonth) {

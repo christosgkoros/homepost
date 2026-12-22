@@ -34,6 +34,17 @@ describe("formatTitle", () => {
     expect(formatTitle("  --Hello--  ")).toBe("hello");
     expect(formatTitle("...hi!!!")).toBe("hi");
     expect(formatTitle("-")).toBe("");
+    expect(formatTitle("")).toBe("");
+    expect(formatTitle("a-b")).toBe("a-b");
+  });
+
+  it("handles a long run of dashes in linear time", () => {
+    const dashes = "-".repeat(100_000);
+    const started = performance.now();
+    expect(formatTitle(dashes)).toBe("");
+    expect(formatTitle(`${dashes}a${dashes}`)).toBe("a");
+    expect(formatTitle(`a${dashes}`)).toBe("a");
+    expect(performance.now() - started).toBeLessThan(100);
   });
 });
 
