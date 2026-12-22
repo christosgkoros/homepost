@@ -71,6 +71,29 @@ export function ciVerdict(checks) {
   return null;
 }
 
+// Issue numbers named on "Depends on" lines in an issue body, e.g. "Depends on #13 and #18."
+export function dependencies(body = "") {
+  return body
+    .split("\n")
+    .filter((line) => /depends on/i.test(line))
+    .flatMap((line) => [...line.matchAll(/#(\d+)/g)].map((m) => Number(m[1])));
+}
+
+// The oldest issue the loop may start: a `task` the owner opened, not held or in progress,
+// with no open agent PR, and whose dependencies are all closed. Null if there is none.
+export function nextIssue(issues, { owner, openNumbers, agentBranches, skip = new Set() }) {
+  const open = new Set(openNumbers);
+  const blocked = (labels) =>
+    labels.some((l) => l.name === "needs-human" || l.name === "agent:working");
+  const candidate = issues
+    .filter((i) => i.author.login === owner && i.labels.some((l) => l.name === "task"))
+    .filter((i) => !blocked(i.labels) && !skip.has(i.number))
+    .filter((i) => !agentBranches.some((b) => b.startsWith(`${BRANCH_PREFIX}${i.number}-`)))
+    .filter((i) => dependencies(i.body).every((n) => !open.has(n)))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  return candidate?.number ?? null;
+}
+
 // Open agent PRs that the loop should still drive to a merge.
 export function activeAgentPrs(prs) {
   return prs.filter(
@@ -238,7 +261,7 @@ function openAgentPrs() {
   );
 }
 
-function pickIssue(owner) {
+function pickIssue(owner, skip) {
   const working = ghJson(
     "issue",
     "list",
@@ -255,26 +278,28 @@ function pickIssue(owner) {
     );
     return null;
   }
-  const [issue] = ghJson(
+  // A plain listing, not --search: the search index lags behind label changes by seconds.
+  const issues = ghJson(
     "issue",
     "list",
     "--state",
     "open",
-    "--label",
-    "task",
-    "--author",
-    owner,
-    "--search",
-    "sort:created-asc -label:needs-human -label:agent:working -linked:pr",
     "--limit",
-    "1",
+    "500",
     "--json",
-    "number",
+    "number,author,labels,body,createdAt",
   );
-  return issue?.number ?? null;
+  const prs = ghJson("pr", "list", "--state", "open", "--limit", "100", "--json", "headRefName");
+  return nextIssue(issues, {
+    owner,
+    openNumbers: issues.map((i) => i.number),
+    agentBranches: prs.map((p) => p.headRefName),
+    skip,
+  });
 }
 
-// Waits for CI's `check` job on the PR's head commit: "pass", "fail", or "none" if it never
+// Waits for CI's `check` job on the PR's head commit: "pass", "fail", "conflict" when the PR
+// conflicts with main (so CI won't run), or "none" if it never
 // finished. Matching by name works without branch protection (private repos on GitHub Free
 // have no required checks), and other checks such as CodeQL don't count.
 async function waitForChecks(pr) {
@@ -284,6 +309,9 @@ async function waitForChecks(pr) {
     });
     const verdict = ciVerdict(out ? JSON.parse(out) : []);
     if (verdict) return verdict;
+    // GitHub runs no CI on a PR that conflicts with its base.
+    const mergeable = gh("pr", "view", String(pr), "--json", "mergeable", "--jq", ".mergeable");
+    if (mergeable === "CONFLICTING") return "conflict";
     // Not reported yet, still running, or cancelled by a newer push: look again.
     await sleep(15_000);
   }
@@ -344,6 +372,7 @@ async function drive(ctx, pr) {
     log(`Waiting for CI on PR #${view.number}`);
     const result = await waitForChecks(view.number);
     if (result === "none") return hold("pr", view.number, "CI never reported on this PR");
+    if (result === "conflict") return hold("pr", view.number, "it conflicts with `main`");
 
     if (result === "fail") {
       const failures = ghJson(
@@ -463,6 +492,7 @@ async function main() {
     process.once("SIGINT", () => process.exit(130));
   });
 
+  const held = new Set();
   while (!interrupted) {
     const [pr] = openAgentPrs();
     if (pr) {
@@ -474,9 +504,10 @@ async function main() {
       if (once) return;
       continue;
     }
-    const issue = issueArg ?? pickIssue(ctx.owner);
+    const issue = issueArg ?? pickIssue(ctx.owner, held);
     if (!issue) return log("No open task issues to pick. Done.");
     const outcome = await build(ctx, issue);
+    if (outcome !== "pr") held.add(issue);
     // Stop rather than hold issue after issue if sessions are failing (e.g. signed out).
     if (outcome === "failed") {
       return log(`Issue #${issue} got neither a PR nor a comment; stopping, see .agent/logs`);
