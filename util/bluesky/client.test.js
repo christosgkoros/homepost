@@ -8,6 +8,7 @@ import {
   isAtprotoDid,
   normaliseHandle,
   supportsScope,
+  grantedWithinScope,
 } from "./client.js";
 
 const require = createRequire(import.meta.url);
@@ -380,11 +381,24 @@ describe("normaliseHandle", () => {
 });
 
 describe("supportsScope", () => {
-  it("needs every scope in SCOPE listed", () => {
-    expect(supportsScope({ scopes_supported: ["transition:generic", ...SCOPE.split(" ")] })).toBe(
-      true,
-    );
-    expect(supportsScope({ scopes_supported: ["atproto", "transition:generic"] })).toBe(false);
+  it("needs the base atproto scope listed, since servers don't list parameterised ones", () => {
+    expect(supportsScope({ scopes_supported: ["atproto", "transition:generic"] })).toBe(true);
+    expect(supportsScope({ scopes_supported: ["transition:generic"] })).toBe(false);
     expect(supportsScope({})).toBe(false);
+  });
+});
+
+describe("grantedWithinScope", () => {
+  it("accepts exactly the post-only scope, in any order", () => {
+    expect(grantedWithinScope(SCOPE)).toBe(true);
+    expect(grantedWithinScope(SCOPE.split(" ").reverse().join(" "))).toBe(true);
+  });
+
+  it("refuses anything broader, or without the repo permission", () => {
+    expect(grantedWithinScope(`${SCOPE} transition:generic`)).toBe(false);
+    expect(grantedWithinScope("atproto transition:generic")).toBe(false);
+    expect(grantedWithinScope("atproto")).toBe(false);
+    expect(grantedWithinScope("atproto repo:app.bsky.feed.post")).toBe(false);
+    expect(grantedWithinScope(undefined)).toBe(false);
   });
 });

@@ -38,7 +38,7 @@ const didDocument = (did, handle) => ({
 
 // Every request the library makes goes to this fake safeFetch. The authorization code is the
 // DID of the account that signed in, so a test picks whose tokens come back.
-function fakeNetwork({ scopes }) {
+function fakeNetwork({ scopes, granted = SCOPE }) {
   const calls = [];
   const routes = {
     [`GET https://plc.directory/${encodeURIComponent(DID)}`]: () =>
@@ -74,7 +74,7 @@ function fakeNetwork({ scopes }) {
         refresh_token: "refresh-1",
         token_type: "DPoP",
         expires_in: 3600,
-        scope: SCOPE,
+        scope: granted,
         sub: form.code,
       }),
     [`POST ${ISSUER}/oauth/revoke`]: () => new Response(null, { status: 200 }),
@@ -278,8 +278,15 @@ describe("POST /settings/bluesky/connect", () => {
     expect([...states.keys()]).toEqual([`1:${form.state}`]);
   });
 
-  it("refuses when the server doesn't list the granular scope, and never asks for more", async () => {
-    useNetwork({ scopes: ["atproto", "transition:generic"] });
+  it("asks a server that lists only atproto and transition:* (as bsky.social does)", async () => {
+    useNetwork({ scopes: ["atproto", "transition:email", "transition:generic"] });
+    const res = await connect();
+    expect(res.headers.location).toMatch(/\/oauth\/authorize\?/);
+    expect(par().form.scope).toBe(SCOPE);
+  });
+
+  it("refuses a server that doesn't list atproto, and never asks for more", async () => {
+    useNetwork({ scopes: ["transition:generic"] });
     const res = await connect();
     expect(res.headers.location).toBe("/settings?bluesky=scope");
     expect(par()).toBeUndefined();
@@ -362,6 +369,20 @@ describe("GET /oauth/bluesky/callback", () => {
     const state = await startFlow("alice.example.com");
     const res = await callback({ code: OTHER_DID, state, iss: ISSUER });
     expect(res.headers.location).toBe("/settings?bluesky=account");
+    expect(oauthSessions.size).toBe(0);
+    expect(saveHandle).not.toHaveBeenCalled();
+    expect(network.calls.some((c) => c.key === `POST ${ISSUER}/oauth/revoke`)).toBe(true);
+  });
+
+  it.each([
+    ["more than asked", "atproto transition:generic"],
+    ["more alongside the repo scope", `${SCOPE} transition:generic`],
+    ["no repo permission", "atproto"],
+  ])("signs out and refuses a session granted %s", async (_, granted) => {
+    useNetwork({ scopes: ["atproto", "transition:generic"], granted });
+    const state = await startFlow();
+    const res = await callback({ code: DID, state, iss: ISSUER });
+    expect(res.headers.location).toBe("/settings?bluesky=scope");
     expect(oauthSessions.size).toBe(0);
     expect(saveHandle).not.toHaveBeenCalled();
     expect(network.calls.some((c) => c.key === `POST ${ISSUER}/oauth/revoke`)).toBe(true);

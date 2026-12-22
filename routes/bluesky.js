@@ -1,7 +1,12 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { createState, stateMatches } = require("../auth/github");
-const { SCOPE, normaliseHandle, supportsScope } = require("../util/bluesky/client");
+const {
+  SCOPE,
+  normaliseHandle,
+  supportsScope,
+  grantedWithinScope,
+} = require("../util/bluesky/client");
 const { CALLBACK_PATH } = require("../util/bluesky/oauth");
 const { limiters } = require("../util/rateLimit");
 
@@ -89,6 +94,17 @@ router.get(CALLBACK_PATH, guards, async (req, res) => {
   };
   if (!stateMatches(pending.state, state)) return discard("state");
   if (session.did !== pending.did) return discard("account");
+  // Servers don't advertise parameterised scopes, so the post-only promise is checked here, on
+  // what was actually granted: anything broader than SCOPE (or without the repo permission) is
+  // signed out again, which revokes it
+  let granted;
+  try {
+    ({ scope: granted } = await session.getTokenInfo(false));
+  } catch (err) {
+    console.error(`Bluesky connect failed: ${err.message}`);
+    return discard("failed");
+  }
+  if (!grantedWithinScope(granted)) return discard("scope");
   try {
     await req.app.locals.blueskyStore.saveHandle(req.user.id, session.did, pending.handle);
   } catch (err) {

@@ -36,13 +36,26 @@ function normaliseHandle(input) {
 }
 
 /**
- * Whether an authorization server's metadata lists every scope in SCOPE. Without the granular
- * repo: scope there is no post-only session, and we never fall back to transition:generic.
+ * Whether an authorization server can be asked at all: it must list the base `atproto` scope.
+ * Servers don't list parameterised permissions such as repo:<collection>?action=create (bsky.social
+ * lists only atproto and transition:*), so the granular scope is checked on what is granted
+ * instead, by grantedWithinScope after the callback. We never ask for transition:generic.
  */
 function supportsScope(metadata) {
   const supported = metadata?.scopes_supported;
-  if (!Array.isArray(supported)) return false;
-  return SCOPE.split(" ").every((scope) => supported.includes(scope));
+  return Array.isArray(supported) && supported.includes("atproto");
+}
+
+/**
+ * Whether the scope a server granted is post-only: it holds the repo permission we asked for and
+ * nothing outside SCOPE (no transition:generic, nothing broader).
+ */
+function grantedWithinScope(granted) {
+  if (typeof granted !== "string") return false;
+  const asked = new Set(SCOPE.split(" "));
+  const got = granted.split(" ").filter(Boolean);
+  const repo = SCOPE.split(" ").find((scope) => scope.startsWith("repo:"));
+  return got.includes(repo) && got.every((scope) => asked.has(scope));
 }
 
 // fetch(Request) and fetch(URL | string, init) → safeFetch. Request bodies, including
@@ -166,4 +179,5 @@ module.exports = {
   isAtprotoDid,
   normaliseHandle,
   supportsScope,
+  grantedWithinScope,
 };
