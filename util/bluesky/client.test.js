@@ -6,6 +6,8 @@ import {
   createHandleResolver,
   createSafeFetchAdapter,
   isAtprotoDid,
+  normaliseHandle,
+  supportsScope,
 } from "./client.js";
 
 const require = createRequire(import.meta.url);
@@ -358,5 +360,31 @@ describe("isAtprotoDid", () => {
   });
   it.each(["did:plc:short", "did:key:z6Mk", "", "did:web:", null])("refuses %j", (did) => {
     expect(isAtprotoDid(did)).toBe(false);
+  });
+});
+
+describe("normaliseHandle", () => {
+  it.each([
+    ["alice.bsky.social", "alice.bsky.social"],
+    [" @Alice.Bsky.Social ", "alice.bsky.social"],
+    ["my-site.example.co.uk", "my-site.example.co.uk"],
+  ])("normalises %j", (input, handle) => {
+    expect(normaliseHandle(input)).toBe(handle);
+  });
+  it.each(["", "alice", "alice.123", "-a.example.com", "a b.example.com", "https://x.com", null])(
+    "refuses %j",
+    (input) => {
+      expect(normaliseHandle(input)).toBeNull();
+    },
+  );
+});
+
+describe("supportsScope", () => {
+  it("needs every scope in SCOPE listed", () => {
+    expect(supportsScope({ scopes_supported: ["transition:generic", ...SCOPE.split(" ")] })).toBe(
+      true,
+    );
+    expect(supportsScope({ scopes_supported: ["atproto", "transition:generic"] })).toBe(false);
+    expect(supportsScope({})).toBe(false);
   });
 });

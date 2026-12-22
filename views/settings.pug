@@ -138,6 +138,32 @@ block content
         .composer-actions
           button.button.button-primary(type="submit") Connect Mastodon
 
+  if bluesky
+    section.composer#bluesky(aria-labelledby="bluesky-title")
+      .composer-head
+        h2#bluesky-title Bluesky
+        p.muted Share each published note from your Bluesky account. Only permission to create posts is asked for.
+
+      if blueskyError
+        .alert(role="alert")= blueskyError
+      else if blueskyNotice
+        p.muted(role="status")= blueskyNotice
+
+      if bluesky.connection
+        p
+          | Connected as
+          strong= bluesky.connection.handle || bluesky.connection.did
+      else
+        form(action="/settings/bluesky/connect" method="POST")
+          input(type="hidden" name="_csrf" value=csrfToken)
+          .field
+            label(for="handle") Handle
+            input#handle(type="text" name="handle" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="you.bsky.social")
+            .field-meta
+              span Your Bluesky handle, such as you.bsky.social or your own domain.
+          .composer-actions
+            button.button.button-primary(type="submit") Connect Bluesky
+
   section.composer#account(aria-labelledby="account-title")
     .composer-head
       h2#account-title Delete account

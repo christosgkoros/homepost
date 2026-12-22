@@ -1,0 +1,101 @@
+const express = require("express");
+const { isAuthenticated } = require("../auth/isAuthenticated");
+const { createState, stateMatches } = require("../auth/github");
+const { SCOPE, normaliseHandle, supportsScope } = require("../util/bluesky/client");
+const { CALLBACK_PATH } = require("../util/bluesky/oauth");
+const { limiters } = require("../util/rateLimit");
+
+// Connecting a Bluesky account from /settings over atproto OAuth (PAR, PKCE S256, DPoP), asking
+// only for permission to create posts. Mounted at / after sessions and CSRF in app.js, because
+// the callback path is fixed by the client metadata (util/bluesky/oauth.js).
+//
+// app.locals.blueskyClientFor(userId, origin) builds a client whose state and session stores only
+// see that user's rows (db/bluesky.js), so a state started by another user is never found.
+// It is null without BLUESKY_OAUTH_PRIVATE_KEY, and then both routes are 404.
+// app.locals.blueskyStore is db/bluesky.js. Tokens and keys live only in the sealed stores;
+// errors from the library carry no tokens, so their messages are safe to log.
+const router = express.Router();
+
+const origin = (req) => `${req.protocol}://${req.get("host")}`;
+const back = (res, outcome) => res.redirect(`/settings?bluesky=${outcome}`);
+
+function enabled(req, res, next) {
+  if (!req.app.locals.blueskyClientFor) return next("router");
+  next();
+}
+
+const guards = [enabled, limiters.pages, isAuthenticated, limiters.bluesky];
+
+router.post("/settings/bluesky/connect", guards, async (req, res) => {
+  const handle = normaliseHandle(req.body.handle);
+  if (!handle) return back(res, "handle");
+
+  let url;
+  let did;
+  try {
+    const client = await req.app.locals.blueskyClientFor(req.user.id, origin(req));
+    const { identityInfo, metadata } = await client.oauthResolver.resolveFromIdentity(handle);
+    // The handle must resolve to a DID whose document claims it back
+    if (identityInfo.handle !== handle) return back(res, "handle");
+    if (!supportsScope(metadata)) return back(res, "scope");
+    did = identityInfo.did;
+    const state = createState();
+    url = await client.authorize(handle, { scope: SCOPE, state });
+    req.session.blueskyOAuth = { state, userId: String(req.user.id), did, handle };
+  } catch (err) {
+    console.error(`Bluesky connect failed: ${err.message}`);
+    return back(res, "failed");
+  }
+  req.session.save((err) => {
+    if (err) {
+      console.error(`Bluesky connect failed: ${err.message}`);
+      return back(res, "failed");
+    }
+    res.redirect(url.toString());
+  });
+});
+
+// The library's messages for a state it has never stored (or already used) for this user
+const UNKNOWN_STATE = /^(Unknown authorization session|Missing "state")/;
+
+router.get(CALLBACK_PATH, guards, async (req, res) => {
+  const pending = req.session.blueskyOAuth;
+  delete req.session.blueskyOAuth; //each flow is good for one callback only
+  if (!pending || pending.userId !== String(req.user.id)) return back(res, "state");
+
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(req.query)) {
+    if (typeof value === "string") params.set(name, value);
+  }
+
+  let session;
+  let state;
+  try {
+    const client = await req.app.locals.blueskyClientFor(req.user.id, origin(req));
+    // Checks state (in this user's store) and iss, exchanges the code and saves the session
+    ({ session, state } = await client.callback(params));
+  } catch (err) {
+    if (req.query.error === "access_denied") return back(res, "denied");
+    console.error(`Bluesky callback failed: ${err.message}`);
+    return back(res, UNKNOWN_STATE.test(err.message) ? "state" : "failed");
+  }
+
+  // The library saved the session already, so anything wrong from here signs it out again
+  const discard = async (outcome) => {
+    await session.signOut().catch((err) => {
+      console.error(`Bluesky sign-out failed: ${err.message}`);
+    });
+    back(res, outcome);
+  };
+  if (!stateMatches(pending.state, state)) return discard("state");
+  if (session.did !== pending.did) return discard("account");
+  try {
+    await req.app.locals.blueskyStore.saveHandle(req.user.id, session.did, pending.handle);
+  } catch (err) {
+    console.error(`Bluesky connect failed: ${err.message}`);
+    return discard("failed");
+  }
+  back(res, "connected");
+});
+
+module.exports = router;

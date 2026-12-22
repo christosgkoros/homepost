@@ -15,6 +15,8 @@ const LIMITS = {
   mastodon: { windowMs: FIFTEEN_MINUTES, limit: 20 },
   // Connecting or disconnecting OpenRouter, per signed-in user
   openrouter: { windowMs: FIFTEEN_MINUTES, limit: 20 },
+  // Connecting Bluesky and its callback (each resolves the handle and calls the PDS), per user
+  bluesky: { windowMs: FIFTEEN_MINUTES, limit: 20 },
 };
 
 const MESSAGE = "Too many requests. Wait a few minutes and try again.";
@@ -44,6 +46,11 @@ function createLimiters(limits = LIMITS) {
     openrouter: rateLimit({
       ...common,
       ...limits.openrouter,
+      keyGenerator: (req) => `user:${req.user.id}`,
+    }),
+    bluesky: rateLimit({
+      ...common,
+      ...limits.bluesky,
       keyGenerator: (req) => `user:${req.user.id}`,
     }),
   };

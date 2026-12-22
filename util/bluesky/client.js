@@ -25,6 +25,26 @@ function isAtprotoDid(value) {
   return typeof value === "string" && DID_PATTERN.test(value);
 }
 
+// atproto handle syntax: https://atproto.com/specs/handle
+const HANDLE_PATTERN = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** "@Alice.bsky.social " → "alice.bsky.social"; anything that isn't a handle → null */
+function normaliseHandle(input) {
+  if (typeof input !== "string") return null;
+  const handle = input.trim().replace(/^@/, "").toLowerCase();
+  return handle.length <= 253 && HANDLE_PATTERN.test(handle) ? handle : null;
+}
+
+/**
+ * Whether an authorization server's metadata lists every scope in SCOPE. Without the granular
+ * repo: scope there is no post-only session, and we never fall back to transition:generic.
+ */
+function supportsScope(metadata) {
+  const supported = metadata?.scopes_supported;
+  if (!Array.isArray(supported)) return false;
+  return SCOPE.split(" ").every((scope) => supported.includes(scope));
+}
+
 // fetch(Request) and fetch(URL | string, init) → safeFetch. Request bodies, including
 // streamed ones, are buffered first; safeFetch sends them with a content-length.
 function createSafeFetchAdapter(safeFetch = defaultSafeFetch) {
@@ -144,4 +164,6 @@ module.exports = {
   createSafeFetchAdapter,
   createHandleResolver,
   isAtprotoDid,
+  normaliseHandle,
+  supportsScope,
 };

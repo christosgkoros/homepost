@@ -184,6 +184,11 @@ async function hasSettings(req, res, next) {
     if (!req.publishing) return res.redirect("/setup");
     req.mastodonConnection = await req.app.locals.mastodonStore.getConnection(req.user.id);
     req.openrouter = await openRouterStatus(req);
+    // Without BLUESKY_OAUTH_PRIVATE_KEY there is no client and no Bluesky section
+    const { blueskyClientFor, blueskyStore } = req.app.locals;
+    req.bluesky = blueskyClientFor
+      ? { connection: await blueskyStore.getConnection(req.user.id) }
+      : null;
     next();
   } catch (err) {
     next(err);
@@ -212,6 +217,19 @@ const OPENROUTER_NOTICES = {
   disconnected: "OpenRouter disconnected. Revoke the key on OpenRouter too.",
 };
 
+// Outcomes of routes/bluesky.js, which redirects to /settings?bluesky=<outcome>
+const BLUESKY_ERRORS = {
+  handle: "Enter a Bluesky handle such as you.bsky.social that points to your account.",
+  scope:
+    "Your Bluesky server doesn't support post-only access yet, so nothing was connected. " +
+    "Homepost won't ask for full access to your account.",
+  state: "That Bluesky link expired or didn't come from here. Try again.",
+  denied: "Bluesky access wasn't granted, so nothing was connected.",
+  account: "You signed in to a different Bluesky account than the handle you entered. Try again.",
+  failed: "Couldn't connect to Bluesky. Check the handle and try again in a moment.",
+};
+const BLUESKY_NOTICES = { connected: "Bluesky connected." };
+
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
 function renderSettings(req, res, values, extra = {}) {
@@ -229,6 +247,9 @@ function renderSettings(req, res, values, extra = {}) {
     openrouter: req.openrouter,
     openrouterError: pick(OPENROUTER_ERRORS, openrouterOutcome),
     openrouterNotice: pick(OPENROUTER_NOTICES, openrouterOutcome),
+    bluesky: req.bluesky,
+    blueskyError: pick(BLUESKY_ERRORS, req.query.bluesky),
+    blueskyNotice: pick(BLUESKY_NOTICES, req.query.bluesky),
     ...extra,
   });
 }
