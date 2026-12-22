@@ -2,11 +2,11 @@
 
 Write a short note, let AI suggest a title and tags, commit it to a [Hugo](https://gohugo.io/) blog's GitHub repository and share it on Mastodon.
 
-You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML or YAML front matter under your content folder (`content/notes/` by default) in your blog repository as a single commit, on your chosen branch or the repository's default branch, then posts the note and its link to your Mastodon account. Drafts are committed with `draft: true` and get no link. These are per-user settings with the defaults above; draft mode is off by default.
+You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML or YAML front matter under your content folder (`content/notes/` by default) in your blog repository as a single commit, on your chosen branch or the repository's default branch, then posts the note and its link to the Mastodon account you connected on `/settings` (if you connected one; a Mastodon failure never fails the publish). Drafts are committed with `draft: true` and get no link. These are per-user settings with the defaults above; draft mode is off by default.
 
 The post link comes from your URL template, which can use `{yyyy}`, `{mm}`, `{dd}` and `{slug}`. Without one it is `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.
 
-Today publishing is still single-user: the blog repository, Mastodon account and AI key all come from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions.
+The AI key still comes from environment variables. See [`CLAUDE.md`](CLAUDE.md) for the project's direction and conventions.
 
 ## Run it locally
 
@@ -24,7 +24,7 @@ You need the Node version in [`.nvmrc`](.nvmrc) and npm, and Docker if you want 
    cp env.example .env
    ```
 
-   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), your Hugo site's host, the Mastodon host and token, and the AI key. Never commit `.env`.
+   [`env.example`](env.example) lists the variables that [`config.js`](config.js) reads: the GitHub token and blog repository, the GitHub App used for sign-in (`GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`) and the logins allowed to sign in (`GITHUB_ALLOWED_LOGINS`), the session secret, the database (sign-in needs it), your Hugo site's host, and the AI key. Mastodon is connected per user on `/settings`, not through environment variables. Never commit `.env`.
 
 3. Start the dev server:
 

@@ -14,13 +14,20 @@ const authRouter = createAuthRouter({
 });
 const { LIMITS, MESSAGE } = require("../util/rateLimit");
 
+// Nobody has connected Mastodon unless a test says otherwise
+const noMastodon = { getConnection: async () => null, getToken: async () => null };
+
 // The real routers behind a stand-in for Passport; x-test-user signs the request in
 function buildApp() {
   const app = express();
   app.set("trust proxy", 1);
   app.set("views", path.join(import.meta.dirname, "..", "views"));
   app.set("view engine", "pug");
+  // As in production: without it every render recompiles the template, and the rate-limit
+  // tests render the composer hundreds of times
+  app.set("view cache", true);
   app.locals.settings = { get: async () => ({ installationId: "1", repoId: "2" }) };
+  app.locals.mastodonStore = noMastodon;
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
     const id = req.get("x-test-user");
@@ -115,7 +122,6 @@ describe("rate limits", () => {
 
 describe("POST / publishing", () => {
   const github = require("../util/github");
-  const social = require("../util/social");
   const publish = (user) =>
     request(app)
       .post("/")
@@ -135,16 +141,32 @@ describe("POST / publishing", () => {
     delete app.locals.githubApp;
   });
 
-  it("waits for every network and lists each result", async () => {
-    vi.spyOn(social, "configuredTargets").mockReturnValue([
-      { network: "Mastodon", post: async () => "https://mastodon.example/@me/1" },
-      {
-        network: "Other",
-        post: async () => {
-          throw new social.PostError("HTTP 503");
-        },
-      },
-    ]);
+  // The signed-in user's connection, as db/mastodon.js returns it, keyed by user id
+  function connect(connections) {
+    app.locals.mastodonStore = {
+      getConnection: vi.fn(async (id) => connections[id]?.connection || null),
+      getToken: vi.fn(async (id) => connections[id]?.token || null),
+    };
+  }
+
+  function mastodonClient(postStatus) {
+    app.locals.mastodonClient = { postStatus: vi.fn(postStatus) };
+    return app.locals.mastodonClient;
+  }
+
+  const connection = { instance: "https://mastodon.example", handle: "@me@mastodon.example" };
+
+  afterEach(() => {
+    app.locals.mastodonStore = noMastodon;
+    delete app.locals.mastodonClient;
+  });
+
+  it("posts with the signed-in user's connected account and links the post", async () => {
+    connect({
+      "publisher-1": { connection, token: "token-1" },
+      "publisher-x": { connection: { ...connection, instance: "https://other.example" } },
+    });
+    const client = mastodonClient(async () => ({ id: "1", url: "https://mastodon.example/@me/1" }));
 
     const res = await publish("publisher-1");
 
@@ -152,11 +174,49 @@ describe("POST / publishing", () => {
     expect(res.text).toContain("<h1>Published</h1>");
     expect(res.text).toContain("Posted to Mastodon");
     expect(res.text).toContain('href="https://mastodon.example/@me/1"');
-    expect(res.text).toContain("Couldn't post to Other: HTTP 503");
+    expect(client.postStatus).toHaveBeenCalledOnce();
+    const [instance, token, status] = client.postStatus.mock.calls[0];
+    expect(instance).toBe("https://mastodon.example");
+    expect(token).toBe("token-1");
+    expect(status).toMatch(/^A note/);
   });
 
-  it("lists no networks when none is configured", async () => {
-    vi.spyOn(social, "configuredTargets").mockReturnValue([]);
+  it("still publishes when Mastodon fails, showing only the HTTP status", async () => {
+    connect({ "publisher-3": { connection, token: "token-3" } });
+    mastodonClient(async () => {
+      const { MastodonError } = require("../util/mastodon");
+      throw new MastodonError("Mastodon post failed: HTTP 503 token-3 {body}", { status: 503 });
+    });
+
+    const res = await publish("publisher-3");
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("Couldn't post to Mastodon: HTTP 503");
+    expect(res.text).not.toContain("token-3");
+    expect(res.text).not.toContain("{body}");
+  });
+
+  it("still publishes when the connection can't be loaded", async () => {
+    app.locals.mastodonStore = {
+      getConnection: async () => {
+        throw new Error("database down");
+      },
+    };
+    const client = mastodonClient(async () => ({ id: "1" }));
+
+    const res = await publish("publisher-4");
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("Couldn't post to Mastodon");
+    expect(res.text).not.toContain("database down");
+    expect(client.postStatus).not.toHaveBeenCalled();
+  });
+
+  it("posts nothing for a user with no connection", async () => {
+    connect({ someone: { connection, token: "t" } });
+    const client = mastodonClient(async () => ({ id: "1" }));
 
     const res = await publish("publisher-2");
 
@@ -164,5 +224,25 @@ describe("POST / publishing", () => {
     expect(res.text).toContain("Committed to the blog repository");
     expect(res.text).not.toContain("Posted to");
     expect(res.text).not.toContain("post to");
+    expect(client.postStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("composer Mastodon hint", () => {
+  afterEach(() => {
+    app.locals.mastodonStore = noMastodon;
+  });
+
+  it("shows the 447-character hint only to users who connected Mastodon", async () => {
+    app.locals.mastodonStore = {
+      getConnection: async (id) => (id === "hinted" ? { instance: "https://m.example" } : null),
+    };
+
+    const connected = await request(app).get("/").set("x-test-user", "hinted");
+    const notConnected = await request(app).get("/").set("x-test-user", "plain");
+
+    expect(connected.text).toContain("Mastodon shows the first 447");
+    expect(notConnected.status).toBe(200);
+    expect(notConnected.text).not.toContain("Mastodon shows the first 447");
   });
 });

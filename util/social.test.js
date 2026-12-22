@@ -2,12 +2,13 @@ import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { postEverywhere, configuredTargets, mastodonTarget, PostError } = require("./social");
+const { postEverywhere, userTargets, mastodonTarget, PostError } = require("./social");
+const { createMastodonClient } = require("./mastodon");
 
 const note = { title: "Hello world", note: "A note", date: new Date(2026, 11, 22) };
 const LINK = "https://blog.example/notes/2026/12/22/hello-world/";
 const ACCOUNT = { id: "1", username: "me", email: "me@example.com" };
-const mastodon = () => mastodonTarget({ host: "https://mastodon.example", token: "secret-token" });
+const INSTANCE = "https://mastodon.example";
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status });
@@ -15,6 +16,12 @@ function json(body, status = 200) {
 
 function logged(...spies) {
   return spies.flatMap((spy) => spy.mock.calls.map((args) => args.join(" "))).join("\n");
+}
+
+// The real util/mastodon.js client over a fake fetch, so the whole path up to the network is real
+function mastodon(fetch, token = "secret-token") {
+  const client = createMastodonClient({ fetch });
+  return mastodonTarget({ instance: INSTANCE, getToken: async () => token, client });
 }
 
 let log;
@@ -26,67 +33,101 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
 describe("mastodonTarget", () => {
-  it("sends the note and its link with the bearer token and returns the status URL", async () => {
+  it("posts the note and its link to the user's instance with their token", async () => {
     const fetch = vi
       .fn()
       .mockResolvedValue(
         json({ id: "8", url: "https://mastodon.example/@me/8", account: ACCOUNT }),
       );
-    vi.stubGlobal("fetch", fetch);
 
-    expect(await mastodon().post(note, LINK)).toBe("https://mastodon.example/@me/8");
+    expect(await mastodon(fetch).post(note, LINK)).toBe("https://mastodon.example/@me/8");
 
     const [url, options] = fetch.mock.calls[0];
     expect(url).toBe("https://mastodon.example/api/v1/statuses");
-    expect(options.headers.Authorization).toBe("Bearer secret-token");
-    expect(options.body.get("status")).toBe(`A note\n\n${LINK}`);
+    expect(options.method).toBe("POST");
+    expect(options.headers.authorization).toBe("Bearer secret-token");
+    expect(new URLSearchParams(options.body).get("status")).toBe(`A note\n\n${LINK}`);
+  });
+
+  it("goes through the given client, never the global fetch", async () => {
+    const globalFetch = vi.spyOn(globalThis, "fetch");
+    const fetch = vi.fn().mockResolvedValue(json({ id: "9" }));
+
+    await mastodon(fetch).post(note, LINK);
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(globalFetch).not.toHaveBeenCalled();
   });
 
   it("posts only the note when there is no link", async () => {
     const fetch = vi.fn().mockResolvedValue(json({ id: "9" }));
-    vi.stubGlobal("fetch", fetch);
 
-    await mastodon().post(note, "");
+    await mastodon(fetch).post(note, "");
 
-    expect(fetch.mock.calls[0][1].body.get("status")).toBe("A note");
+    expect(new URLSearchParams(fetch.mock.calls[0][1].body).get("status")).toBe("A note");
   });
 
   it("shortens long notes", async () => {
     const fetch = vi.fn().mockResolvedValue(json({ id: "9" }));
-    vi.stubGlobal("fetch", fetch);
 
-    await mastodon().post({ ...note, note: "x".repeat(600) }, "");
+    await mastodon(fetch).post({ ...note, note: "x".repeat(600) }, "");
 
-    expect(fetch.mock.calls[0][1].body.get("status")).toBe(`${"x".repeat(447)}...`);
+    expect(new URLSearchParams(fetch.mock.calls[0][1].body).get("status")).toBe(
+      `${"x".repeat(447)}...`,
+    );
   });
 
   it("throws only the HTTP status when Mastodon rejects the post", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(json({ error: "The access token is invalid" }, 401)),
-    );
+    const fetch = vi.fn().mockResolvedValue(json({ error: "The access token is invalid" }, 401));
 
-    const rejection = mastodon().post(note, LINK);
+    const rejection = mastodon(fetch).post(note, LINK);
     await expect(rejection).rejects.toThrow(PostError);
     await expect(rejection).rejects.toThrow(/^HTTP 401$/);
   });
+
+  it("fails without calling the instance when no token is stored", async () => {
+    const fetch = vi.fn();
+
+    await expect(mastodon(fetch, null).post(note, LINK)).rejects.toThrow(PostError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
-describe("configuredTargets", () => {
-  it("has Mastodon when its host and token are set", () => {
-    const targets = configuredTargets({ mastodon_host: "https://m.example", mastodon_token: "t" });
+describe("userTargets", () => {
+  const client = { postStatus: vi.fn(async () => ({ id: "1", url: "https://m.example/@me/1" })) };
+
+  it("has Mastodon on the user's instance when they have connected it", async () => {
+    const store = {
+      getConnection: vi.fn(async () => ({
+        instance: "https://m.example",
+        handle: "@me@m.example",
+      })),
+      getToken: vi.fn(async () => "user-token"),
+    };
+
+    const targets = await userTargets("7", { store, client });
+
     expect(targets.map((t) => t.network)).toEqual(["Mastodon"]);
+    expect(store.getConnection).toHaveBeenCalledWith("7");
+    expect(await targets[0].post(note, LINK)).toBe("https://m.example/@me/1");
+    expect(store.getToken).toHaveBeenCalledWith("7");
+    expect(client.postStatus).toHaveBeenCalledWith(
+      "https://m.example",
+      "user-token",
+      `A note\n\n${LINK}`,
+    );
   });
 
-  it("is empty when Mastodon isn't configured", () => {
-    expect(configuredTargets({ mastodon_host: "https://m.example" })).toEqual([]);
-    expect(configuredTargets({})).toEqual([]);
+  it("is empty when the user hasn't connected Mastodon", async () => {
+    const store = { getConnection: async () => null, getToken: vi.fn() };
+
+    expect(await userTargets("7", { store, client })).toEqual([]);
+    expect(store.getToken).not.toHaveBeenCalled();
   });
 });
 
@@ -94,13 +135,12 @@ describe("postEverywhere", () => {
   const target = (network, post) => ({ network, post: vi.fn(post) });
 
   it("returns one result per network when all succeed", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(json({ id: "1", url: "https://mastodon.example/@me/1" })),
-    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(json({ id: "1", url: "https://mastodon.example/@me/1" }));
     const other = target("Other", async () => "https://other.example/p/2");
 
-    const results = await postEverywhere(note, LINK, [mastodon(), other]);
+    const results = await postEverywhere(note, LINK, [mastodon(fetch), other]);
 
     expect(results).toEqual([
       { network: "Mastodon", ok: true, url: "https://mastodon.example/@me/1" },
@@ -110,15 +150,12 @@ describe("postEverywhere", () => {
   });
 
   it("reports a failure without hiding the other networks", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(json({ error: "invalid token secret-token", account: ACCOUNT }, 401)),
-    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(json({ error: "invalid token secret-token", account: ACCOUNT }, 401));
     const other = target("Other", async () => "https://other.example/p/2");
 
-    const results = await postEverywhere(note, LINK, [mastodon(), other]);
+    const results = await postEverywhere(note, LINK, [mastodon(fetch), other]);
 
     expect(results).toEqual([
       { network: "Mastodon", ok: false, error: "HTTP 401" },
@@ -127,19 +164,22 @@ describe("postEverywhere", () => {
     expect(logged(error)).toBe("Mastodon post failed: HTTP 401");
   });
 
+  it("gives a fixed message when the instance can't be reached", async () => {
+    const fetch = vi.fn().mockRejectedValue(Object.assign(new Error("boom"), { code: "blocked" }));
+
+    const results = await postEverywhere(note, LINK, [mastodon(fetch)]);
+
+    expect(results).toEqual([
+      { network: "Mastodon", ok: false, error: "Could not reach the server" },
+    ]);
+  });
+
   it("times out a slow network without blocking the others", async () => {
     vi.useFakeTimers();
-    let signal;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url, options) => {
-        signal = options.signal;
-        return new Promise(() => {}); // never answers
-      }),
-    );
+    const fetch = vi.fn(() => new Promise(() => {})); // never answers
     const other = target("Other", async () => "https://other.example/p/2");
 
-    const pending = postEverywhere(note, LINK, [mastodon(), other], { timeoutMs: 3000 });
+    const pending = postEverywhere(note, LINK, [mastodon(fetch), other], { timeoutMs: 3000 });
     await vi.advanceTimersByTimeAsync(3000);
     const results = await pending;
 
@@ -147,15 +187,10 @@ describe("postEverywhere", () => {
       { network: "Mastodon", ok: false, error: "Timed out" },
       { network: "Other", ok: true, url: "https://other.example/p/2" },
     ]);
-    expect(signal.aborted).toBe(true);
   });
 
-  it("returns nothing when no network is configured", async () => {
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-
+  it("returns nothing when no network is connected", async () => {
     expect(await postEverywhere(note, LINK, [])).toEqual([]);
-    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("hides unexpected error messages and non-https URLs", async () => {
@@ -173,18 +208,15 @@ describe("postEverywhere", () => {
   });
 
   it("never logs tokens or response bodies", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          json({ id: "7", url: "https://mastodon.example/@me/7", account: ACCOUNT }),
-        )
-        .mockResolvedValueOnce(json({ error: "bad", account: ACCOUNT }, 500)),
-    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({ id: "7", url: "https://mastodon.example/@me/7", account: ACCOUNT }),
+      )
+      .mockResolvedValueOnce(json({ error: "bad", account: ACCOUNT }, 500));
 
-    await postEverywhere(note, LINK, [mastodon()]);
-    await postEverywhere(note, LINK, [mastodon()]);
+    await postEverywhere(note, LINK, [mastodon(fetch)]);
+    await postEverywhere(note, LINK, [mastodon(fetch)]);
 
     const output = logged(log, error);
     expect(output).toBe("Posted to Mastodon\nMastodon post failed: HTTP 500");

@@ -20,8 +20,6 @@ const config = {
   kms_key_name: process.env.KMS_KEY_NAME, //projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>
   local_master_key: process.env.LOCAL_MASTER_KEY, //32 bytes, base64; development and tests only
   hugo_host: process.env.HUGO_HOST, //default post URL template: <HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/
-  mastodon_host: process.env.MASTODON_HOST,
-  mastodon_token: process.env.MASTODON_TOKEN,
   openai_token: process.env.OPENAI_TOKEN,
   ai_gateway_url: process.env.AI_GATEWAY_URL, //e.g. https://<team>.dp.fabricgateway.ai/openai/v1
   ai_gateway_key: process.env.AI_GATEWAY_KEY, //sent on the fg-api-key header

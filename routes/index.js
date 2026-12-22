@@ -2,7 +2,6 @@ const express = require("express");
 const router = express.Router();
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
-// Called through the module object so tests can replace configuredTargets
 const social = require("../util/social");
 const populateWithAI = require("../util/ai");
 const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
@@ -43,10 +42,37 @@ async function hasRepo(req, res, next) {
         reconnectUrl: installUrl(config.github_app_slug),
       });
     }
+    // The composer's "Mastodon shows the first 447" hint, for users who have connected it
+    res.locals.mastodon = await hasMastodon(req);
     next();
   } catch (err) {
     next(err);
   }
+}
+
+// app.locals.mastodonStore is db/mastodon.js and mastodonClient util/mastodon.js (set in app.js)
+async function hasMastodon(req) {
+  try {
+    return Boolean(await req.app.locals.mastodonStore.getConnection(req.user.id));
+  } catch (err) {
+    console.error(`Mastodon lookup failed: ${err.message}`);
+    return false;
+  }
+}
+
+// Posts to the user's connected networks. The note is already committed, so nothing here may
+// fail the publish: a failure shows up as a failed post on the success page.
+async function shareNote(req, data, link) {
+  const { mastodonStore: store, mastodonClient: client } = req.app.locals;
+  let targets;
+  try {
+    targets = await social.userTargets(req.user.id, { store, client });
+  } catch (err) {
+    console.error(`Mastodon lookup failed: ${err.message}`);
+    return [{ network: "Mastodon", ok: false, error: "Could not load your connection" }];
+  }
+  // Awaited: on Cloud Run, work left running after the response may never finish
+  return social.postEverywhere(data, link, targets);
 }
 
 router.get("/login", limiters.signIn, function (req, res) {
@@ -110,8 +136,7 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     }
     // Drafts aren't on the site yet, so they get no link anywhere
     const link = settings.draft ? "" : postUrl(settings.urlTemplate, data.date, data.title);
-    // Awaited: on Cloud Run, work left running after the response may never finish
-    const posts = await social.postEverywhere(data, link, social.configuredTargets());
+    const posts = await shareNote(req, data, link);
     res.render("success", {
       pageTitle: "Published",
       published: data,
