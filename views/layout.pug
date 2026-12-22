@@ -27,8 +27,10 @@ html(lang="en")
             button.link-button(type="submit") Sign out
     main.main
       block content
-    if commit
-      footer.site-footer
+    footer.site-footer
+      a(href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md") Security
+      if commit
+        = " · "
         a(href=commit.url title=commit.sha)
           code= commit.short
     block scripts
