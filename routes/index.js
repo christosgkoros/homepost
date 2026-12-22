@@ -5,7 +5,13 @@ const publishNote = require("../util/hugo");
 const social = require("../util/social");
 // Called through the module object so tests can replace populateWithAI
 const ai = require("../util/ai");
-const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
+const {
+  DEFAULT_CONTENT_DIR,
+  publishingSettings,
+  parseSettingsForm,
+  pathLayouts,
+  postUrl,
+} = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
@@ -199,6 +205,7 @@ function renderSettings(req, res, values, extra = {}) {
   res.render("settings", {
     pageTitle: "Settings",
     values,
+    pathLayouts: pathLayouts(values.contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)

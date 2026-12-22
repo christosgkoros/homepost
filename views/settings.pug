@@ -18,7 +18,24 @@ block content
       label(for="content_dir") Content folder
       input#content_dir(type="text" name="content_dir" value=values.contentDir required autocomplete="off" autocapitalize="none" placeholder="content/notes")
       .field-meta
-        span Relative to the repository root. Each note is saved as YYYY/MM/DD/slug.md inside it.
+        span Relative to the repository root. Notes are saved inside it, named by the file layout below.
+
+    - const isCustom = !pathLayouts.some((layout) => layout.template === values.pathTemplate)
+    fieldset.field
+      legend File layout
+      each layout in pathLayouts
+        label.choice
+          input(type="radio" name="path_preset" value=layout.template checked=values.pathTemplate === layout.template)
+          |  #{layout.label}:
+          code= layout.template
+        .field-meta
+          span e.g. #{layout.example}
+      label.choice
+        input(type="radio" name="path_preset" value="custom" checked=isCustom)
+        |  Custom
+      input#path_template(type="text" name="path_template" value=isCustom ? values.pathTemplate : "" aria-label="Custom file layout" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="posts/{yyyy}/{slug}.md")
+      .field-meta
+        span Use {yyyy}, {mm}, {dd} and {slug}; it must include {slug} and end in .md. Publishing the same title on the same day updates the same file.
 
     fieldset.field
       legend Front matter
