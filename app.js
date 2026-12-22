@@ -13,6 +13,10 @@ require("./auth/passport");
 const config = require("./config");
 const { createSessionStore, sessionOptions } = require("./auth/session");
 const { getPool } = require("./db/pool");
+const { checkSecretsConfig } = require("./util/secrets");
+
+// Refuse to start in production with the local (development) key wrapper
+checkSecretsConfig(config);
 
 const app = express();
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app

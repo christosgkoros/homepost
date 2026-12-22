@@ -45,11 +45,13 @@ Add a schema change as a new file such as `migrations/002_add_something.sql`; ne
 
 Stop the database with `docker compose down` (add `-v` to delete its data).
 
-| Variable            | Purpose                                                                                                                 |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`      | Postgres connection string. Sessions use Postgres when set, memory otherwise.                                           |
-| `TEST_DATABASE_URL` | Postgres for the database tests. They create and drop their own schema. Without it those tests are skipped.             |
-| `NODE_ENV`          | Set to `production` on Cloud Run so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`. |
+| Variable            | Purpose                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`      | Postgres connection string. Sessions use Postgres when set, memory otherwise.                                             |
+| `TEST_DATABASE_URL` | Postgres for the database tests. They create and drop their own schema. Without it those tests are skipped.               |
+| `NODE_ENV`          | Set to `production` on Cloud Run so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.   |
+| `KMS_KEY_NAME`      | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets.   |
+| `LOCAL_MASTER_KEY`  | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production. |
 
 ## Scripts
 
