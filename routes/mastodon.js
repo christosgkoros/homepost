@@ -9,12 +9,36 @@ const { limiters } = require("../util/rateLimit");
 // (set in app.js, stubbed in tests). Tokens are never logged or put in the session; errors from
 // util/mastodon.js carry no bodies or tokens, so their messages are safe to log.
 const router = express.Router();
-router.use(limiters.pages, isAuthenticated, limiters.mastodon);
+router.use(limiters.pages, isAuthenticated);
 
 // Owner decision: built from the request host, as routes/auth.js does
 const redirectUri = (req) => `${req.protocol}://${req.get("host")}/settings/mastodon/callback`;
 
 const back = (res, outcome) => res.redirect(`/settings?mastodon=${outcome}`);
+
+// The form on /settings comes here first: what connecting grants, then Continue posts to
+// /connect below. It calls no instance, so it sits before the Mastodon rate limit.
+router.get("/connect", (req, res) => {
+  let instance;
+  try {
+    instance = normaliseInstance(req.query.instance);
+  } catch {
+    return back(res, "instance");
+  }
+  res.render("connect", {
+    pageTitle: "Connect Mastodon",
+    heading: `Connect Mastodon on ${new URL(instance).host}`,
+    points: [
+      "Homepost will be able to post statuses, and nothing else.",
+      "You can disconnect any time.",
+    ],
+    continueAction: "/settings/mastodon/connect",
+    fields: { instance: req.query.instance },
+    cancelHref: "/settings#mastodon",
+  });
+});
+
+router.use(limiters.mastodon);
 
 router.post("/connect", async (req, res) => {
   const { mastodonClient: client } = req.app.locals;

@@ -34,7 +34,7 @@ describe("footer", () => {
       securityLink,
     );
     expect(render("login", { commit: commitInfo(sha) })).toContain(
-      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/hugo-note-taker/commit/${sha}"`,
+      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
     );
   });
 
