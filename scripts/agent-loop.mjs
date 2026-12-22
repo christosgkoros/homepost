@@ -287,7 +287,13 @@ async function waitForChecks(pr) {
   return "none";
 }
 
+const commentCount = (issue) =>
+  Number(gh("issue", "view", String(issue), "--json", "comments", "--jq", ".comments | length"));
+
+// Runs a build session for the issue: "pr" if it opened one, "asked" if it commented on the
+// issue instead (too unclear, too big, needs you), "failed" if it did neither.
 async function build(ctx, issue) {
+  const before = commentCount(issue);
   const branch = `${BRANCH_PREFIX}${issue}-${Date.now()}`;
   log(`Picked issue #${issue}; building on ${branch}`);
   gh("issue", "edit", String(issue), "--add-label", "agent:working");
@@ -305,12 +311,20 @@ async function build(ctx, issue) {
       allowFail: true,
     });
   }
-  const [pr] = ghJson("pr", "list", "--head", branch, "--state", "open", "--json", "number");
-  if (!pr) hold("issue", issue, "the agent did not open a PR for this issue (see .agent/logs)");
-  else log(`Opened PR #${pr.number} for issue #${issue}`);
   if (git("status", "--porcelain"))
     git("stash", "push", "--include-untracked", "--message", `agent leftovers on ${branch}`);
   backToMain();
+  const [pr] = ghJson("pr", "list", "--head", branch, "--state", "open", "--json", "number");
+  if (pr) {
+    log(`Opened PR #${pr.number} for issue #${issue}`);
+    return "pr";
+  }
+  if (commentCount(issue) > before) {
+    hold("issue", issue, "the agent needs something from you, see the comment above");
+    return "asked";
+  }
+  hold("issue", issue, "the agent neither opened a PR nor commented (see .agent/logs)");
+  return "failed";
 }
 
 // Drives one open agent PR: waits for CI, fixes failures, merges when the guardrails pass.
@@ -459,11 +473,12 @@ async function main() {
     }
     const issue = issueArg ?? pickIssue(ctx.owner);
     if (!issue) return log("No open task issues to pick. Done.");
-    await build(ctx, issue);
+    const outcome = await build(ctx, issue);
     // Stop rather than hold issue after issue if sessions are failing (e.g. signed out).
-    if (!openAgentPrs().length) {
-      return log(`No PR for issue #${issue}; stopping so you can look at .agent/logs`);
+    if (outcome === "failed") {
+      return log(`Issue #${issue} got neither a PR nor a comment; stopping, see .agent/logs`);
     }
+    if (outcome === "asked" && once) return;
   }
 }
 

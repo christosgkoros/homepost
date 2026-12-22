@@ -86,7 +86,7 @@ The work is tracked as `task` issues, in order. Keep the single-user env-var set
 - Work on the branch you were given, open the PR with `Closes #<issue>`, and fill in the PR template honestly. A PR that passes CI is merged without review.
 - If the task is unclear, too big for one PR, or needs changes to `.github/`, `.claude/`, this file, `scripts/agent-loop.mjs`, the `Dockerfile`, secrets or real infrastructure (GitHub App settings, Cloud Run, KMS, the database), comment on the issue and stop instead.
 
-Anything the loop won't finish gets the `needs-human` label and a comment. Remove the label to let it try again; add it to a PR to stop it merging. Transcripts go to `.agent/logs/` (gitignored).
+Anything the loop won't finish gets the `needs-human` label and a comment, and the loop moves on to the next issue. It stops only when a session ends with neither a PR nor a comment (for example when `claude` is signed out). Remove the label to let it try again; add it to a PR to stop it merging. Transcripts go to `.agent/logs/` (gitignored).
 
 ## Boundaries
 
