@@ -23,10 +23,21 @@ checkSecretsConfig(config);
 
 const { createUsers } = require("./db/users");
 
+const { createSettings } = require("./db/settings");
+const { createGitHubApp } = require("./util/githubApp");
+const { createSetupRouter } = require("./routes/setup");
+
 const users = createUsers(getPool(config.database_url));
 configurePassport(passport, users);
+const settings = createSettings(getPool(config.database_url));
+const githubApp = createGitHubApp({
+  appId: config.github_app_id,
+  privateKey: config.github_app_private_key,
+});
 
 const app = express();
+app.locals.settings = settings; //used by routes/index.js
+app.locals.githubApp = githubApp;
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
 
 //auth: sessions live in Postgres when DATABASE_URL is set, in memory otherwise
@@ -60,6 +71,7 @@ app.use(express.static(path.join(__dirname, "public")));
 
 app.use("/", indexRouter);
 app.use("/auth", createAuthRouter({ config, users }));
+app.use("/setup", createSetupRouter({ config, settings, githubApp }));
 
 // catch 404 and forward to error handler
 app.use(function (req, res, next) {

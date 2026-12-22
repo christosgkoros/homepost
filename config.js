@@ -2,11 +2,9 @@ const dotenv = require("dotenv");
 dotenv.config();
 
 const config = {
-  github_token: process.env.GITHUB_TOKEN,
-  github_repo: process.env.GITHUB_REPO, //owner/repo
-  git_email: process.env.GIT_EMAIL, //the committer email, defaults to the token owner
-  git_name: process.env.GIT_NAME, //the committer name, defaults to the token owner
   github_app_id: process.env.GITHUB_APP_ID,
+  //PEM; a one-line value with literal \n (as some secret stores need) works too
+  github_app_private_key: (process.env.GITHUB_APP_PRIVATE_KEY || "").replace(/\\n/g, "\n"),
   github_app_client_id: process.env.GITHUB_APP_CLIENT_ID,
   github_app_client_secret: process.env.GITHUB_APP_CLIENT_SECRET,
   github_app_slug: process.env.GITHUB_APP_SLUG, //the App's URL name, github.com/apps/<slug>

@@ -1,5 +1,3 @@
-const config = require("../config");
-
 // Accept owner/repo, owner/repo.git or a full github.com URL
 function parseRepo(repo) {
   return (repo || "")
@@ -9,54 +7,37 @@ function parseRepo(repo) {
     .replace(/\/+$/, "");
 }
 
-const REPO = parseRepo(config.github_repo);
+const TIMEOUT_MS = 10_000;
 
-const API = `https://api.github.com/repos/${REPO}/contents`;
-
-function headers() {
-  return {
+// Creates or updates a file in target.repo (owner/repo) as a single commit, with target.token.
+// target.author ({ name, email }) is the commit author; the committer is the token's App.
+async function commitFile(path, content, message, target, fetch = globalThis.fetch) {
+  const { repo, token, author } = target;
+  const url = `https://api.github.com/repos/${parseRepo(repo)}/contents/${path}`;
+  const headers = {
     Accept: "application/vnd.github+json",
-    Authorization: `Bearer ${config.github_token}`,
+    Authorization: `Bearer ${token}`,
     "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "hugo-note-taker",
   };
-}
+  const options = { redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) };
 
-async function getSha(path) {
-  const response = await fetch(`${API}/${path}`, { headers: headers() });
-  if (response.status === 404) {
-    return undefined;
+  // Updating an existing file requires its current blob sha. Errors carry the status only.
+  const existing = await fetch(url, { headers, ...options });
+  if (!existing.ok && existing.status !== 404) {
+    throw new Error(`GitHub GET ${path} failed: ${existing.status}`);
   }
-  if (!response.ok) {
-    throw new Error(`GitHub GET ${path} failed: ${response.status} ${await response.text()}`);
-  }
-  return (await response.json()).sha;
-}
+  const body = { message, content: Buffer.from(content).toString("base64") };
+  if (existing.ok) body.sha = (await existing.json()).sha;
+  if (author) body.author = author;
 
-// Creates or updates a file in the repo as a single commit
-async function commitFile(path, content, message) {
-  const body = {
-    message: message,
-    content: Buffer.from(content).toString("base64"),
-  };
-
-  // Updating an existing file requires its current blob sha
-  const sha = await getSha(path);
-  if (sha) {
-    body.sha = sha;
-  }
-
-  if (config.git_name && config.git_email) {
-    body.committer = { name: config.git_name, email: config.git_email };
-  }
-
-  const response = await fetch(`${API}/${path}`, {
+  const response = await fetch(url, {
     method: "PUT",
-    headers: { ...headers(), "Content-Type": "application/json" },
+    headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    ...options,
   });
-  if (!response.ok) {
-    throw new Error(`GitHub PUT ${path} failed: ${response.status} ${await response.text()}`);
-  }
+  if (!response.ok) throw new Error(`GitHub PUT ${path} failed: ${response.status}`);
   return response.json();
 }
 
