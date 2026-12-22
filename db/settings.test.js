@@ -22,6 +22,9 @@ describe("createSettings", () => {
         url_template: null,
         branch: "live",
         draft: true,
+        ai_base_url: "https://llm.example/v1",
+        ai_model: "m",
+        blog_description: null,
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -33,6 +36,9 @@ describe("createSettings", () => {
       urlTemplate: null,
       branch: "live",
       draft: true,
+      aiBaseUrl: "https://llm.example/v1",
+      aiModel: "m",
+      blogDescription: null,
     });
     expect(pool.queries[0].sql).toMatch(/content_dir, front_matter, url_template,\s+branch, draft/);
     expect(await createSettings(fakePool()).get("1")).toBeNull();
@@ -76,5 +82,44 @@ describe("createSettings", () => {
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1/);
     expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true]);
+  });
+
+  it("saves AI settings, storing empty values as NULL", async () => {
+    const pool = fakePool();
+    await createSettings(pool).saveAi("1", {
+      aiBaseUrl: "https://x",
+      aiModel: "",
+      blogDescription: "",
+    });
+    expect(pool.queries[0].sql).toMatch(
+      /SET ai_base_url = \$2, ai_model = \$3, blog_description = \$4/,
+    );
+    expect(pool.queries[0].params).toEqual(["1", "https://x", null, null]);
+  });
+
+  it("reads, upserts and deletes an encrypted secret by user and field", async () => {
+    const record = {
+      iv: Buffer.alloc(12),
+      ciphertext: Buffer.from("c"),
+      tag: Buffer.alloc(16),
+      key_version: 1,
+    };
+    const pool = fakePool([record]);
+    const settings = createSettings(pool);
+    expect(await settings.getSecret("1", "ai_api_key")).toBe(record);
+    await settings.saveSecret("1", "ai_api_key", record);
+    await settings.deleteSecret("1", "ai_api_key");
+    expect(pool.queries[0].params).toEqual(["1", "ai_api_key"]);
+    expect(pool.queries[1].sql).toMatch(/ON CONFLICT \(user_id, field\) DO UPDATE/);
+    expect(pool.queries[1].params).toEqual([
+      "1",
+      "ai_api_key",
+      record.iv,
+      record.ciphertext,
+      record.tag,
+      1,
+    ]);
+    expect(pool.queries[2].sql).toMatch(/DELETE FROM secrets WHERE user_id = \$1 AND field = \$2/);
+    expect(await createSettings(fakePool()).getSecret("1", "ai_api_key")).toBeNull();
   });
 });

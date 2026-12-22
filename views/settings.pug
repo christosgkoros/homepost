@@ -49,3 +49,57 @@ block content
     .composer-actions
       button.button.button-primary(type="submit") Save settings
       a.button(href="/") Back to notes
+
+  form.composer(action="/settings/ai" method="POST")
+    input(type="hidden" name="_csrf" value=csrfToken)
+    .composer-head
+      h2 AI suggestions
+      p.muted Optional. Any OpenAI-compatible provider can suggest titles and tags. Without one, you write them yourself.
+
+    if aiErrors
+      .alert(role="alert")
+        each message in aiErrors
+          div= message
+    if aiTest
+      if aiTest.ok
+        p.muted(role="status")= aiTest.message
+      else
+        .alert(role="alert") Connection failed: #{aiTest.message}
+
+    .field
+      label(for="ai_base_url") Base URL
+        span.optional optional
+      input#ai_base_url(type="text" name="ai_base_url" value=aiValues.aiBaseUrl inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://api.openai.com/v1")
+
+    .field
+      label(for="ai_model") Model
+        span.optional optional
+      input#ai_model(type="text" name="ai_model" value=aiValues.aiModel autocomplete="off" autocapitalize="none")
+
+    .field
+      label(for="ai_key") API key
+        span.optional optional
+      if aiKeyMask
+        .field-meta
+          span(data-key-mask) Saved key: #{aiKeyMask}
+        input#ai_key(type="password" name="ai_key" value="" autocomplete="off" placeholder="Paste a new key to replace it")
+        label.choice
+          input(type="checkbox" name="ai_key_remove")
+          |  Remove the saved key
+      else
+        input#ai_key(type="password" name="ai_key" value="" autocomplete="off")
+      .field-meta
+        span Stored encrypted and never shown again.
+
+    .field
+      label(for="blog_description") Blog description
+        span.optional optional
+      input#blog_description(type="text" name="blog_description" value=aiValues.blogDescription maxlength=maxDescription autocomplete="off" placeholder="APIs, software and working in tech")
+      .field-meta
+        span Helps the AI pick titles and tags that fit your blog.
+
+    .composer-actions
+      button.button.button-primary(type="submit") Save AI settings
+      button.button(type="submit" formaction="/settings/ai/test") Test connection
+    .field-meta
+      span Test connection tries what is in the form without saving it.

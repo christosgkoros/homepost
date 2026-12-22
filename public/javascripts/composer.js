@@ -11,9 +11,10 @@
   const mastodon = form.querySelector("[data-mastodon]");
   const chips = form.querySelector("[data-chips]");
 
-  // The server suggests a title/tags when either is empty, and publishes otherwise
+  // The server suggests a title/tags when either is empty (if AI is set up), and publishes otherwise
+  const ai = form.dataset.ai === "on";
   function willPublish() {
-    return title.value.trim() !== "" && tags.value.trim() !== "";
+    return !ai || (title.value.trim() !== "" && tags.value.trim() !== "");
   }
 
   function updateLabel() {

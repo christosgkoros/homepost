@@ -13,7 +13,8 @@ const { configurePassport } = require("./auth/passport");
 const config = require("./config");
 const { createSessionStore, sessionOptions } = require("./auth/session");
 const { getPool } = require("./db/pool");
-const { checkSecretsConfig } = require("./util/secrets");
+const secrets = require("./util/secrets");
+const { checkSecretsConfig } = secrets;
 const { commitInfo } = require("./util/version");
 const { csrfProtection } = require("./util/csrf");
 
@@ -40,6 +41,7 @@ const githubApp = createGitHubApp({
 const app = express();
 app.locals.settings = settings; //used by routes/index.js
 app.locals.githubApp = githubApp;
+app.locals.secrets = secrets; //encrypts the AI key; stubbed in tests
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
 
 //GitHub webhooks: no session, and the raw body for the signature check, so before any body parser

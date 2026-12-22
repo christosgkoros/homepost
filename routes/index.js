@@ -3,7 +3,7 @@ const router = express.Router();
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
 const post = require("../util/social");
-const populateWithAI = require("../util/ai");
+const ai = require("../util/ai");
 const { publishingSettings, parseSettingsForm, postUrl } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
@@ -15,6 +15,16 @@ const LOGIN_ERRORS = {
   denied: "GitHub sign-in was cancelled.",
   github: "GitHub sign-in didn't work. Try again in a moment.",
 };
+
+// The user's AI provider, with the decrypted key, for a server-side call only
+async function aiSettings(req) {
+  const { aiBaseUrl, aiModel, blogDescription } = req.publishing;
+  const record = await req.app.locals.settings.getSecret(req.user.id, ai.AI_KEY_FIELD);
+  const apiKey = record
+    ? await req.app.locals.secrets.decryptSecret(req.user.id, ai.AI_KEY_FIELD, record)
+    : "";
+  return { baseUrl: aiBaseUrl, model: aiModel, blogDescription, apiKey };
+}
 
 // Commits are authored by the signed-in user, with their GitHub noreply address
 function commitAuthor(user) {
@@ -32,6 +42,10 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
+    res.locals.aiEnabled = ai.isConfigured({
+      baseUrl: req.publishing.aiBaseUrl,
+      model: req.publishing.aiModel,
+    });
     if (!req.publishing.repoId) {
       const { title = "", note = "", tags = "", source = "" } = req.body || {};
       return res.render("index", {
@@ -81,13 +95,20 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   }
   if (data.note === "" || data.note === undefined) {
     res.render("index", data);
-  } else if (data.title === "" || data.tags === "") {
+  } else if (!data.title || !data.tags) {
+    // Without an AI provider nothing is sent anywhere: the user fills both in
+    if (!res.locals.aiEnabled) {
+      return res.render("index", { ...data, error: "Enter a title and tags to publish." });
+    }
+    data.title = data.title || "";
+    data.tags = data.tags || "";
     try {
-      const autoFilledData = await populateWithAI(data);
+      const autoFilledData = await ai.populateWithAI(data, await aiSettings(req));
       res.render("index", { ...autoFilledData, suggested: true });
     } catch (error) {
-      console.error(error);
-      res.render("index", { ...data, error: `Could not generate title/tags: ${error.message}` });
+      const message = ai.errorMessage(error);
+      console.error("AI suggestion failed:", message);
+      res.render("index", { ...data, error: `Could not generate title/tags: ${message}` });
     }
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
@@ -130,25 +151,104 @@ async function hasSettings(req, res, next) {
   }
 }
 
-function renderSettings(res, values, extra = {}) {
-  res.render("settings", { pageTitle: "Settings", values, ...extra });
+// The stored key is never sent back: the page only gets "…" and its last 4 characters
+async function keyMask(req) {
+  const record = await req.app.locals.settings.getSecret(req.user.id, ai.AI_KEY_FIELD);
+  if (!record) return "";
+  try {
+    const key = await req.app.locals.secrets.decryptSecret(req.user.id, ai.AI_KEY_FIELD, record);
+    return ai.maskKey(key);
+  } catch {
+    return "…";
+  }
 }
 
-router.get("/settings", limiters.pages, isAuthenticated, hasSettings, (req, res) => {
-  renderSettings(res, publishingSettings(req.publishing, config), { saved: "saved" in req.query });
+// `extra` may replace `values` (publishing) or `aiValues` with what was typed
+async function renderSettings(req, res, extra = {}) {
+  const { aiBaseUrl, aiModel, blogDescription } = req.publishing;
+  res.render("settings", {
+    pageTitle: "Settings",
+    values: publishingSettings(req.publishing, config),
+    aiValues: { aiBaseUrl, aiModel, blogDescription },
+    aiKeyMask: await keyMask(req),
+    maxDescription: ai.MAX_DESCRIPTION,
+    ...extra,
+  });
+}
+
+router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
+  try {
+    await renderSettings(req, res, { saved: "saved" in req.query });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Invalid input re-renders what was typed, with the errors, and saves nothing
 router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   const { values, errors } = parseSettingsForm(req.body);
-  if (errors.length) return renderSettings(res.status(400), values, { errors });
   try {
+    if (errors.length) return await renderSettings(req, res.status(400), { values, errors });
     await req.app.locals.settings.savePublishing(req.user.id, values);
     res.redirect("/settings?saved");
   } catch (err) {
     next(err);
   }
 });
+
+// An empty key field keeps the stored key; Remove deletes it
+router.post(
+  "/settings/ai",
+  limiters.pages,
+  isAuthenticated,
+  hasSettings,
+  async (req, res, next) => {
+    const { values, key, removeKey, errors } = ai.parseAiForm(req.body);
+    try {
+      if (errors.length) {
+        return await renderSettings(req, res.status(400), { aiValues: values, aiErrors: errors });
+      }
+      const { settings, secrets } = req.app.locals;
+      if (key) {
+        const record = await secrets.encryptSecret(req.user.id, ai.AI_KEY_FIELD, key);
+        await settings.saveSecret(req.user.id, ai.AI_KEY_FIELD, record);
+      } else if (removeKey) {
+        await settings.deleteSecret(req.user.id, ai.AI_KEY_FIELD);
+      }
+      await settings.saveAi(req.user.id, values);
+      res.redirect("/settings?saved");
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Tests what is in the form, without saving it, with one small call. An empty key field uses the
+// saved key; the typed key is not echoed back.
+router.post(
+  "/settings/ai/test",
+  limiters.pages,
+  isAuthenticated,
+  limiters.publish,
+  hasSettings,
+  async (req, res, next) => {
+    const { values, key, removeKey, errors } = ai.parseAiForm(req.body);
+    try {
+      if (errors.length) {
+        return await renderSettings(req, res.status(400), { aiValues: values, aiErrors: errors });
+      }
+      const saved = await aiSettings(req);
+      const aiTest = await ai.testConnection({
+        baseUrl: values.aiBaseUrl,
+        model: values.aiModel,
+        apiKey: key || (removeKey ? "" : saved.apiKey),
+      });
+      await renderSettings(req, res, { aiValues: values, aiTest });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 module.exports = router;
 module.exports.commitAuthor = commitAuthor;
