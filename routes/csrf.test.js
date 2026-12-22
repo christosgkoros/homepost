@@ -1,0 +1,140 @@
+import crypto from "node:crypto";
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const require = createRequire(import.meta.url);
+const express = require("express");
+const request = require("supertest");
+
+// The real app.js, with stand-ins only for what needs outside services: Postgres (users and
+// settings queries are answered by a stub) and, for signed-in requests, the stored session.
+const config = require("../config");
+config.express_session_secret = "test-secret";
+config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connected: query is stubbed
+config.github_app_webhook_secret = "webhook-secret";
+const { getPool } = require("../db/pool");
+const app = require("../app");
+
+const USER = {
+  id: "1",
+  github_user_id: "42",
+  github_login: "mona",
+  name: "Mona",
+  avatar_url: null,
+};
+let settingsRow;
+
+beforeEach(() => {
+  settingsRow = { installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" };
+  vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql) => {
+    if (sql.includes("FROM users")) return { rows: [USER] };
+    if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
+    throw new Error(`Unexpected query in test: ${sql}`);
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+// express-session leaves an existing req.session alone, so this signs the app in as USER
+// for every request, sharing one session (and so one CSRF token) between them
+function signedIn() {
+  const session = {
+    passport: { user: USER.id },
+    save: (done) => done(),
+    regenerate: (done) => done(),
+  };
+  const outer = express();
+  outer.use((req, res, next) => {
+    req.session = session;
+    next();
+  });
+  outer.use(app);
+  return outer;
+}
+
+async function tokenFrom(agent) {
+  const page = await request(agent).get("/");
+  expect(page.status).toBe(200);
+  const token = page.text.match(/name="_csrf" value="([\w-]+)"/)?.[1];
+  expect(token).toMatch(/^[\w-]{43}$/);
+  return token;
+}
+
+describe("CSRF across the app", () => {
+  it.each(["/", "/setup", "/auth/logout"])(
+    "rejects a signed-out POST %s, with or without a token",
+    async (path) => {
+      for (const body of [{}, { _csrf: "forged" }]) {
+        const res = await request(app).post(path).type("form").send(body);
+        expect(res.status).toBe(403);
+        expect(res.text).toContain("Reload the page");
+      }
+    },
+  );
+
+  it.each(["/", "/setup", "/auth/logout"])(
+    "rejects a signed-in POST %s without the session's token",
+    async (path) => {
+      const agent = signedIn();
+      await tokenFrom(agent);
+      const missing = await request(agent).post(path).type("form").send({ note: "" });
+      expect(missing.status).toBe(403);
+      const forged = await request(agent)
+        .post(path)
+        .type("form")
+        .send({ _csrf: "a".repeat(43) });
+      expect(forged.status).toBe(403);
+      expect(forged.text).toContain("Reload the page");
+    },
+  );
+
+  it("puts the token in the composer and the sign-out form", async () => {
+    const agent = signedIn();
+    const page = await request(agent).get("/");
+    const fields = page.text.match(/<input type="hidden" name="_csrf" value="[\w-]{43}">/g);
+    expect(fields).toHaveLength(2);
+  });
+
+  it("accepts POST / with the token", async () => {
+    const agent = signedIn();
+    const token = await tokenFrom(agent);
+    const res = await request(agent).post("/").type("form").send({ _csrf: token, note: "" });
+    expect(res.status).toBe(200); //the empty composer: no AI call or commit
+    expect(res.text).toContain("New note");
+  });
+
+  it("accepts POST /setup with the token", async () => {
+    const agent = signedIn();
+    const token = await tokenFrom(agent);
+    settingsRow = null; //no installation yet: back to /setup, no call to GitHub
+    const res = await request(agent).post("/setup").type("form").send({ _csrf: token });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/setup");
+  });
+
+  it("accepts POST /auth/logout with the token, from the form or the header", async () => {
+    const agent = signedIn();
+    const token = await tokenFrom(agent);
+    const res = await request(agent).post("/auth/logout").type("form").send({ _csrf: token });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+
+    const again = signedIn();
+    const header = await request(again)
+      .post("/auth/logout")
+      .set("X-CSRF-Token", await tokenFrom(again));
+    expect(header.status).toBe(302);
+  });
+
+  it("leaves signed GitHub webhooks to their HMAC check", async () => {
+    const body = JSON.stringify({ zen: "Keep it simple.", hook_id: 1 });
+    const signature = crypto.createHmac("sha256", "webhook-secret").update(body).digest("hex");
+    const res = await request(app)
+      .post("/webhooks/github")
+      .set("Content-Type", "application/json")
+      .set("X-GitHub-Event", "ping")
+      .set("X-Hub-Signature-256", `sha256=${signature}`)
+      .send(body);
+    expect(res.status).toBe(204);
+  });
+});
