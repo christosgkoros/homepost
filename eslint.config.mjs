@@ -16,7 +16,8 @@ export default defineConfig([
     languageOptions: { sourceType: "script", globals: globals.browser },
   },
   {
-    files: ["**/*.mjs"],
+    // Vitest runs test files as ES modules
+    files: ["**/*.mjs", "**/*.test.js"],
     languageOptions: { sourceType: "module", globals: globals.node },
   },
 ]);
