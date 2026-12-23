@@ -12,22 +12,23 @@ function yamlString(text) {
   );
 }
 
-// JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines
+// JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines.
+// An untitled note has no title line.
 function formatOutput(data, isDraft, format = "toml") {
   const body = `${data.note}
 `;
   if (format === "yaml") {
+    const title = data.title ? `title: ${yamlString(data.title)}\n` : "";
     return `---
-title: ${yamlString(data.title)}
-date: ${yamlString(data.date.toISOString())}
+${title}date: ${yamlString(data.date.toISOString())}
 tags: [${formatTags(data.tags).map(yamlString).join(", ")}]
 draft: ${isDraft}
 ---
 ${body}`;
   }
+  const title = data.title ? `  title = ${JSON.stringify(data.title)}\n` : "";
   return `+++
-  title = ${JSON.stringify(data.title)}
-  date = ${JSON.stringify(data.date.toISOString())}
+${title}  date = ${JSON.stringify(data.date.toISOString())}
   tags = ${JSON.stringify(formatTags(data.tags))}
   draft = ${isDraft}
 +++
@@ -40,9 +41,9 @@ ${body}`;
 async function publishNote(data, target, publishing) {
   const { contentDir, pathTemplate, frontMatter, draft } = publishing;
   return github.commitFile(
-    notePath(contentDir, pathTemplate, data.date, data.title),
+    notePath(contentDir, pathTemplate, data.date, data.title, data.note),
     formatOutput(data, draft, frontMatter),
-    data.title,
+    data.title || "Add an untitled note",
     target,
   );
 }

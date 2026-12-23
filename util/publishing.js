@@ -1,4 +1,4 @@
-const { createDatePath, formatTitle } = require("./formatting");
+const { createDatePath, noteSlug } = require("./formatting");
 
 const FRONT_MATTER = ["toml", "yaml"];
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
@@ -33,17 +33,19 @@ function publishingSettings(row, config) {
   };
 }
 
-// Fills {yyyy}, {mm}, {dd} and {slug}; unknown placeholders become empty
-function fillTemplate(template, date, title, encode = (value) => value) {
+// Fills {yyyy}, {mm}, {dd} and {slug}; unknown placeholders become empty. An untitled note's slug
+// comes from its first words and the time, see formatting.js noteSlug.
+function fillTemplate(template, date, title, note, encode = (value) => value) {
   const [yyyy, mm, dd] = createDatePath(date).split("/");
-  const values = { yyyy, mm, dd, slug: formatTitle(title) };
+  const values = { yyyy, mm, dd, slug: noteSlug(title, note, date) };
   return template.replace(PLACEHOLDER, (_, name) => encode(values[name] ?? ""));
 }
 
 // A NULL or empty template means the default layout. The same title on the same day gives the
-// same path, so publishing it again updates the file.
-function notePath(contentDir, pathTemplate, date, title) {
-  return `${contentDir}/${fillTemplate(pathTemplate || DEFAULT_PATH_TEMPLATE, date, title)}`;
+// same path, so publishing it again updates the file; an untitled note has the time in its slug.
+function notePath(contentDir, pathTemplate, date, title, note = "") {
+  const template = pathTemplate || DEFAULT_PATH_TEMPLATE;
+  return `${contentDir}/${fillTemplate(template, date, title, note)}`;
 }
 
 // Each preset with the path a note titled "My note" would get today
@@ -54,9 +56,9 @@ function pathLayouts(contentDir, date = new Date()) {
   }));
 }
 
-function postUrl(template, date, title) {
+function postUrl(template, date, title, note = "") {
   if (!template) return "";
-  return fillTemplate(template, date, title, encodeURIComponent);
+  return fillTemplate(template, date, title, note, encodeURIComponent);
 }
 
 // Known placeholders only, needs {slug}, ends in .md; relative, with no empty, . or .. segments

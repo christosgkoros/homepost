@@ -35,4 +35,28 @@ function formatTags(tags) {
   return tags.split(/\s+/).filter((tag) => tag !== "");
 }
 
-module.exports = { formatTitle, applyLeadingZero, createDatePath, formatTags };
+// The time a note was written as HHmmss, in the same time zone as createDatePath
+function timeSlug(date) {
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(applyLeadingZero).join("");
+}
+
+const SLUG_WORDS = 6;
+
+// A titled note's slug comes from its title. An untitled one's comes from its first words with
+// the time appended (always, so the same words on the same day never overwrite an earlier note),
+// or from the time alone when those words give no slug (a note that is only emoji, say).
+function noteSlug(title, note, date) {
+  if (title && title.trim()) return formatTitle(title);
+  const words = (note || "").trim().split(/\s+/).slice(0, SLUG_WORDS).join(" ");
+  const slug = formatTitle(words);
+  return slug ? `${slug}-${timeSlug(date)}` : timeSlug(date);
+}
+
+module.exports = {
+  formatTitle,
+  applyLeadingZero,
+  createDatePath,
+  formatTags,
+  timeSlug,
+  noteSlug,
+};

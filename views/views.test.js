@@ -92,26 +92,37 @@ describe("composer", () => {
   it("renders an empty composer with AI available", () => {
     const empty = { title: "", note: "", tags: "" };
     const html = render("index", { user, aiEnabled: true, ...empty });
-    expect(html).toContain("Leave the title or tags empty");
+    expect(html).toContain("Title and tags are optional. AI can suggest");
     expect(html).toContain('data-ai="on"');
     expect(html).toContain("0 characters");
     expect(html).toContain("autofocus");
+    // Two actions: Publish (first, so Enter publishes) and Suggest, enabled while a field is empty
+    expect(html).toMatch(/value="publish" data-publish>.*value="suggest" data-suggest>/s);
     expect(html).toContain("Suggest title &amp; tags");
+    expect(html).toContain(">Publish</span>");
     expect(html).not.toContain("badge");
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).toContain('src="/javascripts/composer.js"');
   });
 
-  it("requires a title and tags and offers Publish when no AI is available", () => {
+  it("offers only Publish, with an optional title and tags, when no AI is available", () => {
     const html = render("index", { user, title: "", note: "", tags: "" });
-    expect(html).toContain("Add a title and tags, then publish.");
+    expect(html).toContain("Title and tags are optional.");
     expect(html).toContain('data-ai="off"');
-    expect(html).toMatch(/name="title" value=""[^>]*required/);
-    expect(html).toMatch(/name="tags" value=""[^>]*required/);
-    expect(html).not.toContain("Suggested by AI");
+    expect(html).not.toMatch(/name="title"[^>]*required/);
+    expect(html).not.toMatch(/name="tags"[^>]*required/);
+    expect(html).not.toContain("data-suggest");
     expect(html).not.toContain("Suggest title &amp; tags");
     expect(html).toContain(">Publish</span>");
+  });
+
+  it("disables Suggest once the title and tags are both filled in", () => {
+    const filled = render("index", { user, aiEnabled: true, note: "n", title: "T", tags: "a" });
+    expect(filled).toMatch(/data-suggest disabled/);
+    expect(filled).not.toMatch(/data-publish[^>]*disabled/);
+    const half = render("index", { user, aiEnabled: true, note: "n", title: "T", tags: "" });
+    expect(half).not.toMatch(/data-suggest disabled/);
   });
 
   it("renders the suggestion state with escaped values", () => {
@@ -234,6 +245,18 @@ describe("success", () => {
     expect(html).toContain("Saved as a draft");
     expect(html).not.toContain("View post");
     expect(html).not.toContain("Posted to");
+  });
+
+  it("renders an untitled note without an empty title line", () => {
+    const html = render("success", {
+      published: { title: "", note: "Just a thought" },
+      postUrl: "https://blog.example.com/notes/just-a-thought-093000/",
+      posts: [{ network: "Mastodon", ok: true }],
+    });
+    expect(html).toContain("<h1>Published</h1>");
+    expect(html).not.toContain("done-title");
+    expect(html).toContain("<li>Posted to Mastodon</li>");
+    expect(html).toContain('href="https://blog.example.com/notes/just-a-thought-093000/"');
   });
 });
 

@@ -8,9 +8,9 @@ block content
       if suggested
         p.muted Review the suggestions, edit anything you like, then publish.
       else if aiEnabled
-        p.muted Leave the title or tags empty and AI will suggest them.
+        p.muted Title and tags are optional. AI can suggest the ones you leave empty.
       else
-        p.muted Add a title and tags, then publish.
+        p.muted Title and tags are optional.
 
     if reconnectUrl
       .alert(role="alert")
@@ -47,18 +47,23 @@ block content
         label(for="title") Title
           if suggested
             span.badge AI
-        input#title(type="text" name="title" value=title placeholder=aiEnabled ? "Suggested by AI if empty" : undefined required=!aiEnabled autocomplete="off")
+        input#title(type="text" name="title" value=title placeholder="Optional" autocomplete="off")
       .field
         label(for="tags") Tags
           if suggested
             span.badge AI
-        input#tags(type="text" name="tags" value=tags placeholder="Separated by spaces" required=!aiEnabled autocomplete="off" autocapitalize="none")
+        input#tags(type="text" name="tags" value=tags placeholder="Optional, separated by spaces" autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
 
     .composer-actions
-      button.button.button-primary(type="submit" data-submit)
+      //- Publish comes first: it is the button Enter in a field submits with
+      button.button.button-primary(type="submit" name="action" value="publish" data-publish)
         span.spinner(aria-hidden="true")
-        span(data-label)= (!aiEnabled || (title && tags)) ? 'Publish' : 'Suggest title & tags'
+        span(data-label) Publish
+      if aiEnabled
+        button.button(type="submit" name="action" value="suggest" data-suggest disabled=Boolean(title && tags))
+          span.spinner(aria-hidden="true")
+          span(data-label) Suggest title &amp; tags
       span.hint.muted
         kbd ⌘
         kbd ↵

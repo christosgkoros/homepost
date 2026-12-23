@@ -388,7 +388,7 @@ describe("composer network counters", () => {
       .post("/")
       .set("x-test-user", "writer")
       .type("form")
-      .send({ note: "x".repeat(451), title: "", tags: "" });
+      .send({ note: "x".repeat(451), title: "", tags: "", action: "suggest" });
     expect(res.text).toContain("Mastodon 451 / 450 · will be shortened");
   });
 });
