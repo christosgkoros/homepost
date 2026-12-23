@@ -25,10 +25,22 @@ block content
     .field
       label(for="note") Note
       textarea#note(name="note" rows="6" required placeholder="What's on your mind?" autofocus=!note)= note
+      - const counters = typeof noteCounters === "function" ? noteCounters(note || "") : []
       .field-meta
         span(data-count) #{note ? note.length : 0} characters
-        if mastodon
-          span.muted(data-mastodon hidden) Mastodon shows the first 447
+        if counters.length
+          span.counters
+            each counter in counters
+              span.counter(
+                class=counter.over ? "is-over" : undefined
+                data-counter=counter.network
+                data-limit=counter.limit
+                data-unit=counter.unit
+                title=`${counter.network} allows ${counter.limit} ${counter.unit} of the note`
+              )
+                | #{counter.network} #{counter.count} / #{counter.limit}
+                if counter.over
+                  |  · will be shortened
 
     .field-row
       .field

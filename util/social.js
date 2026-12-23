@@ -1,12 +1,14 @@
 // Shares a published note on the networks the signed-in user has connected (Mastodon, Bluesky).
 const { PostError } = require("./postError");
 const { blueskyTarget } = require("./bluesky/post");
+const { MASTODON_LIMIT, MASTODON_KEEP } = require("./postLimits");
 
 const TIMEOUT_MS = 5000;
 
 // Mastodon allows 500 characters; leave room for the link
 function mastodonStatus(data, link) {
-  const note = data.note.length > 450 ? `${data.note.substring(0, 447)}...` : data.note;
+  const note =
+    data.note.length > MASTODON_LIMIT ? `${data.note.substring(0, MASTODON_KEEP)}...` : data.note;
   return link ? `${note}\n\n${link}` : note;
 }
 
