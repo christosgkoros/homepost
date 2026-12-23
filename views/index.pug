@@ -23,7 +23,7 @@ block content
       .alert(role="alert")= error
 
     .field
-      label(for="note") Note
+      label(for="note") Body
       textarea#note(name="note" rows="6" required placeholder="What's on your mind?" autofocus=!note)= note
       - const counters = typeof noteCounters === "function" ? noteCounters(note || "") : []
       .field-meta
@@ -36,7 +36,7 @@ block content
                 data-counter=counter.network
                 data-limit=counter.limit
                 data-unit=counter.unit
-                title=`${counter.network} allows ${counter.limit} ${counter.unit} of the note`
+                title=`${counter.network} allows ${counter.limit} ${counter.unit} of the body`
               )
                 | #{counter.network} #{counter.count} / #{counter.limit}
                 if counter.over
@@ -55,16 +55,31 @@ block content
         input#tags(type="text" name="tags" value=tags placeholder="Optional, separated by spaces" autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
 
-    fieldset.field.photos
+    //- Without JavaScript the four slots show as plain file and alt inputs. composer.js adds
+    //- is-enhanced: the slots hide behind Add photo and each filled one shows as a row.
+    fieldset.field.photos(data-photos data-max-photo-mb="10" data-max-total-mb="30")
       legend Photos
       if photosLost
         .alert(role="alert")
           | Your #{photosLost === 1 ? "photo wasn't" : photosLost + " photos weren't"} kept. Add #{photosLost === 1 ? "it" : "them"} again before you publish.
+      .photo-add
+        //- No name: the picker is never submitted, its files move into the photo_<n> slots
+        input(type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Choose photos" tabindex="-1" data-photo-picker)
+        button.button.button-small(type="button" data-photo-add)
+          svg.icon(viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round")
+            rect(x="3" y="4" width="18" height="16" rx="2")
+            circle(cx="9" cy="9.5" r="1.75")
+            path(d="M21 16l-5-5-9 9")
+          span(data-label) Add photo
+        span.photo-error(data-photo-error role="alert")
       - const alts = photoAlts || []
       each n in [1, 2, 3, 4]
         .photo(data-photo)
+          img.photo-thumb(alt="" width="56" height="56" data-photo-thumb)
+          span.photo-name(data-photo-name)
           input(type="file" name=`photo_${n}` accept="image/jpeg,image/png,image/webp,image/gif" aria-label=`Photo ${n}` data-photo-file)
           input(type="text" name=`alt_${n}` value=alts[n - 1] placeholder="Describe the photo (alt text)" aria-label=`Alt text for photo ${n}` autocomplete="off" data-photo-alt)
+          button.button.button-small.photo-remove(type="button" aria-label=`Remove photo ${n}` data-photo-remove) Remove
           span.photo-warning(data-alt-warning hidden) No alt text yet: people who can't see the photo won't know what it shows.
       .field-meta
         span Up to 4 JPEG, PNG, WebP or GIF photos, 10 MB each and 30 MB together. Camera and location data are removed before anything is committed.
