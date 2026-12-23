@@ -210,6 +210,15 @@ describe("createBlueskyStore", () => {
     });
     expect(await createBlueskyStore(fakePool(), memorySecrets()).getConnection("7")).toBeNull();
   });
+
+  it("deletes only this user's connection and pending state", async () => {
+    const pool = fakePool();
+    await createBlueskyStore(pool, memorySecrets()).deleteConnection(7);
+    expect(pool.queries).toEqual([
+      { sql: "DELETE FROM bluesky_connections WHERE user_id = $1", params: ["7"] },
+      { sql: "DELETE FROM bluesky_oauth_states WHERE user_id = $1", params: ["7"] },
+    ]);
+  });
 });
 
 // Runs against a real Postgres when TEST_DATABASE_URL is set, in a throwaway schema
@@ -301,6 +310,14 @@ describe.skipIf(!databaseUrl)("createBlueskyStore (against Postgres)", () => {
     await sessions.del(did);
     expect(await sessions.get(did)).toBe(undefined);
     expect(await store.getConnection(userId)).toBeNull();
+  });
+
+  it("deleteConnection removes the session and pending state", async () => {
+    await store.sessionStore(userId).set(did, session);
+    await store.stateStore(userId).set("pending", state);
+    await store.deleteConnection(userId);
+    expect(await store.getConnection(userId)).toBeNull();
+    expect(await store.stateStore(userId).get("pending")).toBe(undefined);
   });
 
   it("drops the connection and pending state when the user is deleted", async () => {

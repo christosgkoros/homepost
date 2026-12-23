@@ -159,6 +159,11 @@ beforeEach(async () => {
       return did ? { did, handle: handles.get(`${userId}:${did}`) ?? null } : null;
     },
     saveHandle,
+    deleteConnection: vi.fn(async (userId) => {
+      for (const map of [oauthSessions, states, handles]) {
+        for (const key of map.keys()) if (key.startsWith(`${userId}:`)) map.delete(key);
+      }
+    }),
   };
 });
 
@@ -235,10 +240,14 @@ describe("the Bluesky section of /settings", () => {
     const html = await settingsPage();
     expect(html).toContain("<strong>alice.example.com</strong>");
     expect(html).not.toContain('name="handle"');
+    expect(html).toMatch(
+      /action="\/settings\/bluesky\/disconnect" method="POST"><input type="hidden" name="_csrf" value="[\w-]{43}"/,
+    );
   });
 
   it.each([
     ["connected", 'role="status">Bluesky connected.'],
+    ["disconnected", 'role="status">Bluesky disconnected.'],
     ["scope", "doesn't support post-only access"],
     ["state", "expired or didn't come from here"],
     ["denied", "access wasn't granted"],
@@ -420,5 +429,80 @@ describe("GET /oauth/bluesky/callback", () => {
     const res = await callback({ code: DID, state, iss: ISSUER });
     expect(res.headers.location).toBe("/settings?bluesky=failed");
     expect(oauthSessions.size).toBe(0);
+  });
+});
+
+describe("POST /settings/bluesky/disconnect", () => {
+  async function connected() {
+    const state = await startFlow();
+    await callback({ code: DID, state, iss: ISSUER });
+    expect(oauthSessions.has(`1:${DID}`)).toBe(true);
+    network.calls.length = 0;
+  }
+
+  async function disconnect(body, userId = "1") {
+    return request(as(userId))
+      .post("/settings/bluesky/disconnect")
+      .set("Host", HOST)
+      .type("form")
+      .send(body ?? { _csrf: await csrf(userId) });
+  }
+
+  it("revokes the token, deletes the connection and says so", async () => {
+    await connected();
+    const res = await disconnect();
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?bluesky=disconnected");
+    const revoke = network.calls.find((c) => c.key === `POST ${ISSUER}/oauth/revoke`);
+    expect(revoke.form.token).toBe("access-1");
+    expect(app.locals.blueskyStore.deleteConnection).toHaveBeenCalledWith("1");
+    expect(oauthSessions.size).toBe(0);
+    expect(await settingsPage()).toContain("Connect Bluesky");
+  });
+
+  it("still deletes the connection when the authorization server can't be reached", async () => {
+    await connected();
+    const _csrf = await csrf();
+    network.safeFetch.mockImplementation(async () => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    const res = await disconnect({ _csrf });
+    expect(res.headers.location).toBe("/settings?bluesky=disconnected");
+    expect(app.locals.blueskyStore.deleteConnection).toHaveBeenCalledWith("1");
+    expect(oauthSessions.size).toBe(0);
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("Bluesky token revocation failed"),
+    );
+  });
+
+  it("redirects without touching anything when nothing is connected", async () => {
+    const res = await disconnect();
+    expect(res.headers.location).toBe("/settings?bluesky=disconnected");
+    expect(app.locals.blueskyStore.deleteConnection).not.toHaveBeenCalled();
+    expect(network.calls).toHaveLength(0);
+  });
+
+  it("refuses a POST without the CSRF token and keeps the connection", async () => {
+    await connected();
+    await csrf(); //the session has a token; the form doesn't send it
+    const missing = await disconnect({});
+    expect(missing.status).toBe(403);
+    const forged = await disconnect({ _csrf: "a".repeat(43) });
+    expect(forged.status).toBe(403);
+    expect(oauthSessions.has(`1:${DID}`)).toBe(true);
+    expect(network.calls).toHaveLength(0);
+  });
+
+  it("only touches the signed-in user's connection", async () => {
+    await connected();
+    const res = await disconnect(undefined, "2");
+    expect(res.headers.location).toBe("/settings?bluesky=disconnected");
+    expect(oauthSessions.has(`1:${DID}`)).toBe(true);
+  });
+
+  it("is 404 without BLUESKY_OAUTH_PRIVATE_KEY", async () => {
+    const _csrf = await csrf();
+    app.locals.blueskyClientFor = null;
+    expect((await disconnect({ _csrf })).status).toBe(404);
   });
 });

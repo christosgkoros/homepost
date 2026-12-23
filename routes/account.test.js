@@ -128,6 +128,41 @@ describe("POST /account/delete", () => {
     expect(account.deleteUser).toHaveBeenCalledWith("1");
   });
 
+  describe("with Bluesky connected", () => {
+    const DID = "did:plc:abcdefghijklmnopqrstuvwx";
+    let bluesky;
+
+    beforeEach(() => {
+      bluesky = {
+        revoke: vi.fn(async () => {}),
+        store: {
+          getConnection: vi.fn(async () => ({ did: DID })),
+          deleteConnection: vi.fn(async () => {}),
+        },
+      };
+      app.locals.blueskyClientFor = vi.fn(async () => ({ revoke: bluesky.revoke }));
+      app.locals.blueskyStore = bluesky.store;
+    });
+
+    it("revokes the Bluesky session before deleting the user", async () => {
+      const res = await deleteAccount();
+      expect(res.status).toBe(200);
+      expect(bluesky.revoke).toHaveBeenCalledWith(DID);
+      expect(bluesky.store.deleteConnection).toHaveBeenCalledWith("1");
+      expect(bluesky.revoke.mock.invocationCallOrder[0]).toBeLessThan(
+        account.deleteUser.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("still deletes the user when revoking or reading the connection fails", async () => {
+      bluesky.revoke.mockRejectedValue(new Error("unreachable"));
+      expect((await deleteAccount()).status).toBe(200);
+      bluesky.store.getConnection.mockRejectedValue(new Error("could not decrypt"));
+      expect((await deleteAccount()).status).toBe(200);
+      expect(account.deleteUser).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("still deletes when the Mastodon connection can't be read", async () => {
     store.getConnection.mockRejectedValue(new Error("could not decrypt"));
     const res = await deleteAccount();
