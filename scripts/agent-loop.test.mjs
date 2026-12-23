@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { activeAgentPrs, buildPrompt, MAX_CHANGED_LINES, mergeBlocker } from "./agent-loop.mjs";
+import {
+  activeAgentPrs,
+  buildPrompt,
+  ciVerdict,
+  dependencies,
+  MAX_CHANGED_LINES,
+  mergeBlocker,
+  nextIssue,
+} from "./agent-loop.mjs";
 
 const pr = (overrides = {}) => ({
   number: 30,
@@ -60,6 +68,96 @@ describe("mergeBlocker", () => {
     expect(mergeBlocker(pr({ isDraft: true }), [])).toMatch(/draft/);
     expect(mergeBlocker(pr({ baseRefName: "chore/x" }), [])).toMatch(/targets/);
     expect(mergeBlocker(pr({ labels: [{ name: "needs-human" }] }), [])).toMatch(/needs-human/);
+  });
+});
+
+describe("ciVerdict", () => {
+  const c = (name, bucket) => ({ name, bucket });
+
+  it("waits while CI has not reported or is pending", () => {
+    expect(ciVerdict([])).toBe(null);
+    expect(ciVerdict([c("CodeQL", "pass")])).toBe(null);
+    expect(ciVerdict([c("check", "pending")])).toBe(null);
+    expect(ciVerdict([c("check", "cancel")])).toBe(null);
+  });
+
+  it("passes on a green check and ignores other checks", () => {
+    expect(ciVerdict([c("check", "pass"), c("CodeQL", "fail")])).toBe("pass");
+  });
+
+  it("fails when the check fails", () => {
+    expect(ciVerdict([c("check", "fail"), c("CodeQL", "pass")])).toBe("fail");
+  });
+});
+
+describe("dependencies", () => {
+  it("reads issue numbers from Depends on lines only", () => {
+    const body = "See #3 for background.\n\nDepends on #13 and #18.\ndepends on #19";
+    expect(dependencies(body)).toEqual([13, 18, 19]);
+    expect(dependencies("Related to #4")).toEqual([]);
+    expect(
+      dependencies("Part 2 (#55 is the first, #57 the third). Depends on #18 and #55."),
+    ).toEqual([18, 55]);
+    expect(dependencies(undefined)).toEqual([]);
+  });
+});
+
+describe("nextIssue", () => {
+  const issue = (number, createdAt, extra = {}) => ({
+    number,
+    createdAt,
+    author: { login: "me" },
+    labels: [{ name: "task" }],
+    body: "",
+    ...extra,
+  });
+  const ctx = (overrides = {}) => ({
+    owner: "me",
+    openNumbers: [10, 11, 12],
+    agentBranches: [],
+    ...overrides,
+  });
+
+  it("picks the oldest eligible task", () => {
+    const issues = [issue(12, "2026-12-03"), issue(10, "2026-12-01"), issue(11, "2026-12-02")];
+    expect(nextIssue(issues, ctx())).toBe(10);
+  });
+
+  it("skips held, in-progress, other people's and non-task issues", () => {
+    const issues = [
+      issue(1, "2026-12-01", { labels: [{ name: "task" }, { name: "needs-human" }] }),
+      issue(2, "2026-12-02", { labels: [{ name: "task" }, { name: "agent:working" }] }),
+      issue(3, "2026-12-03", { author: { login: "someone" } }),
+      issue(4, "2026-12-04", { labels: [{ name: "bug" }] }),
+      issue(5, "2026-12-05"),
+    ];
+    expect(nextIssue(issues, ctx())).toBe(5);
+  });
+
+  it("skips issues with an open agent PR or held earlier in this run", () => {
+    const issues = [issue(1, "2026-12-01"), issue(2, "2026-12-02"), issue(3, "2026-12-03")];
+    expect(
+      nextIssue(issues, ctx({ agentBranches: ["agent/issue-1-99"], skip: new Set([2]) })),
+    ).toBe(3);
+  });
+
+  it("does not mistake issue 1 for issue 12 when matching agent branches", () => {
+    expect(nextIssue([issue(1, "2026-12-01")], ctx({ agentBranches: ["agent/issue-12-5"] }))).toBe(
+      1,
+    );
+  });
+
+  it("waits for open dependencies", () => {
+    const issues = [
+      issue(14, "2026-12-01", { body: "## Notes\n\nDepends on #13." }),
+      issue(19, "2026-12-02"),
+    ];
+    expect(nextIssue(issues, ctx({ openNumbers: [13, 14, 19] }))).toBe(19);
+    expect(nextIssue(issues, ctx({ openNumbers: [14, 19] }))).toBe(14);
+  });
+
+  it("returns null when nothing is eligible", () => {
+    expect(nextIssue([], ctx())).toBe(null);
   });
 });
 
