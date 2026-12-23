@@ -75,6 +75,7 @@ describe("CSRF across the app", () => {
     "/settings",
     "/settings/mastodon/connect",
     "/settings/mastodon/disconnect",
+    "/settings/bluesky/disconnect",
   ];
 
   it.each(POSTS)("rejects a signed-out POST %s, with or without a token", async (path) => {

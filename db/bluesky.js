@@ -165,6 +165,14 @@ function createBlueskyStore(pool, secrets = require("../util/secrets")) {
         : null;
     },
 
+    // Deletes the user's connection row (and the sealed session in it) and any pending
+    // authorizations, so nothing of their Bluesky session is left
+    async deleteConnection(userId) {
+      const user = String(userId);
+      await db().query("DELETE FROM bluesky_connections WHERE user_id = $1", [user]);
+      await db().query("DELETE FROM bluesky_oauth_states WHERE user_id = $1", [user]);
+    },
+
     // Records the handle once it has been resolved for the connected DID
     async saveHandle(userId, did, handle) {
       await db().query(

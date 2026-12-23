@@ -257,7 +257,10 @@ const BLUESKY_ERRORS = {
   account: "You signed in to a different Bluesky account than the handle you entered. Try again.",
   failed: "Couldn't connect to Bluesky. Check the handle and try again in a moment.",
 };
-const BLUESKY_NOTICES = { connected: "Bluesky connected." };
+const BLUESKY_NOTICES = {
+  connected: "Bluesky connected.",
+  disconnected: "Bluesky disconnected.",
+};
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 

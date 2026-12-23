@@ -173,6 +173,10 @@ block content
         p
           | Connected as
           strong= bluesky.connection.handle || bluesky.connection.did
+        form(action="/settings/bluesky/disconnect" method="POST")
+          input(type="hidden" name="_csrf" value=csrfToken)
+          .composer-actions
+            button.button(type="submit") Disconnect
       else
         form(action="/settings/bluesky/connect" method="POST")
           input(type="hidden" name="_csrf" value=csrfToken)

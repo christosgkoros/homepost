@@ -17,6 +17,8 @@ Everything lives in one Postgres database. The schema is in [`migrations/`](migr
 | `session`              | Sign-in sessions ([`connect-pg-simple`](auth/session.js)): your internal user id and, while you are signing in or connecting Mastodon, the one-time OAuth state. The session cookie is `httpOnly`, `SameSite=Lax` and `Secure` in production. | [`auth/session.js`](auth/session.js), [`auth/passport.js`](auth/passport.js) |
 | `mastodon_apps`        | The service's own OAuth app on each Mastodon instance: client id and **client secret, stored in plaintext** by owner decision. It belongs to the service, not to you, and gives no access to any account on its own.                          | [`db/mastodon.js`](db/mastodon.js)                                           |
 | `mastodon_connections` | Which instance and account handle you connected, and when.                                                                                                                                                                                    | [`db/mastodon.js`](db/mastodon.js)                                           |
+| `bluesky_oauth_states` | While you connect Bluesky: the pending authorization (PKCE verifier and DPoP private key), **encrypted** under your data key and deleted after 10 minutes or once used.                                                                       | [`db/bluesky.js`](db/bluesky.js)                                             |
+| `bluesky_connections`  | Your Bluesky DID, handle, PDS and authorization server, and the OAuth session (DPoP private key, access and refresh tokens), **encrypted** under your data key.                                                                               | [`db/bluesky.js`](db/bluesky.js)                                             |
 | `user_keys`            | Your data key, only ever stored wrapped (encrypted) by Cloud KMS. See below.                                                                                                                                                                  | [`util/secrets.js`](util/secrets.js)                                         |
 | `secrets`              | Your encrypted tokens: the Mastodon access token (field `mastodon_token`) and the OpenRouter key (field `openrouter_key`).                                                                                                                    | [`db/mastodon.js`](db/mastodon.js), [`db/settings.js`](db/settings.js)       |
 
@@ -30,6 +32,8 @@ Tokens in the `secrets` table are encrypted with envelope encryption ([`util/sec
 - Each secret is sealed with **AES-256-GCM** under your data key, with a fresh 12-byte IV.
 - Your **user id and the field name are the additional authenticated data (AAD)**, so a value copied to another user's row or another field fails to decrypt. The wrapped data key is bound to your user id the same way.
 - Secrets are decrypted only when they are needed: the OpenRouter key when you ask for suggestions, the Mastodon token when a note is posted or you disconnect.
+
+The Bluesky tables are sealed the same way, with the state key or the DID in the field name (`bluesky_state:<key>`, `bluesky_session:<did>`), so a value moved to another row fails to decrypt too.
 
 A copy of the database on its own exposes none of the tokens.
 
@@ -53,11 +57,14 @@ A copy of the database on its own exposes none of the tokens.
 
 ## Bluesky
 
-Bluesky isn't available yet. It is coming with a post-only scope: the service will be able to create posts and nothing else.
+- Connecting uses atproto OAuth (pushed authorization requests, PKCE S256 and DPoP-bound tokens) and asks for the **post-only scope `atproto repo:app.bsky.feed.post?action=create`**: the service can create posts and nothing else. It never asks for `transition:generic`, which would grant full account access ([`util/bluesky/client.js`](util/bluesky/client.js), [`routes/bluesky.js`](routes/bluesky.js)).
+- After the callback the service checks the scope that was actually granted. Anything broader than post-only, or a different account than the handle you entered, is signed out again (revoked) instead of being kept.
+- Expired access tokens are refreshed with the stored refresh token, under a database lock so two instances never refresh the same session at once. If the refresh is refused because you revoked the grant, the connection is deleted ([`util/bluesky/session.js`](util/bluesky/session.js)).
+- **Disconnecting revokes the token** at your authorization server, then deletes the stored session and the connection. Revoking is best effort: if the server can't be reached, the session is still deleted here ([`util/bluesky/session.js`](util/bluesky/session.js), [`db/bluesky.js`](db/bluesky.js)). Deleting your account does the same.
 
 ## Calls to hosts you supply
 
-Mastodon instances (and, when it ships, Bluesky servers) are chosen by users, so every server-side request to them goes through [`util/safeFetch.js`](util/safeFetch.js), which guards against server-side request forgery:
+Mastodon instances and Bluesky servers (handles, DID documents, PDSes and authorization servers) are chosen by users, so every server-side request to them goes through [`util/safeFetch.js`](util/safeFetch.js), which guards against server-side request forgery:
 
 - `https:` only, and no credentials in the URL
 - the host is resolved once and every address must be public: loopback, private, link-local (including cloud metadata at 169.254.169.254), carrier-grade NAT, multicast, reserved, documentation, and IPv4-mapped or tunnelled IPv6 addresses are refused

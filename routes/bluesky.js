@@ -8,6 +8,7 @@ const {
   grantedWithinScope,
 } = require("../util/bluesky/client");
 const { CALLBACK_PATH } = require("../util/bluesky/oauth");
+const { createBlueskySessions } = require("../util/bluesky/session");
 const { limiters } = require("../util/rateLimit");
 
 // Connecting a Bluesky account from /settings over atproto OAuth (PAR, PKCE S256, DPoP), asking
@@ -114,4 +115,30 @@ router.get(CALLBACK_PATH, guards, async (req, res) => {
   back(res, "connected");
 });
 
+// util/bluesky/session.js over this app's client factory and store
+function blueskySessions(req) {
+  const { blueskyClientFor: clientFor, blueskyStore: store } = req.app.locals;
+  return createBlueskySessions({ clientFor, store });
+}
+
+// Revokes the token at the authorization server, best effort, then deletes the stored session
+// and the connection row even when revoking failed. app.js checks the CSRF token before this.
+router.post("/settings/bluesky/disconnect", guards, async (req, res, next) => {
+  try {
+    await blueskySessions(req).disconnectBluesky(req.user.id, origin(req));
+    back(res, "disconnected");
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Revokes and deletes the signed-in user's Bluesky connection, if any. Used by routes/account.js
+// when the account is deleted. Returns whether the user was connected.
+async function disconnectBluesky(req) {
+  if (!req.app.locals.blueskyClientFor) return false;
+  return blueskySessions(req).disconnectBluesky(req.user.id, origin(req));
+}
+
 module.exports = router;
+module.exports.blueskySessions = blueskySessions;
+module.exports.disconnectBluesky = disconnectBluesky;

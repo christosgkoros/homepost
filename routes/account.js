@@ -2,6 +2,7 @@ const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { revokeMastodonToken, disconnectMastodon } = require("./mastodon");
 const { disconnectOpenRouter } = require("./openrouter");
+const { disconnectBluesky } = require("./bluesky");
 const { limiters } = require("../util/rateLimit");
 const { SCOPE: MASTODON_SCOPE } = require("../util/mastodon");
 const { DEFAULT_MODEL } = require("../util/ai");
@@ -89,7 +90,11 @@ async function revokeConnections(req) {
   }
   // OpenRouter: its key-management API needs a provisioning key, so the user's own key can't be
   // revoked from here; it is deleted with the rest of their secrets.
-  // Bluesky (#62): revoke its OAuth session here, best effort like Mastodon, once it can be connected.
+  try {
+    await disconnectBluesky(req);
+  } catch (err) {
+    console.error(`Bluesky revocation failed for user ${req.user.id}: ${err.message}`);
+  }
 }
 
 // The confirmation step
