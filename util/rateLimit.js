@@ -30,7 +30,10 @@ function tooManyRequests(req, res) {
   res.status(429).render("error", { status: 429, message: MESSAGE, error: {} });
 }
 
+// The body hasn't been read yet (the limiter runs before express.raw): drain it without keeping
+// it, so the sender gets the 429 and not a reset connection
 function bareTooManyRequests(req, res) {
+  req.resume();
   res.status(429).end();
 }
 
@@ -74,4 +77,4 @@ function createLimiters(limits = LIMITS) {
 
 const limiters = createLimiters();
 
-module.exports = { LIMITS, MESSAGE, createLimiters, limiters };
+module.exports = { LIMITS, MESSAGE, createLimiters, limiters, bareTooManyRequests };

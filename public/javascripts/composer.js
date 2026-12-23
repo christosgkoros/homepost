@@ -37,10 +37,63 @@
     },
   };
 
+  // A reference to photo slot <n> in the body: ![any text](photo:<n>). The same pattern as
+  // PHOTO_REF_PATTERN in util/images.js, so keep the two the same.
+  const PHOTO_REF = /!\[[^\]\n]*\]\(photo:(\d+)\)/g;
+  const isBlank = function (line) {
+    return /^[ \t]*$/.test(line);
+  };
+
+  // A copy of replacePhotoRefs in util/images.js: removes each reference that keep(n) refuses, and
+  // the line it was alone on with the extra blank lines around it. Lines without a removed
+  // reference are kept exactly as they were.
+  function removePhotoRefs(text, keep) {
+    if (!text.match(PHOTO_REF)) return text;
+    const around = new RegExp("([ \\t]*)" + PHOTO_REF.source + "([ \\t]*)", "g");
+    const lines = text.split("\n").map(function (line) {
+      let removed = false;
+      const replaced = line.replace(around, function (match, before, n, after) {
+        if (keep(Number(n))) return match;
+        removed = true;
+        return before && after ? " " : "";
+      });
+      return { text: replaced, removed: removed && isBlank(replaced) };
+    });
+    const out = [];
+    for (let i = 0; i < lines.length;) {
+      if (!lines[i].removed && !isBlank(lines[i].text)) {
+        out.push(lines[i++].text);
+        continue;
+      }
+      let j = i;
+      while (j < lines.length && (lines[j].removed || isBlank(lines[j].text))) j++;
+      const run = lines.slice(i, j);
+      const some = function (removed) {
+        return run.some(function (line) {
+          return line.removed === removed;
+        });
+      };
+      if (!some(true)) {
+        run.forEach(function (line) {
+          out.push(line.text);
+        });
+      } else if (i > 0 && j < lines.length && some(false)) out.push("");
+      i = j;
+    }
+    return out.join("\n");
+  }
+
+  // The body as it is shared (stripPhotoRefs in util/images.js)
+  function sharedText(text) {
+    return removePhotoRefs(text, function () {
+      return false;
+    });
+  }
+
   function updateCounter(counter) {
     const limit = Number(counter.dataset.limit);
     const countOf = counting[counter.dataset.unit] || counting.characters;
-    const n = countOf(note.value);
+    const n = countOf(sharedText(note.value));
     const over = n > limit;
     counter.classList.toggle("is-over", over);
     counter.textContent =
@@ -72,19 +125,230 @@
     );
   }
 
-  // A chosen photo without alt text gets a gentle warning; it still publishes
-  const photos = form.querySelectorAll("[data-photo]");
-  photos.forEach(function (photo) {
-    const file = photo.querySelector("[data-photo-file]");
-    const alt = photo.querySelector("[data-photo-alt]");
-    const warning = photo.querySelector("[data-alt-warning]");
-    function updateWarning() {
-      const chosen = Boolean(file.files && file.files.length);
-      warning.hidden = !chosen || alt.value.trim() !== "";
+  // Changes the body from script, keeping the cursor where it was relative to the text around the
+  // change (or putting it at `cursor` when given), then counts and sizes it as typing would
+  function setNote(value, cursor) {
+    const old = note.value;
+    if (value === old) return;
+    let start = note.selectionStart;
+    let end = note.selectionEnd;
+    note.value = value;
+    if (typeof note.setSelectionRange === "function" && typeof start === "number") {
+      if (typeof cursor === "number") {
+        start = end = cursor;
+      } else {
+        // The changed part is between the common start and the common end
+        let prefix = 0;
+        while (prefix < old.length && old[prefix] === value[prefix]) prefix++;
+        let suffix = 0;
+        while (
+          suffix < old.length - prefix &&
+          suffix < value.length - prefix &&
+          old[old.length - 1 - suffix] === value[value.length - 1 - suffix]
+        ) {
+          suffix++;
+        }
+        const move = function (pos) {
+          if (pos <= prefix) return pos;
+          if (pos >= old.length - suffix) return pos + value.length - old.length;
+          return value.length - suffix;
+        };
+        start = move(start);
+        end = move(end);
+      }
+      note.setSelectionRange(start, end);
     }
-    file.addEventListener("change", updateWarning);
-    alt.addEventListener("input", updateWarning);
+    updateCount();
+    autosize();
+  }
+
+  // Where Add photo puts a reference: at the cursor once the body has been focused, else at the end
+  // (autofocus may have focused it before this script ran)
+  let noteFocused = document.activeElement === note;
+  note.addEventListener("focus", function () {
+    noteFocused = true;
   });
+
+  function refPattern(n) {
+    return new RegExp("!\\[[^\\]\\n]*\\]\\(photo:" + n + "\\)", "g");
+  }
+
+  // The alt text as it can sit in a reference: one line, no brackets. The server ignores it and
+  // uses the alt field, so it only has to read well.
+  function refText(alt, n) {
+    return "![" + alt.replace(/\s+/g, " ").replace(/[[\]]/g, "") + "](photo:" + n + ")";
+  }
+
+  function hasRef(n) {
+    return refPattern(n).test(note.value);
+  }
+
+  // On its own line with a blank line before and after; the cursor ends up after it
+  function insertRef(n, alt) {
+    const value = note.value;
+    const at = noteFocused && typeof note.selectionStart === "number";
+    const start = at ? note.selectionStart : value.length;
+    const end = at ? note.selectionEnd : value.length;
+    const before = value.slice(0, start).replace(/\s+$/, "");
+    const after = value.slice(end).replace(/^[ \t]*\n*/, "");
+    const head = (before ? before + "\n\n" : "") + refText(alt, n) + "\n\n";
+    setNote(head + after, head.length);
+  }
+
+  function syncRef(n, alt) {
+    setNote(note.value.replace(refPattern(n), refText(alt, n)));
+  }
+
+  function removeRef(n) {
+    setNote(
+      removePhotoRefs(note.value, function (ref) {
+        return ref !== n;
+      }),
+    );
+  }
+
+  // The photo_<n> slots. Each is a file input and its alt text, as the server reads them.
+  const slots = Array.prototype.map.call(form.querySelectorAll("[data-photo]"), function (el, i) {
+    return {
+      n: i + 1,
+      el: el,
+      file: el.querySelector("[data-photo-file]"),
+      alt: el.querySelector("[data-photo-alt]"),
+      warning: el.querySelector("[data-alt-warning]"),
+      thumb: el.querySelector("[data-photo-thumb]"),
+      name: el.querySelector("[data-photo-name]"),
+      remove: el.querySelector("[data-photo-remove]"),
+      url: null,
+    };
+  });
+
+  function slotFile(slot) {
+    return slot.file.files && slot.file.files.length ? slot.file.files[0] : null;
+  }
+
+  // A chosen photo without alt text gets a gentle warning; it still publishes
+  function updateWarning(slot) {
+    slot.warning.hidden = !slotFile(slot) || slot.alt.value.trim() !== "";
+  }
+
+  slots.forEach(function (slot) {
+    slot.file.addEventListener("change", function () {
+      updateWarning(slot);
+    });
+    slot.alt.addEventListener("input", function () {
+      updateWarning(slot);
+      syncRef(slot.n, slot.alt.value);
+    });
+  });
+
+  // With DataTransfer (to fill a file input from script), the slots hide behind one Add photo
+  // button and each filled slot shows as a row. Without it the plain inputs stay.
+  const photos = form.querySelector("[data-photos]");
+  const picker = photos && photos.querySelector("[data-photo-picker]");
+  const addPhoto = photos && photos.querySelector("[data-photo-add]");
+  const photoError = photos && photos.querySelector("[data-photo-error]");
+  const MB = 1024 * 1024;
+
+  function canFillInputs() {
+    try {
+      return typeof DataTransfer === "function" && Boolean(new DataTransfer().files);
+    } catch {
+      return false;
+    }
+  }
+
+  function freeSlot() {
+    return (
+      slots.find(function (slot) {
+        return !slotFile(slot);
+      }) || null
+    );
+  }
+
+  function updateAddPhoto() {
+    const full = !freeSlot();
+    addPhoto.disabled = full;
+    addPhoto.querySelector("[data-label]").textContent = full
+      ? slots.length + " photos is the limit"
+      : "Add photo";
+  }
+
+  // The same message the server gives (util/multipart.js), or null when the file fits
+  function sizeError(file) {
+    const each = Number(photos.dataset.maxPhotoMb);
+    const together = Number(photos.dataset.maxTotalMb);
+    const used = slots.reduce(function (sum, slot) {
+      const chosen = slotFile(slot);
+      return sum + (chosen ? chosen.size : 0);
+    }, 0);
+    if (file.size <= each * MB && used + file.size <= together * MB) return null;
+    return "Photos must be " + each + " MB or smaller each, and " + together + " MB together.";
+  }
+
+  function fillSlot(slot, file) {
+    const files = new DataTransfer();
+    files.items.add(file);
+    slot.file.files = files.files;
+    slot.url = URL.createObjectURL(file);
+    slot.thumb.src = slot.url;
+    slot.name.textContent = file.name;
+    slot.el.classList.add("is-filled");
+    updateWarning(slot);
+  }
+
+  function clearSlot(slot) {
+    slot.file.value = "";
+    if (slot.url) URL.revokeObjectURL(slot.url);
+    slot.url = null;
+    slot.thumb.removeAttribute("src");
+    slot.name.textContent = "";
+    slot.alt.value = "";
+    slot.el.classList.remove("is-filled");
+    updateWarning(slot);
+  }
+
+  // Each file goes into the next free slot until the slots run out
+  function addFiles(files) {
+    let error = "";
+    Array.prototype.forEach.call(files, function (file) {
+      const slot = freeSlot();
+      if (!slot) return;
+      const tooLarge = sizeError(file);
+      if (tooLarge) {
+        error = tooLarge;
+        return;
+      }
+      fillSlot(slot, file);
+      // A reference kept from before (the photos were lost on a re-render) is reused
+      if (hasRef(slot.n)) syncRef(slot.n, slot.alt.value);
+      else insertRef(slot.n, slot.alt.value);
+    });
+    photoError.textContent = error;
+    updateAddPhoto();
+  }
+
+  if (picker && addPhoto && photoError && slots.length && canFillInputs()) {
+    photos.classList.add("is-enhanced");
+    addPhoto.addEventListener("click", function () {
+      picker.click();
+    });
+    picker.addEventListener("change", function () {
+      addFiles(picker.files);
+      picker.value = "";
+    });
+    slots.forEach(function (slot) {
+      // A photo kept in its input (back from the bfcache) shows as a row
+      if (slotFile(slot)) fillSlot(slot, slotFile(slot));
+      slot.remove.addEventListener("click", function () {
+        removeRef(slot.n);
+        clearSlot(slot);
+        photoError.textContent = "";
+        updateAddPhoto();
+        addPhoto.focus();
+      });
+    });
+    updateAddPhoto();
+  }
 
   note.addEventListener("input", function () {
     updateCount();

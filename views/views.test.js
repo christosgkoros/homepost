@@ -11,6 +11,7 @@ const views = import.meta.dirname;
 const render = (name, locals = {}) => pug.renderFile(path.join(views, `${name}.pug`), locals);
 
 const { commitInfo } = require("../util/version");
+const { sampleNoteFile } = require("../util/hugo");
 
 const user = { login: "octocat", avatarUrl: "https://example.com/me.png" };
 
@@ -78,8 +79,9 @@ describe("landing", () => {
       securityUrl: `${sourceUrl}/blob/main/SECURITY.md`,
     });
     const order = [
-      "<h1>Homepost</h1>",
+      "<h1>Post from your phone to your own Hugo site, then to Mastodon and Bluesky.</h1>",
       "<h2>How it works</h2>",
+      "<h2>It's just a Markdown file</h2>",
       "<h2>Why Homepost</h2>",
       "<h2>What it can access</h2>",
       "<h2>What you need</h2>",
@@ -91,6 +93,139 @@ describe("landing", () => {
     expect(html).toContain(`<a href="${sourceUrl}">Source on GitHub</a> · `);
     expect(html).toContain(`<a href="${sourceUrl}#readme">README</a>`);
     expect(html).not.toContain("<script");
+  });
+
+  const html = render("landing", { bodyClass: "landing-page" });
+
+  it("has a top bar with the Homepost mark and a Sign in link", () => {
+    const topbar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf("</header>"));
+    expect(topbar).toContain('<a class="brand" href="/"><img src="/favicon-32x32.png"');
+    expect(topbar).toContain("<span>Homepost</span>");
+    expect(topbar).toContain('<a class="link-button" href="/login">Sign in</a>');
+    expect(topbar).not.toContain("Sign out");
+  });
+
+  it("leads the hero with the GitHub button, a How it works link and the fine print", () => {
+    const hero = html.slice(
+      html.indexOf('<section class="landing-hero">'),
+      html.indexOf("</section>"),
+    );
+    expect(hero).toMatch(/href="\/auth\/github".*href="#how-it-works">How it works<\/a>/s);
+    expect(hero).toContain("Free and open source. No app to install.");
+  });
+
+  it("hides the hero picture from screen readers and draws it without images", () => {
+    expect(html).toContain('<div class="hero-art" aria-hidden="true">');
+    const art = html.slice(html.indexOf('class="hero-art"'), html.indexOf("</section>"));
+    expect(art).toContain("yourname.example");
+    expect(art).toContain("Mastodon");
+    expect(art).toContain("Bluesky");
+    expect(art).not.toContain("<img");
+    expect(art).not.toContain("@");
+  });
+
+  // The markup from start up to the first end after it
+  const between = (page, start, end) => {
+    const from = page.indexOf(start);
+    expect(from).toBeGreaterThanOrEqual(0);
+    return page.slice(from, page.indexOf(end, from));
+  };
+
+  it("shows the three steps as cards with their text", () => {
+    const steps = between(html, '<ol class="landing-steps', "</ol>");
+    expect(steps.match(/<li class="landing-card">/g)).toHaveLength(3);
+    for (const title of ["Connect your blog", "Write", "Publish"]) {
+      expect(steps).toContain(`<h3>${title}</h3>`);
+    }
+    expect(steps).toContain(
+      "<p>Install the GitHub App on the one repository that holds your Hugo site.</p>",
+    );
+    expect(steps).toContain("<p>A short note, from any browser, your phone included.</p>");
+    expect(steps).toContain("shared on Mastodon and Bluesky with a link back.</p>");
+  });
+
+  it("shows the sample file exactly as util/hugo.js writes it", () => {
+    const sample = sampleNoteFile();
+    const page = render("landing", { sample });
+    const escape = (text) =>
+      text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    expect(page).toContain("<h2>It's just a Markdown file</h2>");
+    expect(page).toContain(
+      `<figcaption class="file-card-head"><code>${escape(sample.path)}</code>`,
+    );
+    expect(page).toContain(
+      `<pre class="file-card-body"><code>${escape(sample.content)}</code></pre>`,
+    );
+    expect(page).toContain("they stay there if you stop using Homepost.</p>");
+  });
+
+  it("shows the four reasons as cards", () => {
+    const grid = between(html, '<ul class="landing-grid', "</ul>");
+    expect(grid.match(/<li class="landing-card">/g)).toHaveLength(4);
+    for (const title of [
+      "Your site first",
+      "Nothing to install",
+      "Nothing locked in",
+      "Free and open source",
+    ]) {
+      expect(grid).toContain(`<h3>${title}</h3>`);
+    }
+    expect(grid).toContain("<p>Licensed under AGPL-3.0, and you can host it yourself.</p>");
+  });
+
+  it("keeps the access rows' claims, a mark per service and the SECURITY.md link", () => {
+    const securityUrl = "https://example.com/SECURITY.md";
+    const page = render("landing", { securityUrl });
+    const panel = between(page, '<ul class="access-panel">', "</ul>");
+    expect(panel.match(/<li><svg class="icon"/g)).toHaveLength(4);
+    expect(panel).toContain(
+      "<strong>Mastodon:</strong> post statuses (the write:statuses scope). When you connect, it reads your account name to show which account is connected.",
+    );
+    expect(panel).toContain("<strong>Bluesky:</strong> create posts, nothing else.");
+    expect(panel).toContain(
+      "<strong>GitHub:</strong> one repository, the one you install the App on",
+    );
+    expect(panel).toContain("<strong>AI, optional:</strong> title and tag suggestions");
+    expect(page).toContain(`<a href="${securityUrl}">Read SECURITY.md</a>`);
+  });
+
+  it("uses the same Mastodon and Bluesky marks as the hero", () => {
+    const art = between(html, 'class="hero-art"', "</section>");
+    const panel = between(html, '<ul class="access-panel">', "</ul>");
+    const marks = [...art.matchAll(/<path fill="currentColor" d="([^"]+)"/g)].map((m) => m[1]);
+    expect(marks).toHaveLength(2);
+    for (const mark of marks) expect(panel).toContain(mark);
+  });
+
+  it("shows what you need in a callout with host badges", () => {
+    const callout = between(html, '<div class="callout">', "</section>");
+    expect(callout).toContain("A Hugo site in a GitHub repository that already rebuilds on push");
+    expect(callout).toContain(
+      '<ul class="badges" aria-hidden="true"><li>Netlify</li><li>Cloudflare Pages</li><li>GitHub Pages</li></ul>',
+    );
+  });
+
+  it("renders each FAQ question as a details disclosure", () => {
+    const faq = between(html, '<div class="landing-faq">', "</section>");
+    expect(faq.match(/<details><summary><span>/g)).toHaveLength(4);
+    expect(faq).toContain("<span>Does it work with my theme?</span>");
+    expect(faq).toContain("<p>Nothing.</p>");
+  });
+
+  it("hides every icon from screen readers", () => {
+    const below = html.slice(html.indexOf('<section class="landing-section"'));
+    const icons = below.match(/<svg[^>]*>/g);
+    expect(icons.length).toBeGreaterThan(10);
+    for (const icon of icons) expect(icon).toContain('aria-hidden="true"');
+  });
+
+  it("shows the signed-out top bar on the landing page only", () => {
+    expect(render("privacy", {})).not.toContain("topbar");
+    expect(render("login", { bodyClass: "login-page" })).not.toContain("topbar");
   });
 });
 
@@ -185,6 +320,32 @@ describe("composer", () => {
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).toContain('src="/javascripts/composer.js"');
+  });
+
+  it("labels the main field Body, still submitted as note", () => {
+    const html = render("index", { user, title: "", note: "", tags: "" });
+    expect(html).toContain('<label for="note">Body</label>');
+    expect(html).toContain('<textarea id="note" name="note"');
+    expect(html).not.toContain(">Note</label>");
+  });
+
+  it("renders the four plain photo inputs for browsers without JavaScript, and Add photo", () => {
+    const html = render("index", { user, title: "", note: "", tags: "", photoAlts: ["", "A cat"] });
+    for (const n of [1, 2, 3, 4]) {
+      expect(html).toMatch(new RegExp(`<input type="file" name="photo_${n}"[^>]*data-photo-file>`));
+      expect(html).toMatch(new RegExp(`<input type="text" name="alt_${n}"`));
+      expect(html).toContain(`aria-label="Remove photo ${n}"`);
+    }
+    expect(html).toMatch(/name="alt_2" value="A cat"/);
+    // The plain inputs aren't hidden in the markup: composer.js hides them with is-enhanced
+    expect(html).toContain('<fieldset class="field photos" data-photos data-max-photo-mb="10"');
+    expect(html).not.toContain("is-enhanced");
+    expect(html).not.toMatch(/data-photo-file[^>]*hidden/);
+    // The picker has no name, so it is never submitted; its files move into the slots
+    expect(html).toMatch(/<input type="file" multiple[^>]*data-photo-picker>/);
+    expect(html).not.toMatch(/name="[^"]*"[^>]*data-photo-picker/);
+    expect(html).toMatch(/<button class="button button-small" type="button" data-photo-add>/);
+    expect(html).toContain("Add photo</span>");
   });
 
   it("offers only Publish, with an optional title and tags, when no AI is available", () => {

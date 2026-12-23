@@ -1,9 +1,11 @@
 extends layout
 include mixins/github-button
+include mixins/landing-hero-art
+include mixins/landing-icons
 
 //- The public page at / for signed-out visitors (routes/index.js). Each "What it can access" line
 //- matches what the code asks for: util/mastodon.js, util/bluesky/client.js, util/openrouter.js
-//- and the GitHub App permissions in env.example.
+//- and the GitHub App permissions in env.example. `sample` is util/hugo.js sampleNoteFile().
 
 block head
   - const lede = "Post from your phone to your own Hugo site, then to Mastodon and Bluesky."
@@ -21,57 +23,88 @@ block head
 block content
   .landing
     section.landing-hero
-      img.login-mark(src="/android-chrome-192x192.png" alt="" width="72" height="72")
-      h1 Homepost
-      p.lede Post from your phone to your own Hugo site, then to Mastodon and Bluesky.
-      +githubButton
-      p
-        a(href="#how-it-works") How it works
+      .hero-copy
+        h1 Post from your phone to your own Hugo site, then to Mastodon and Bluesky.
+        p.lede Write a short note, and Homepost commits it to your site's repository and shares it with a link back.
+        .hero-actions
+          +githubButton
+          a.hero-secondary(href="#how-it-works") How it works
+        p.hero-fineprint Free and open source. No app to install.
+      +landingHeroArt
 
     section#how-it-works.landing-section
       h2 How it works
-      ol.landing-steps
-        li
-          strong Connect your blog.
-          |  Install the GitHub App on the one repository that holds your Hugo site.
-        li
-          strong Write.
-          |  A short note, from any browser, your phone included.
-        li
-          strong Publish.
-          |  The note is committed to your repository as a Markdown file, your site rebuilds the way it already does, and the post is shared on Mastodon and Bluesky with a link back.
+      ol.landing-steps.landing-wide
+        li.landing-card
+          span.step-badge(aria-hidden="true") 1
+          +icon("branch")
+          h3 Connect your blog
+          p Install the GitHub App on the one repository that holds your Hugo site.
+        li.landing-card
+          span.step-badge(aria-hidden="true") 2
+          +icon("pencil")
+          h3 Write
+          p A short note, from any browser, your phone included.
+        li.landing-card
+          span.step-badge(aria-hidden="true") 3
+          +icon("send")
+          h3 Publish
+          p The note is committed to your repository as a Markdown file, your site rebuilds the way it already does, and the post is shared on Mastodon and Bluesky with a link back.
+
+    section.landing-section
+      h2 It's just a Markdown file
+      .landing-file.landing-wide
+        p Your posts are plain files in your own repository, and they stay there if you stop using Homepost.
+        if sample
+          figure.file-card
+            figcaption.file-card-head
+              code= sample.path
+            pre.file-card-body
+              code= sample.content
 
     section.landing-section
       h2 Why Homepost
-      ul.landing-list
-        li
-          strong Your site first.
-          |  Posts live on your own site. The networks get copies that link back, what the IndieWeb calls POSSE (publish on your own site, syndicate elsewhere).
-        li
-          strong Nothing to install.
-          |  It runs in the browser; there is no app to download.
-        li
-          strong Nothing locked in.
-          |  Posts are plain Markdown files in your own repository, and they stay there if you stop using Homepost.
-        li
-          strong Free and open source.
-          |  Licensed under AGPL-3.0, and you can host it yourself.
+      ul.landing-grid.landing-wide
+        li.landing-card
+          +icon("home")
+          h3 Your site first
+          p Posts live on your own site. The networks get copies that link back, what the IndieWeb calls POSSE (publish on your own site, syndicate elsewhere).
+        li.landing-card
+          +icon("browser")
+          h3 Nothing to install
+          p It runs in the browser; there is no app to download.
+        li.landing-card
+          +icon("unlock")
+          h3 Nothing locked in
+          p Posts are plain Markdown files in your own repository, and they stay there if you stop using Homepost.
+        li.landing-card
+          +icon("code")
+          h3 Free and open source
+          p Licensed under AGPL-3.0, and you can host it yourself.
 
     section.landing-section
       h2 What it can access
-      ul.landing-list
+      ul.access-panel
         li
-          strong GitHub:
-          |  one repository, the one you install the App on, and only its file contents (read and write).
+          +brandIcon("github")
+          p
+            strong GitHub:
+            |  one repository, the one you install the App on, and only its file contents (read and write).
         li
-          strong Mastodon:
-          |  post statuses (the write:statuses scope). When you connect, it reads your account name to show which account is connected.
+          +brandIcon("mastodon")
+          p
+            strong Mastodon:
+            |  post statuses (the write:statuses scope). When you connect, it reads your account name to show which account is connected.
         li
-          strong Bluesky:
-          |  create posts, nothing else.
+          +brandIcon("bluesky")
+          p
+            strong Bluesky:
+            |  create posts, nothing else.
         li
-          strong AI, optional:
-          |  title and tag suggestions go through your own OpenRouter account, which you connect if you want them.
+          +icon("sparkle")
+          p
+            strong AI, optional:
+            |  title and tag suggestions go through your own OpenRouter account, which you connect if you want them.
       p.landing-note
         | Tokens are stored encrypted.
         a(href=securityUrl) Read SECURITY.md
@@ -79,19 +112,36 @@ block content
 
     section.landing-section
       h2 What you need
-      p A Hugo site in a GitHub repository that already rebuilds on push, for example with Netlify, Cloudflare Pages or GitHub Pages.
+      .callout
+        p A Hugo site in a GitHub repository that already rebuilds on push, for example with Netlify, Cloudflare Pages or GitHub Pages.
+        ul.badges(aria-hidden="true")
+          li Netlify
+          li Cloudflare Pages
+          li GitHub Pages
 
     section.landing-section
       h2 FAQ
-      dl.landing-faq
-        dt Does it work with my theme?
-        dd Yes. Notes use standard Hugo front matter, and you choose the content folder they go in.
-        dt Is AI required?
-        dd No. Without it you add a title and tags yourself, if you want them.
-        dt What does it cost?
-        dd Nothing.
-        dt Can I host it myself?
-        dd
-          | Yes. The
-          a(href=sourceUrl + "#readme") README
-          |  explains how.
+      .landing-faq
+        details
+          summary
+            span Does it work with my theme?
+            +icon("chevron")
+          p Yes. Notes use standard Hugo front matter, and you choose the content folder they go in.
+        details
+          summary
+            span Is AI required?
+            +icon("chevron")
+          p No. Without it you add a title and tags yourself, if you want them.
+        details
+          summary
+            span What does it cost?
+            +icon("chevron")
+          p Nothing.
+        details
+          summary
+            span Can I host it myself?
+            +icon("chevron")
+          p
+            | Yes. The
+            a(href=sourceUrl + "#readme") README
+            |  explains how.

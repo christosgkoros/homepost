@@ -10,6 +10,8 @@ const MASTODON_KEEP = 447;
 // Bluesky allows 300 graphemes (an emoji is one, however many code units it takes)
 const BLUESKY_LIMIT = 300;
 
+const { stripPhotoRefs } = require("./images");
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 const graphemeCount = (text) => Array.from(segmenter.segment(text)).length;
@@ -32,7 +34,8 @@ function noteCounters(note, networks) {
     .filter((network) => Object.hasOwn(NETWORKS, network))
     .map((network) => {
       const { limit, unit, count } = NETWORKS[network];
-      const n = count(note || "");
+      // Counted as it is posted: without photo references
+      const n = count(stripPhotoRefs(note));
       return { network, limit, unit, count: n, over: n > limit };
     });
 }

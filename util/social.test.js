@@ -72,6 +72,16 @@ describe("mastodonTarget", () => {
     expect(new URLSearchParams(fetch.mock.calls[0][1].body).get("status")).toBe("A note");
   });
 
+  it("posts the note without its photo references", async () => {
+    const fetch = vi.fn().mockResolvedValue(json({ id: "9" }));
+
+    await mastodon(fetch).post({ ...note, note: "A note\n\n![cat](photo:1)\n\nMore." }, LINK);
+
+    expect(new URLSearchParams(fetch.mock.calls[0][1].body).get("status")).toBe(
+      `A note\n\nMore.\n\n${LINK}`,
+    );
+  });
+
   it("shortens long notes", async () => {
     const fetch = vi.fn().mockResolvedValue(json({ id: "9" }));
 

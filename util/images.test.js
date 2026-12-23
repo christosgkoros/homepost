@@ -355,17 +355,36 @@ describe("prepareImages", () => {
           src: "my-note-1.jpg",
           content: jpeg(),
           alt: "A cat",
+          slot: 1,
         },
-        { path: "content/my-note/my-note-2.png", src: "my-note-2.png", content: png(), alt: "" },
+        {
+          path: "content/my-note/my-note-2.png",
+          src: "my-note-2.png",
+          content: png(),
+          alt: "",
+          slot: 2,
+        },
         {
           path: "content/my-note/my-note-3.webp",
           src: "my-note-3.webp",
           content: webp([vp8x(0), VP8L]),
           alt: "",
+          slot: 3,
         },
-        { path: "content/my-note/my-note-4.gif", src: "my-note-4.gif", content: GIF, alt: "" },
+        {
+          path: "content/my-note/my-note-4.gif",
+          src: "my-note-4.gif",
+          content: GIF,
+          alt: "",
+          slot: 4,
+        },
       ],
     });
+  });
+
+  it("keeps the composer slot each photo came from", () => {
+    const { files } = img.prepareImages([{ buffer: GIF, slot: 3 }], where);
+    expect(files[0]).toMatchObject({ src: "my-note-1.gif", slot: 3 });
   });
 
   it("returns the limit or type error, or a read error for a broken photo", () => {
@@ -403,5 +422,81 @@ describe("withImages", () => {
       "![x\\](https://evil.example) \\<script\\>\\`\\[y\\]\\\\](a.jpg)",
     );
     expect(img.escapeAlt(undefined)).toBe("");
+  });
+
+  const cat = { alt: "A cat", src: "c.jpg", slot: 1 };
+  const dog = { alt: "A dog", src: "d.jpg", slot: 2 };
+
+  it("puts photos where the body references them, in order", () => {
+    const text = "Intro.\n\n![](photo:1)\n\nMiddle.\n\n![](photo:2)\n\nEnd.";
+    expect(img.withImages(text, [cat, dog])).toBe(
+      "Intro.\n\n![A cat](c.jpg)\n\nMiddle.\n\n![A dog](d.jpg)\n\nEnd.",
+    );
+  });
+
+  it("follows the references out of order and repeats a photo referenced twice", () => {
+    const text = "![](photo:2)\n\nThen ![x](photo:1) and again ![y](photo:1).";
+    expect(img.withImages(text, [cat, dog])).toBe(
+      "![A dog](d.jpg)\n\nThen ![A cat](c.jpg) and again ![A cat](c.jpg).",
+    );
+  });
+
+  it("appends the photos the body doesn't reference", () => {
+    expect(img.withImages("![](photo:2)\n\nText.", [cat, dog])).toBe(
+      "![A dog](d.jpg)\n\nText.\n\n![A cat](c.jpg)",
+    );
+  });
+
+  it("removes a reference to a slot with no photo", () => {
+    expect(img.withImages("Before.\n\n![gone](photo:3)\n\nAfter.", [cat])).toBe(
+      "Before.\n\nAfter.\n\n![A cat](c.jpg)",
+    );
+    expect(img.withImages("Only ![x](photo:4) text.", [])).toBe("Only text.");
+  });
+
+  it("uses the slot's alt field, escaped, and ignores the text in the brackets", () => {
+    const files = [{ alt: "a [b] <c>", src: "x.png", slot: 4 }];
+    expect(img.withImages("![something else entirely](photo:4)", files)).toBe(
+      "![a \\[b\\] \\<c\\>](x.png)",
+    );
+  });
+
+  it("matches a slot by its number, not the photo's position", () => {
+    const third = { alt: "Third", src: "t.jpg", slot: 3 };
+    expect(img.withImages("![](photo:3)\n\n![](photo:1)", [third])).toBe("![Third](t.jpg)");
+  });
+});
+
+describe("stripPhotoRefs", () => {
+  it("leaves text without references unchanged", () => {
+    const text = "  One.\n\n\n\nTwo with ![a real image](https://x.example/a.png)  \n";
+    expect(img.stripPhotoRefs(text)).toBe(text);
+    expect(img.stripPhotoRefs(undefined)).toBe("");
+  });
+
+  it("removes a reference at the start, middle and end, collapsing the blank lines", () => {
+    expect(img.stripPhotoRefs("![a](photo:1)\n\nHello.")).toBe("Hello.");
+    expect(img.stripPhotoRefs("Hello.\n\n![a](photo:1)\n\nWorld.")).toBe("Hello.\n\nWorld.");
+    expect(img.stripPhotoRefs("Hello.\n\n![a](photo:1)\n")).toBe("Hello.");
+    expect(img.stripPhotoRefs("Hello.\n\n\n![a](photo:1)\n\n\n![b](photo:2)\n\nWorld.")).toBe(
+      "Hello.\n\nWorld.",
+    );
+  });
+
+  it("joins the lines around a reference that had no blank line next to it", () => {
+    expect(img.stripPhotoRefs("Line one\n![a](photo:1)\nline two")).toBe("Line one\nline two");
+  });
+
+  it("removes a reference inside a line, leaving one space", () => {
+    expect(img.stripPhotoRefs("See ![a](photo:1) here and ![b](photo:2)")).toBe("See here and");
+  });
+
+  it("keeps blank lines that weren't next to a reference", () => {
+    expect(img.stripPhotoRefs("A.\n\n\nB.\n\n![a](photo:1)")).toBe("A.\n\n\nB.");
+  });
+
+  it("exports the reference pattern for the composer to mirror", () => {
+    expect("![x](photo:2)".replace(img.PHOTO_REF_PATTERN, "<$1>")).toBe("<2>");
+    expect("![x](https://e.example/photo:2)".match(img.PHOTO_REF_PATTERN)).toBeNull();
   });
 });

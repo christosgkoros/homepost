@@ -534,10 +534,13 @@ describe("GET /", () => {
   it("shows signed-out visitors the landing page", async () => {
     const res = await request(app).get("/");
     expect(res.status).toBe(200);
-    expect(res.text).toContain("<h1>Homepost</h1>");
-    expect(res.text).toContain(LEDE);
+    expect(res.text).toContain(`<h1>${LEDE}</h1>`);
+    expect(res.text).toContain('<body class="landing-page">');
     expect(res.text).toContain('href="/auth/github"');
+    expect(res.text).toContain('<a class="link-button" href="/login">Sign in</a>');
+    expect(res.text).toContain('<div class="hero-art" aria-hidden="true">');
     expect(res.text).toContain('href="#how-it-works"');
+    expect(res.text).toContain("<code>content/2026/05/12/squeaky-gate-fixed.md</code>");
     expect(res.text).toContain('href="https://github.com/christosgkoros/homepost"');
     expect(res.text).not.toContain('name="note"');
   });
@@ -547,6 +550,8 @@ describe("GET /", () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain('name="note"');
     expect(res.text).not.toContain("How it works");
+    expect(res.text).not.toContain("hero-art");
+    expect(res.text).not.toContain('href="/login"');
   });
 
   it("still sends signed-out visitors of other pages to /login", async () => {

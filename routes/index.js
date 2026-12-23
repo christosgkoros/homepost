@@ -179,13 +179,13 @@ async function shareNote(req, data, link, share) {
 // The composer's photo slots: photo_<n> with its alt text alt_<n> (views/index.pug)
 const PHOTO_SLOTS = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1);
 
-// [{ buffer, alt }] in slot order, from the files util/multipart.js parsed; a slot without a file
-// is skipped, and a file in no slot is ignored
+// [{ buffer, alt, slot }] in slot order, from the files util/multipart.js parsed; a slot without a
+// file is skipped, and a file in no slot is ignored. The body references a slot as photo:<slot>.
 function chosenPhotos(req, text) {
   const files = req.files || [];
   return PHOTO_SLOTS.flatMap((n) => {
     const file = files.find(({ field }) => field === `photo_${n}`);
-    return file ? [{ buffer: file.buffer, alt: text(`alt_${n}`) }] : [];
+    return file ? [{ buffer: file.buffer, alt: text(`alt_${n}`), slot: n }] : [];
   });
 }
 
@@ -208,6 +208,7 @@ function landingIfSignedOut(req, res, next) {
     publicUrl: config.public_url,
     sourceUrl: REPO_URL,
     securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+    sample: publishNote.sampleNoteFile(),
   });
 }
 

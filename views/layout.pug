@@ -27,6 +27,13 @@ html(lang="en")
           form(action="/auth/logout" method="POST")
             input(type="hidden" name="_csrf" value=csrfToken)
             button.link-button(type="submit") Sign out
+    else if bodyClass === "landing-page"
+      header.topbar
+        a.brand(href="/")
+          img(src="/favicon-32x32.png" alt="" width="24" height="24")
+          span Homepost
+        .account
+          a.link-button(href="/login") Sign in
     main.main
       block content
     footer.site-footer

@@ -6,6 +6,7 @@
 // Lexicons: app.bsky.feed.post, app.bsky.richtext.facet and app.bsky.embed.external.
 const { PostError } = require("../postError");
 const { BLUESKY_LIMIT } = require("../postLimits");
+const { stripPhotoRefs } = require("../images");
 
 // Bluesky counts graphemes, not characters or bytes
 const TEXT_LIMIT = BLUESKY_LIMIT;
@@ -55,7 +56,7 @@ function linkFacets(text) {
 
 // The link card: the note's title, or the start of the note when it has none
 function externalEmbed(data, link) {
-  const note = (data.note || "").trim();
+  const note = stripPhotoRefs(data.note).trim();
   const title = (data.title || "").trim();
   return {
     $type: "app.bsky.embed.external",
@@ -75,7 +76,8 @@ function externalEmbed(data, link) {
  * @param {{ langs?: string[] }} [options] langs only when the user configured a language
  */
 function postRecord(data, link, { langs } = {}) {
-  const text = truncateGraphemes((data.note || "").trim(), TEXT_LIMIT);
+  // Photo references stay in the blog post
+  const text = truncateGraphemes(stripPhotoRefs(data.note).trim(), TEXT_LIMIT);
   const record = {
     $type: "app.bsky.feed.post",
     text,
