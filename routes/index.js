@@ -208,6 +208,7 @@ function landingIfSignedOut(req, res, next) {
     publicUrl: config.public_url,
     sourceUrl: REPO_URL,
     securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+    sample: publishNote.sampleNoteFile(),
   });
 }
 

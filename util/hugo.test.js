@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // Load the CommonJS modules with Node's require so they share one github module
 const require = createRequire(import.meta.url);
 const github = require("./github");
-const { publishNote, formatOutput } = require("./hugo");
+const { publishNote, formatOutput, sampleNoteFile } = require("./hugo");
+const { publishingSettings } = require("./publishing");
 
 const note = {
   title: "Hello world",
@@ -182,5 +183,30 @@ describe("publishNote", () => {
     await publishNote(data, {}, { ...toml, contentDir: "posts", pathTemplate: "{slug}/index.md" });
 
     expect(commitFile.mock.calls[0][0][0].path).toBe("posts/hello-world/index.md");
+  });
+});
+
+describe("sampleNoteFile", () => {
+  it("is the hero's note in the default layout and front matter", () => {
+    const { path, content } = sampleNoteFile();
+    expect(path).toBe("content/2026/05/12/squeaky-gate-fixed.md");
+    const { fields, body } = frontMatter(content);
+    expect(fields.title).toBe('"Squeaky gate fixed"');
+    expect(fields.tags).toBe('["home","diy"]');
+    expect(fields.draft).toBe("false");
+    expect(body).toBe("Finally fixed the squeaky gate. Two screws and a bit of oil.\n");
+  });
+
+  it("is what publishNote commits for that note with the default settings", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const data = {
+      title: "Squeaky gate fixed",
+      note: "Finally fixed the squeaky gate. Two screws and a bit of oil.",
+      tags: "home diy",
+      date: new Date(2026, 4, 12, 9, 30),
+    };
+    await publishNote(data, {}, publishingSettings(null, {}));
+    expect(commitFile.mock.calls[0][0]).toEqual([sampleNoteFile()]);
+    commitFile.mockRestore();
   });
 });

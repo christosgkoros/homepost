@@ -1,5 +1,5 @@
 const { formatTags, noteSlug } = require("./formatting");
-const { notePath } = require("./publishing");
+const { notePath, publishingSettings } = require("./publishing");
 const { prepareImages, withImages } = require("./images");
 // Called through the module object so tests can replace commitFiles
 const github = require("./github");
@@ -63,7 +63,24 @@ async function publishNote(data, target, publishing, images = []) {
   );
 }
 
+// The landing page's sample: the hero's note as publishNote writes it with the default settings,
+// so the page can't drift from the real path and front matter
+function sampleNoteFile() {
+  const { contentDir, pathTemplate, frontMatter, draft } = publishingSettings(null, {});
+  const data = {
+    title: "Squeaky gate fixed",
+    note: "Finally fixed the squeaky gate. Two screws and a bit of oil.",
+    tags: "home diy",
+    date: new Date(2026, 4, 12, 9, 30),
+  };
+  return {
+    path: notePath(contentDir, pathTemplate, data.date, data.title, data.note),
+    content: formatOutput(data, draft, frontMatter),
+  };
+}
+
 module.exports = publishNote;
+module.exports.sampleNoteFile = sampleNoteFile;
 module.exports.publishNote = publishNote;
 module.exports.formatOutput = formatOutput;
 module.exports.ImageError = ImageError;

@@ -540,6 +540,7 @@ describe("GET /", () => {
     expect(res.text).toContain('<a class="link-button" href="/login">Sign in</a>');
     expect(res.text).toContain('<div class="hero-art" aria-hidden="true">');
     expect(res.text).toContain('href="#how-it-works"');
+    expect(res.text).toContain("<code>content/2026/05/12/squeaky-gate-fixed.md</code>");
     expect(res.text).toContain('href="https://github.com/christosgkoros/homepost"');
     expect(res.text).not.toContain('name="note"');
   });
