@@ -2,13 +2,14 @@
 const { PostError } = require("./postError");
 const { blueskyTarget } = require("./bluesky/post");
 const { MASTODON_LIMIT, MASTODON_KEEP } = require("./postLimits");
+const { stripPhotoRefs } = require("./images");
 
 const TIMEOUT_MS = 5000;
 
-// Mastodon allows 500 characters; leave room for the link
+// Mastodon allows 500 characters; leave room for the link. Photo references stay in the blog post.
 function mastodonStatus(data, link) {
-  const note =
-    data.note.length > MASTODON_LIMIT ? `${data.note.substring(0, MASTODON_KEEP)}...` : data.note;
+  const text = stripPhotoRefs(data.note);
+  const note = text.length > MASTODON_LIMIT ? `${text.substring(0, MASTODON_KEEP)}...` : text;
   return link ? `${note}\n\n${link}` : note;
 }
 

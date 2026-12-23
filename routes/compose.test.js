@@ -419,6 +419,35 @@ describe("photos", () => {
     expect(png.content.equals(PNG)).toBe(true);
   });
 
+  it("commits each photo where the body references its slot, and posts the text without them", async () => {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const postStatus = vi.fn(async () => ({ url: "https://m.example/@me/1" }));
+    app.locals.mastodonStore = {
+      getConnection: async () => ({ instance: "https://m.example" }),
+      getToken: async () => "token",
+      markUsed: async () => {},
+    };
+    app.locals.mastodonClient = { postStatus };
+    const note = "![the sea](photo:3)\n\nBeach day.\n\n![ignored](photo:2)\n\nBye.";
+    const res = await send(app, { action: "publish", note, title: "Beach" }, TWO);
+
+    expect(res.text).toContain("<h1>Published</h1>");
+    const [content] = commit.mock.calls[0][0].map((file) => file.content);
+    const day = commit.mock.calls[0][0][0].path.match(/(\d{4}\/\d{2}\/\d{2})/)[1];
+    expect(content).toContain(
+      `+++\n![](/images/${day}/beach-2.png)\n\nBeach day.\n\nBye.\n\n` +
+        `![Waves at \\[sunset\\]](/images/${day}/beach-1.jpg)\n`,
+    );
+    expect(content).not.toContain("photo:");
+    const [, , status] = postStatus.mock.calls[0];
+    expect(status).toMatch(/^Beach day\.\n\nBye\.($|\n\n)/);
+    expect(status).not.toContain("photo:");
+  });
+
   it("puts the photos next to index.md in a page bundle", async () => {
     row = { ...row, pathTemplate: "{slug}/index.md" };
     const { commit } = await publishPhotos(TWO);

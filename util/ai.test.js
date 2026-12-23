@@ -63,6 +63,16 @@ describe("populateWithAI", () => {
     expect(prompt).toContain("A note about things");
   });
 
+  it("sends the note without photo references", async () => {
+    const { fetch, calls } = fakeFetch();
+    const data = { note: "Bees.\n\n![hive](photo:1)\n\nHoney.", title: "", tags: "" };
+    await populateWithAI(data, { apiKey: "k" }, { fetch });
+    const prompt = calls[0].body.messages[0].content;
+    expect(prompt).toContain("Bees.\n\nHoney.");
+    expect(prompt).not.toContain("photo:");
+    expect(data.note).toBe("Bees.\n\n![hive](photo:1)\n\nHoney.");
+  });
+
   it("refuses without the user's key, even with the old env vars set, and calls nothing", async () => {
     const { fetch, calls } = fakeFetch();
     const saved = { ...process.env };

@@ -1,4 +1,5 @@
 const { OpenAI } = require("openai");
+const { stripPhotoRefs } = require("./images");
 
 // OpenRouter is the only provider. Its URL is fixed, never user-supplied, so no SSRF guard here.
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -53,7 +54,8 @@ async function populateWithAI(data, user = {}, deps = {}) {
 
   // One call returns both; only the fields the user left empty are used
   const chatCompletion = await client.openai.chat.completions.create({
-    messages: [{ role: "user", content: prompt(data.note, user.blogDescription) }],
+    // Photo references mean nothing to the model
+    messages: [{ role: "user", content: prompt(stripPhotoRefs(data.note), user.blogDescription) }],
     model: client.model,
     response_format: {
       type: "json_schema",

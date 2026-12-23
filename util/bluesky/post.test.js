@@ -82,6 +82,12 @@ describe("postRecord", () => {
     expect(postRecord({ ...note, note: exact }, LINK).text).toBe(exact);
   });
 
+  it("leaves photo references out of the text and the card", () => {
+    const record = postRecord({ ...note, note: "![a](photo:1)\n\nA note\n\n![b](photo:2)" }, LINK);
+    expect(record.text).toBe("A note");
+    expect(record.embed.external.description).toBe("A note");
+  });
+
   it("sets langs only when given", () => {
     expect(postRecord(note, LINK)).not.toHaveProperty("langs");
     expect(postRecord(note, LINK, { langs: [] })).not.toHaveProperty("langs");

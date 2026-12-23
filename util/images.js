@@ -182,17 +182,19 @@ function imageLocation(notePath, date, fileName) {
   return { path: `static/images/${datePath}/${fileName}`, src: `/images/${datePath}/${fileName}` };
 }
 
-// images: [{ buffer, alt }]. Either { error } or { files: [{ path, content, src, alt }] }, with
-// JPEG, PNG and WebP metadata stripped, ready for github.js commitFiles and imageMarkdown.
+// images: [{ buffer, alt, slot? }]. Either { error } or
+// { files: [{ path, content, src, alt, slot }] }, with JPEG, PNG and WebP metadata stripped, ready
+// for github.js commitFiles and withImages. slot is the composer's photo slot, which the body
+// references as photo:<slot>; without one it is the photo's 1-based position.
 function prepareImages(images, { notePath, date, slug }) {
   const error = imagesError(images);
   if (error) return { error };
   try {
-    const files = images.map(({ buffer, alt }, index) => {
+    const files = images.map(({ buffer, alt, slot }, index) => {
       const type = detectImageType(buffer);
       const content = STRIPPERS[type](buffer);
       const location = imageLocation(notePath, date, imageFileName(slug, index + 1, type));
-      return { ...location, content, alt: alt || "" };
+      return { ...location, content, alt: alt || "", slot: slot ?? index + 1 };
     });
     return { files };
   } catch {
@@ -208,10 +210,71 @@ function escapeAlt(alt) {
     .replace(/[\\[\]`<>]/g, "\\$&");
 }
 
-// The note's text followed by one ![alt](src) per photo
+// A reference to the composer's photo slot <n> in the body: ![any text](photo:<n>). The text in
+// the brackets is ignored: the slot's alt field is the alt text. public/javascripts/composer.js
+// mirrors this pattern, so keep the two the same.
+const PHOTO_REF_PATTERN = /!\[[^\]\n]*\]\(photo:(\d+)\)/g;
+
+const isBlank = (line) => /^[ \t]*$/.test(line);
+
+// Replaces each photo reference with markdownFor(n), or removes it when that returns null. A line
+// that held only removed references goes, and so do the extra blank lines around it: one blank
+// line is left between paragraphs, none at the start or end. Lines without a removed reference
+// are kept exactly as they were.
+function replacePhotoRefs(text, markdownFor) {
+  const source = String(text ?? "");
+  if (!source.match(PHOTO_REF_PATTERN)) return source;
+  const around = new RegExp(`([ \\t]*)${PHOTO_REF_PATTERN.source}([ \\t]*)`, "g");
+  const lines = source.split("\n").map((line) => {
+    let removed = false;
+    const replaced = line.replace(around, (match, before, n, after) => {
+      const markdown = markdownFor(Number(n));
+      if (markdown != null) return `${before}${markdown}${after}`;
+      removed = true;
+      return before && after ? " " : "";
+    });
+    return { text: replaced, removed: removed && isBlank(replaced) };
+  });
+
+  const out = [];
+  for (let i = 0; i < lines.length;) {
+    if (!lines[i].removed && !isBlank(lines[i].text)) {
+      out.push(lines[i++].text);
+      continue;
+    }
+    // A run of blank lines, some of which may have held only removed references
+    let j = i;
+    while (j < lines.length && (lines[j].removed || isBlank(lines[j].text))) j++;
+    const run = lines.slice(i, j);
+    if (!run.some((line) => line.removed)) out.push(...run.map((line) => line.text));
+    else if (i > 0 && j < lines.length && run.some((line) => !line.removed)) out.push("");
+    i = j;
+  }
+  return out.join("\n");
+}
+
+// The body as it is shared anywhere but the committed file (Mastodon, Bluesky, their counters,
+// the AI prompt): every photo reference removed, and the blank lines around it collapsed
+function stripPhotoRefs(text) {
+  return replacePhotoRefs(text, () => null);
+}
+
+const imageMarkdown = ({ alt, src }) => `![${escapeAlt(alt)}](${src})`;
+
+// The note's text with each photo:<n> reference replaced by that slot's ![alt](src), at every
+// reference; a reference to a slot without a photo is removed. Photos the text doesn't reference
+// follow it, one paragraph each. A file without a slot is in the slot of its 1-based position.
 function withImages(text, files) {
-  const images = files.map(({ alt, src }) => `![${escapeAlt(alt)}](${src})`);
-  return [text, ...images].filter(Boolean).join("\n\n");
+  const slotted = files.map((file, index) => ({ ...file, slot: file.slot ?? index + 1 }));
+  const referenced = new Set();
+  const body = replacePhotoRefs(text, (n) => {
+    const file = slotted.find(({ slot }) => slot === n);
+    if (!file) return null;
+    referenced.add(file);
+    return imageMarkdown(file);
+  });
+  const rest = slotted.filter((file) => !referenced.has(file)).map(imageMarkdown);
+  return [body, ...rest].filter(Boolean).join("\n\n");
 }
 
 module.exports = {
@@ -227,5 +290,7 @@ module.exports = {
   imageLocation,
   prepareImages,
   escapeAlt,
+  PHOTO_REF_PATTERN,
+  stripPhotoRefs,
   withImages,
 };
