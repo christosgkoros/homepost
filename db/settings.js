@@ -19,7 +19,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     async get(userId) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
-           url_template, branch, draft, ai_model, blog_description FROM settings WHERE user_id = $1`,
+           url_template, branch, draft, ai_model, blog_description, repo_last_used_at
+         FROM settings WHERE user_id = $1`,
         [userId],
       );
       if (!rows[0]) return null;
@@ -36,6 +37,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         draft: row.draft,
         aiModel: row.ai_model,
         blogDescription: row.blog_description,
+        repoLastUsedAt: row.repo_last_used_at,
       };
     },
 
@@ -61,6 +63,39 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       return rows.length > 0;
     },
 
+    // { lastUsedAt } when a key is stored, null otherwise, without decrypting it (for /account)
+    async getOpenRouterConnection(userId) {
+      const { rows } = await db().query(
+        "SELECT last_used_at FROM secrets WHERE user_id = $1 AND field = $2",
+        [String(userId), OPENROUTER_KEY_FIELD],
+      );
+      return rows[0] ? { lastUsedAt: rows[0].last_used_at } : null;
+    },
+
+    // After a suggestion made with the key
+    async markOpenRouterUsed(userId) {
+      await db().query(
+        "UPDATE secrets SET last_used_at = now() WHERE user_id = $1 AND field = $2",
+        [String(userId), OPENROUTER_KEY_FIELD],
+      );
+    },
+
+    // After a note was committed to the repo
+    async markRepoUsed(userId) {
+      await db().query("UPDATE settings SET repo_last_used_at = now() WHERE user_id = $1", [
+        userId,
+      ]);
+    },
+
+    // Disconnecting the blog from /account: the App stays installed until the user uninstalls it
+    async clearRepo(userId) {
+      await db().query(
+        `UPDATE settings SET installation_id = NULL, repo_id = NULL, repo_full_name = NULL,
+           repo_last_used_at = NULL WHERE user_id = $1`,
+        [userId],
+      );
+    },
+
     // The decrypted key, or null when none is stored
     async getOpenRouterKey(userId) {
       const { rows } = await db().query(
@@ -77,7 +112,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (user_id, field) DO UPDATE
            SET iv = EXCLUDED.iv, ciphertext = EXCLUDED.ciphertext, tag = EXCLUDED.tag,
-               key_version = EXCLUDED.key_version, updated_at = now()`,
+               key_version = EXCLUDED.key_version, updated_at = now(), last_used_at = NULL`,
         [
           String(userId),
           OPENROUTER_KEY_FIELD,

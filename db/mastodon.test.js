@@ -88,6 +88,20 @@ describe("createMastodonStore", () => {
     expect(await createMastodonStore(fakePool(), memorySecrets()).getConnection("7")).toBeNull();
   });
 
+  it("records and reads when the connection was last used", async () => {
+    const at = new Date("2026-12-20T09:15:00Z");
+    const pool = fakePool(() => [
+      { instance: "https://m.example", account_handle: "@a", last_used_at: at },
+    ]);
+    const store = createMastodonStore(pool, memorySecrets());
+    expect((await store.getConnection("7")).lastUsedAt).toBe(at);
+    await store.markUsed("7");
+    expect(pool.queries[1].sql).toBe(
+      "UPDATE mastodon_connections SET last_used_at = now() WHERE user_id = $1",
+    );
+    expect(pool.queries[1].params).toEqual(["7"]);
+  });
+
   it("deletes the connection and the token together", async () => {
     const pool = fakePool();
     await createMastodonStore(pool, memorySecrets()).deleteConnection("7");
@@ -163,11 +177,15 @@ describe.skipIf(!databaseUrl)("createMastodonStore (against Postgres)", () => {
       handle: "@me@b.example",
       token: "two",
     });
+    // Replacing the connection starts it afresh: not used yet
     expect(await store.getConnection(user.id)).toEqual({
       instance: "https://b.example",
       handle: "@me@b.example",
+      lastUsedAt: null,
     });
     expect(await store.getToken(user.id)).toBe("two");
+    await store.markUsed(user.id);
+    expect((await store.getConnection(user.id)).lastUsedAt).toBeInstanceOf(Date);
     const { rows } = await pool.query("SELECT ciphertext FROM secrets WHERE user_id = $1", [
       user.id,
     ]);

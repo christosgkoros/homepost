@@ -118,12 +118,17 @@ async function revokeMastodonToken(req) {
   return true;
 }
 
-// Revoking is best effort: the connection is deleted even when the instance can't be reached
+// Revoking is best effort: the connection is deleted even when the instance can't be reached.
+// Also used by routes/account.js.
+async function disconnectMastodon(req) {
+  if (await revokeMastodonToken(req)) {
+    await req.app.locals.mastodonStore.deleteConnection(req.user.id);
+  }
+}
+
 router.post("/disconnect", async (req, res, next) => {
   try {
-    if (await revokeMastodonToken(req)) {
-      await req.app.locals.mastodonStore.deleteConnection(req.user.id);
-    }
+    await disconnectMastodon(req);
     back(res, "disconnected");
   } catch (err) {
     next(err);
@@ -132,3 +137,4 @@ router.post("/disconnect", async (req, res, next) => {
 
 module.exports = router;
 module.exports.revokeMastodonToken = revokeMastodonToken;
+module.exports.disconnectMastodon = disconnectMastodon;

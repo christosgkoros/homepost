@@ -85,6 +85,16 @@ async function hasMastodon(req) {
   }
 }
 
+// Records when a connection was last used, for /account. The action already happened, so a
+// failure here is logged (without the error, which may quote SQL values) and swallowed.
+async function recordUse(what, mark) {
+  try {
+    await mark();
+  } catch {
+    console.error(`Recording the last use of ${what} failed`);
+  }
+}
+
 // Posts to the user's connected networks. The note is already committed, so nothing here may
 // fail the publish: a failure shows up as a failed post on the success page.
 async function shareNote(req, data, link) {
@@ -97,7 +107,11 @@ async function shareNote(req, data, link) {
     return [{ network: "Mastodon", ok: false, error: "Could not load your connection" }];
   }
   // Awaited: on Cloud Run, work left running after the response may never finish
-  return social.postEverywhere(data, link, targets);
+  const posts = await social.postEverywhere(data, link, targets);
+  if (posts.some((post) => post.network === "Mastodon" && post.ok)) {
+    await recordUse("Mastodon", () => store.markUsed(req.user.id));
+  }
+  return posts;
 }
 
 router.get("/login", limiters.signIn, function (req, res) {
@@ -144,6 +158,11 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
       const { aiModel: model, blogDescription } = req.publishing;
       const autoFilledData = await ai.populateWithAI(data, { apiKey, model, blogDescription });
+      if (apiKey) {
+        await recordUse("OpenRouter", () =>
+          req.app.locals.settings.markOpenRouterUsed(req.user.id),
+        );
+      }
       res.render("index", { ...autoFilledData, suggested: true });
     } catch (error) {
       const message = ai.errorMessage(error);
@@ -168,6 +187,7 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       console.error(error);
       return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
     }
+    await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
     // Drafts aren't on the site yet, so they get no link anywhere
     const link = settings.draft ? "" : postUrl(settings.urlTemplate, data.date, data.title);
     const posts = await shareNote(req, data, link);
