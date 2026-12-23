@@ -277,6 +277,74 @@ legend {
   display: none;
 }
 
+/* Add photo, the thumbnails, names and Remove need composer.js: without it the four plain file
+   and alt inputs show. With it (is-enhanced) the file inputs hide and only filled slots show. */
+.photo-add,
+.photo-thumb,
+.photo-name,
+.photo-remove {
+  display: none;
+}
+
+.photos.is-enhanced .photo-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+}
+
+.photos.is-enhanced [data-photo-picker],
+.photos.is-enhanced .photo input[type="file"],
+.photos.is-enhanced .photo:not(.is-filled) {
+  display: none;
+}
+
+.photos.is-enhanced .photo {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.photos.is-enhanced .photo-thumb {
+  display: block;
+  grid-row: span 2;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--field);
+}
+
+.photos.is-enhanced .photo-name {
+  display: block;
+  overflow: hidden;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photos.is-enhanced .photo-remove {
+  display: inline-flex;
+}
+
+.photos.is-enhanced .photo [data-photo-alt] {
+  grid-column: 2 / -1;
+}
+
+.photos.is-enhanced .photo-warning {
+  grid-column: 1 / -1;
+}
+
+.photo-error {
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
+.photo-error:empty {
+  display: none;
+}
+
 .optional {
   font-weight: 400;
   color: var(--muted);
@@ -422,6 +490,19 @@ textarea:focus {
 .button-primary:hover {
   background: var(--primary);
   opacity: 0.9;
+}
+
+/* A secondary action inside a form, such as Add photo and Remove */
+.button-small {
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.875rem;
+}
+
+.button-small .icon {
+  width: 18px;
+  height: 18px;
 }
 
 .button[disabled] {

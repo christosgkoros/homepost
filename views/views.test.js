@@ -322,6 +322,32 @@ describe("composer", () => {
     expect(html).toContain('src="/javascripts/composer.js"');
   });
 
+  it("labels the main field Body, still submitted as note", () => {
+    const html = render("index", { user, title: "", note: "", tags: "" });
+    expect(html).toContain('<label for="note">Body</label>');
+    expect(html).toContain('<textarea id="note" name="note"');
+    expect(html).not.toContain(">Note</label>");
+  });
+
+  it("renders the four plain photo inputs for browsers without JavaScript, and Add photo", () => {
+    const html = render("index", { user, title: "", note: "", tags: "", photoAlts: ["", "A cat"] });
+    for (const n of [1, 2, 3, 4]) {
+      expect(html).toMatch(new RegExp(`<input type="file" name="photo_${n}"[^>]*data-photo-file>`));
+      expect(html).toMatch(new RegExp(`<input type="text" name="alt_${n}"`));
+      expect(html).toContain(`aria-label="Remove photo ${n}"`);
+    }
+    expect(html).toMatch(/name="alt_2" value="A cat"/);
+    // The plain inputs aren't hidden in the markup: composer.js hides them with is-enhanced
+    expect(html).toContain('<fieldset class="field photos" data-photos data-max-photo-mb="10"');
+    expect(html).not.toContain("is-enhanced");
+    expect(html).not.toMatch(/data-photo-file[^>]*hidden/);
+    // The picker has no name, so it is never submitted; its files move into the slots
+    expect(html).toMatch(/<input type="file" multiple[^>]*data-photo-picker>/);
+    expect(html).not.toMatch(/name="[^"]*"[^>]*data-photo-picker/);
+    expect(html).toMatch(/<button class="button button-small" type="button" data-photo-add>/);
+    expect(html).toContain("Add photo</span>");
+  });
+
   it("offers only Publish, with an optional title and tags, when no AI is available", () => {
     const html = render("index", { user, title: "", note: "", tags: "" });
     expect(html).toContain("Title and tags are optional.");
