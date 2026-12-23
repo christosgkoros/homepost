@@ -1,5 +1,6 @@
-const { formatTags } = require("./formatting");
+const { formatTags, noteSlug } = require("./formatting");
 const { notePath } = require("./publishing");
+const { prepareImages, withImages } = require("./images");
 // Called through the module object so tests can replace commitFiles
 const github = require("./github");
 
@@ -35,17 +36,27 @@ ${title}  date = ${JSON.stringify(data.date.toISOString())}
 ${body}`;
 }
 
+// An error whose message is meant for the writer: a photo that was refused
+class ImageError extends Error {}
+
 // target is { repo, token, author, branch }, see github.commitFiles.
 // publishing is { contentDir, pathTemplate, frontMatter, draft }, see util/publishing.js
-// publishingSettings.
-async function publishNote(data, target, publishing) {
+// publishingSettings. images is [{ buffer, alt }]: each is checked and stripped by
+// util/images.js, linked at the end of the note, and committed with it in the same commit.
+// A refused photo throws an ImageError before anything is sent to GitHub.
+async function publishNote(data, target, publishing, images = []) {
   const { contentDir, pathTemplate, frontMatter, draft } = publishing;
+  const path = notePath(contentDir, pathTemplate, data.date, data.title, data.note);
+  const slug = noteSlug(data.title, data.note, data.date);
+  const { files = [], error } = images.length
+    ? prepareImages(images, { notePath: path, date: data.date, slug })
+    : {};
+  if (error) throw new ImageError(error);
+  const note = { ...data, note: withImages(data.note, files) };
   return github.commitFiles(
     [
-      {
-        path: notePath(contentDir, pathTemplate, data.date, data.title, data.note),
-        content: formatOutput(data, draft, frontMatter),
-      },
+      { path, content: formatOutput(note, draft, frontMatter) },
+      ...files.map((file) => ({ path: file.path, content: file.content })),
     ],
     data.title || "Add an untitled note",
     target,
@@ -55,3 +66,4 @@ async function publishNote(data, target, publishing) {
 module.exports = publishNote;
 module.exports.publishNote = publishNote;
 module.exports.formatOutput = formatOutput;
+module.exports.ImageError = ImageError;

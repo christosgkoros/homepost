@@ -20,6 +20,7 @@ const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
 const { REPO_URL } = require("../util/version");
+const { MAX_IMAGES } = require("../util/images");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -175,6 +176,19 @@ async function shareNote(req, data, link, share) {
   return posts;
 }
 
+// The composer's photo slots: photo_<n> with its alt text alt_<n> (views/index.pug)
+const PHOTO_SLOTS = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1);
+
+// [{ buffer, alt }] in slot order, from the files util/multipart.js parsed; a slot without a file
+// is skipped, and a file in no slot is ignored
+function chosenPhotos(req, text) {
+  const files = req.files || [];
+  return PHOTO_SLOTS.flatMap((n) => {
+    const file = files.find(({ field }) => field === `photo_${n}`);
+    return file ? [{ buffer: file.buffer, alt: text(`alt_${n}`) }] : [];
+  });
+}
+
 router.get("/login", limiters.signIn, function (req, res) {
   if (req.isAuthenticated()) {
     return res.redirect("/");
@@ -217,6 +231,11 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   // Every re-render below keeps the boxes the user ticked
   const share = chosenNetworks(req, res.locals.networks);
   res.locals.share = share;
+  // Every re-render keeps the alt texts, but a page can't be given its files back, so it says
+  // that the photos must be added again
+  const images = chosenPhotos(req, text);
+  res.locals.photoAlts = PHOTO_SLOTS.map((n) => text(`alt_${n}`));
+  res.locals.photosLost = images.length;
   const data = {
     // A blank title is no title: the note is untitled
     title: text("title").trim() ? text("title") : "",
@@ -267,9 +286,10 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
           branch: settings.branch,
         },
         settings,
+        images,
       );
     } catch (error) {
-      console.error(error);
+      if (!(error instanceof publishNote.ImageError)) console.error(error);
       return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
     }
     await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
@@ -282,6 +302,8 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       draft,
       postUrl: link,
       posts,
+      photos: images.length,
+      photosWithoutAlt: images.filter((image) => !image.alt.trim()).length,
     });
   }
 });

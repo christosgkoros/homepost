@@ -34,7 +34,17 @@ function button(text) {
   return element({ disabled: false, label, querySelector: () => label });
 }
 
-function composer(counterData = [], { ai = false } = {}) {
+// A photo slot: a file input, its alt text and the warning
+function photoSlot() {
+  const parts = {
+    "[data-photo-file]": element({ files: [] }),
+    "[data-photo-alt]": element(),
+    "[data-alt-warning]": element({ hidden: true }),
+  };
+  return element({ parts, querySelector: (selector) => parts[selector] });
+}
+
+function composer(counterData = [], { ai = false, photos = [] } = {}) {
   const els = {
     "#note": element(),
     "#title": element(),
@@ -49,7 +59,8 @@ function composer(counterData = [], { ai = false } = {}) {
   const form = element({
     dataset: { ai: ai ? "on" : "off" },
     querySelector: (selector) => els[selector] || null,
-    querySelectorAll: (selector) => (selector === "[data-counter]" ? counters : []),
+    querySelectorAll: (selector) =>
+      ({ "[data-counter]": counters, "[data-photo]": photos })[selector] || [],
     requestSubmit: (submitter) => submitted.push(submitter),
   });
   const document = {
@@ -130,6 +141,33 @@ describe("composer actions", () => {
     const c = composer([], { ai: true });
     c.form.listeners.keydown({ key: "Enter", metaKey: true });
     expect(c.submitted).toEqual([c.publish]);
+  });
+});
+
+describe("composer photos", () => {
+  it("warns about a chosen photo without alt text, and never stops the submit", () => {
+    const slot = photoSlot();
+    const c = composer([], { photos: [slot] });
+    const file = slot.parts["[data-photo-file]"];
+    const alt = slot.parts["[data-photo-alt]"];
+    const warning = slot.parts["[data-alt-warning]"];
+
+    file.files = [{ name: "IMG_0001.jpg" }];
+    file.listeners.change();
+    expect(warning.hidden).toBe(false);
+    expect(c.submit(c.publish)).toBe(false);
+
+    alt.value = "A cat on a wall";
+    alt.listeners.input();
+    expect(warning.hidden).toBe(true);
+
+    alt.value = " ";
+    alt.listeners.input();
+    expect(warning.hidden).toBe(false);
+
+    file.files = [];
+    file.listeners.change();
+    expect(warning.hidden).toBe(true);
   });
 });
 

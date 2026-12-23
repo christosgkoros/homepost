@@ -16,6 +16,7 @@ const { getPool } = require("./db/pool");
 const { checkSecretsConfig } = require("./util/secrets");
 const { commitInfo } = require("./util/version");
 const { csrfProtection } = require("./util/csrf");
+const { multipartForm } = require("./util/multipart");
 
 const commit = commitInfo(config.commit_sha);
 
@@ -104,6 +105,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
+app.post("/", multipartForm); //the composer's photos; before the CSRF check, which reads the body
 app.use(csrfProtection); //after the body parsers, before every route (/webhooks is above, HMAC-checked)
 
 app.use("/settings/mastodon", mastodonRouter);
