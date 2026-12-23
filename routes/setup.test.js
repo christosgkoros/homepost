@@ -134,7 +134,7 @@ describe("where notes go", () => {
   it("sends a user with no folder from the composer to the folder step, publishing nothing", async () => {
     const { app, githubApp } = buildApp({ settings: picked() });
     expect((await request(app).get("/")).headers.location).toBe("/setup/content");
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const res = await request(app)
       .post("/")
       .type("form")
@@ -216,7 +216,7 @@ describe("reconnecting", () => {
 
   it("keeps the note and publishes nothing", async () => {
     const { app, githubApp } = buildApp({ settings: cleared() });
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const res = await request(app)
       .post("/")
       .type("form")
@@ -240,7 +240,7 @@ describe("publishing", () => {
   it("commits to the chosen repo with a repo token, authored by the user", async () => {
     const settings = memorySettings({ ...connected });
     const { app, githubApp } = buildApp({ settings });
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     // The Mastodon post after publishing goes nowhere
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 500 }));
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -252,21 +252,22 @@ describe("publishing", () => {
 
     expect(res.status).toBe(200);
     expect(githubApp.repoToken).toHaveBeenCalledWith({ installationId: "99", repoId: "7" });
-    expect(commitFile.mock.calls[0][3]).toEqual({
+    expect(commitFile.mock.calls[0][2]).toEqual({
       repo: "mona/b",
       token: "ghs_repo-token",
       author: { name: "Mona", email: "42+mona@users.noreply.github.com" },
       branch: "",
     });
-    expect(commitFile.mock.calls[0][0]).toMatch(/^content\/notes\/\d{4}\/\d\d\/\d\d\/hi\.md$/);
-    expect(commitFile.mock.calls[0][1]).toMatch(/^\+\+\+\n/);
+    const [[{ path, content }]] = commitFile.mock.calls[0];
+    expect(path).toMatch(/^content\/notes\/\d{4}\/\d\d\/\d\d\/hi\.md$/);
+    expect(content).toMatch(/^\+\+\+\n/);
     vi.restoreAllMocks();
   });
 
   async function publishWith(saved) {
     const settings = memorySettings({ ...connected, ...saved });
     const { app } = buildApp({ settings });
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const postStatus = vi.fn(async () => ({ id: "1" }));
     vi.spyOn(console, "log").mockImplementation(() => {});
     app.locals.mastodonStore = {
@@ -291,7 +292,7 @@ describe("publishing", () => {
       branch: "live",
       draft: false,
     });
-    const [path, content, , target] = commitFile.mock.calls[0];
+    const [[{ path, content }], , target] = commitFile.mock.calls[0];
     expect(path).toMatch(/^blog\/posts\/\d{4}\/\d\d\/\d\d\/hello-world\.md$/);
     const year = path.split("/")[2];
     expect(content).toMatch(/^---\ntitle: "Hello world"\n/);
@@ -307,7 +308,7 @@ describe("publishing", () => {
       urlTemplate: "https://b.example/{slug}/",
       draft: true,
     });
-    expect(commitFile.mock.calls[0][1]).toContain("draft = true\n");
+    expect(commitFile.mock.calls[0][0][0].content).toContain("draft = true\n");
     expect(status).toBeUndefined();
     expect(res.text).toContain("Saved as a draft");
     expect(res.text).not.toContain("https://b.example/");

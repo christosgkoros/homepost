@@ -133,7 +133,7 @@ describe("POST / publishing", () => {
 
   beforeEach(() => {
     app.locals.githubApp = { repoToken: async () => "ghs_repo-token" };
-    vi.spyOn(github, "commitFile").mockResolvedValue({});
+    vi.spyOn(github, "commitFiles").mockResolvedValue({});
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -421,7 +421,7 @@ describe("POST / publishing", () => {
         const empty = await send("choose-6", ["Mastodon"], { note: "" });
         expect(boxes(empty)).toEqual(["Mastodon checked", "Bluesky"]);
 
-        github.commitFile.mockRejectedValueOnce(new Error("conflict"));
+        github.commitFiles.mockRejectedValueOnce(new Error("conflict"));
         const failed = await send("choose-6", [], {});
         expect(failed.text).toContain("Could not publish note");
         expect(boxes(failed)).toEqual(["Mastodon", "Bluesky"]);

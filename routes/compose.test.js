@@ -60,7 +60,7 @@ function suggest(fields = {}) {
 // Publishing with a stubbed installation token and commit; resolves to { res, commit }
 async function publish(fields) {
   const github = require("../util/github");
-  const commit = vi.spyOn(github, "commitFile").mockResolvedValue({});
+  const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
   const app = buildApp();
   app.locals.githubApp = { repoToken: async () => "ghs_token" };
   const res = await request(app)
@@ -94,7 +94,7 @@ describe("composer without AI", () => {
     expect(res.text).toContain("<h1>Published</h1>");
     expect(res.text).not.toContain("done-title");
     expect(spy).not.toHaveBeenCalled();
-    const [path, content, message] = commit.mock.calls[0];
+    const [[{ path, content }], message] = commit.mock.calls[0];
     expect(path).toMatch(/^content\/notes\/\d{4}\/\d{2}\/\d{2}\/coffee-first-then-code-\d{6}\.md$/);
     expect(content).not.toContain("title");
     expect(content).toContain("tags = []");
@@ -103,14 +103,14 @@ describe("composer without AI", () => {
 
   it("treats a blank title as no title", async () => {
     const { commit } = await publish({ note: "Hi", title: "   ", tags: "a" });
-    expect(commit.mock.calls[0][0]).toMatch(/\/hi-\d{6}\.md$/);
-    expect(commit.mock.calls[0][1]).not.toContain("title");
+    expect(commit.mock.calls[0][0][0].path).toMatch(/\/hi-\d{6}\.md$/);
+    expect(commit.mock.calls[0][0][0].content).not.toContain("title");
   });
 
   it("publishes when no action is sent (an older page)", async () => {
     const { res, commit } = await publish({ action: undefined, note: "Hi", title: "T", tags: "" });
     expect(res.text).toContain("<h1>Published</h1>");
-    expect(commit.mock.calls[0][0]).toMatch(/\/t\.md$/);
+    expect(commit.mock.calls[0][0][0].path).toMatch(/\/t\.md$/);
   });
 
   it("asks to connect OpenRouter on Suggest, calls no model and decrypts no key", async () => {
@@ -151,7 +151,7 @@ describe("saving one note as a draft", () => {
   // Publishes with Mastodon connected; resolves to { res, commit, postStatus }
   async function publishShared(fields) {
     const github = require("../util/github");
-    const commit = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
     const postStatus = vi.fn(async () => ({ id: "1", url: "https://m.example/1" }));
@@ -186,7 +186,7 @@ describe("saving one note as a draft", () => {
       shareChoice: "1",
       share: "Mastodon",
     });
-    expect(commit.mock.calls[0][1]).toContain("draft = true\n");
+    expect(commit.mock.calls[0][0][0].content).toContain("draft = true\n");
     expect(res.text).toContain("Saved as a draft");
     expect(res.text).not.toContain("Posted to");
     expect(res.text).not.toContain("View post");
@@ -201,7 +201,7 @@ describe("saving one note as a draft", () => {
       shareChoice: "1",
       share: "Mastodon",
     });
-    expect(commit.mock.calls[0][1]).toContain("draft = false\n");
+    expect(commit.mock.calls[0][0][0].content).toContain("draft = false\n");
     expect(res.text).toContain("<h1>Published</h1>");
     expect(postStatus).toHaveBeenCalledTimes(1);
   });
@@ -209,7 +209,7 @@ describe("saving one note as a draft", () => {
   it("uses the setting when the form has no draft box (an older page)", async () => {
     row = { ...row, draft: true };
     const { commit, postStatus } = await publishShared({});
-    expect(commit.mock.calls[0][1]).toContain("draft = true\n");
+    expect(commit.mock.calls[0][0][0].content).toContain("draft = true\n");
     expect(postStatus).not.toHaveBeenCalled();
   });
 
@@ -233,7 +233,7 @@ describe("saving one note as a draft", () => {
     expect(ticked((await suggest(ticks)).text)).toBe(true);
     // A failed publish
     const github = require("../util/github");
-    vi.spyOn(github, "commitFile").mockRejectedValue(new Error("conflict"));
+    vi.spyOn(github, "commitFiles").mockRejectedValue(new Error("conflict"));
     const app = buildApp();
     app.locals.githubApp = { repoToken: async () => "ghs_token" };
     const res = await request(app)
@@ -298,7 +298,7 @@ describe("composer with AI", () => {
     expect(spy).not.toHaveBeenCalled();
     expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
     // Only emoji: the slug is the time
-    expect(commit.mock.calls[0][0]).toMatch(/\/\d{2}\/\d{6}\.md$/);
+    expect(commit.mock.calls[0][0][0].path).toMatch(/\/\d{2}\/\d{6}\.md$/);
   });
 
   it("records when the user's key was last used, and a failure there doesn't fail the suggestion", async () => {
