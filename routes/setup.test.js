@@ -38,15 +38,9 @@ function memorySettings(initial) {
   };
 }
 
-function buildApp({
-  settings,
-  repos = [],
-  account = { id: 42, type: "User" },
-  folders = async () => [],
-}) {
+function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) {
   const githubApp = {
     listRepos: vi.fn(async () => repos),
-    listContentFolders: vi.fn(folders),
     getInstallationAccount: vi.fn(async () => account),
     repoToken: vi.fn(async () => "ghs_repo-token"),
   };
@@ -136,16 +130,15 @@ describe("setup", () => {
 describe("where notes go", () => {
   // Picked a repo, no folder yet
   const picked = () => memorySettings({ ...connected, contentDir: null, branch: "live" });
-  const checked = (html) => [...html.matchAll(/value="([^"]*)" checked/g)].map((m) => m[1]);
 
   it("sends a user with no folder from the composer to the folder step, publishing nothing", async () => {
     const { app, githubApp } = buildApp({ settings: picked() });
     expect((await request(app).get("/")).headers.location).toBe("/setup/content");
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Hi", title: "Hi", tags: "a", source: "" });
+      .send({ note: "Hi", title: "Hi", tags: "a" });
     expect(res.headers.location).toBe("/setup/content");
     expect(githubApp.repoToken).not.toHaveBeenCalled();
     expect(commitFile).not.toHaveBeenCalled();
@@ -159,123 +152,48 @@ describe("where notes go", () => {
     expect(res.headers.location).toBe("/setup");
   });
 
-  it("lists the content root and the repo's folders on the user's branch, the root suggested", async () => {
-    const settings = picked();
-    const { app, githubApp } = buildApp({
-      settings,
-      folders: async () => ["content/blog", "content/posts"],
-    });
+  it("asks for the folder in a text field that defaults to content, reading nothing from the repo", async () => {
+    const { app, githubApp } = buildApp({ settings: picked() });
     const res = await request(app).get("/setup/content");
     expect(res.status).toBe(200);
     expect(res.text).toContain("Where should notes go?");
-    expect(res.text).toContain('value="content/blog"');
-    expect(res.text).toContain('value="content/posts"');
-    expect(res.text).toContain("A new folder");
-    expect(res.text).toContain("(the content root)");
-    expect(res.text.indexOf('value="content"')).toBeLessThan(
-      res.text.indexOf('value="content/blog"'),
-    );
-    expect(checked(res.text)).toEqual(["content"]);
-    expect(githubApp.listContentFolders).toHaveBeenCalledWith({
-      installationId: "99",
-      repoId: "7",
-      repoFullName: "mona/b",
-      branch: "live",
-    });
+    expect(res.text).toMatch(/type="text" name="content_dir" value="content"/);
+    expect(res.text).not.toContain('type="radio"');
+    expect(Object.keys(githubApp)).not.toContain("listContentFolders");
   });
 
-  it("suggests the content root even when the repo has content/notes", async () => {
-    const { app } = buildApp({
-      settings: picked(),
-      folders: async () => ["content/notes", "content/posts"],
-    });
-    expect(checked((await request(app).get("/setup/content")).text)).toEqual(["content"]);
-  });
-
-  it("saves a picked folder and goes to the composer", async () => {
+  it("saves the typed folder without trailing slashes and goes to the composer", async () => {
     const settings = picked();
-    const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
+    const { app } = buildApp({ settings });
     const res = await request(app)
       .post("/setup/content")
       .type("form")
-      .send({ content_dir: "content/posts", content_dir_other: "" });
+      .send({ content_dir: " content/posts/ " });
     expect(res.headers.location).toBe("/");
-    expect(settings.row.contentDir).toBe("content/posts");
+    expect(settings.saveContentDir).toHaveBeenCalledWith("1", "content/posts");
     expect((await request(app).get("/")).status).toBe(200);
   });
 
-  it("saves a new folder typed in, without trailing slashes", async () => {
+  it("saves content, Hugo's content root, as is", async () => {
     const settings = picked();
-    const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
-    const res = await request(app)
-      .post("/setup/content")
-      .type("form")
-      .send({ content_dir: "_other", content_dir_other: " content/notes/ " });
-    expect(res.headers.location).toBe("/");
-    expect(settings.saveContentDir).toHaveBeenCalledWith("1", "content/notes");
+    const { app } = buildApp({ settings });
+    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
+    expect(settings.row.contentDir).toBe("content");
   });
 
   it.each([
-    ["_other", "content/../secret", "contain . or .. segments"],
-    ["_other", "", "Enter a content folder"],
-    ["/etc", "", "must be relative"],
-  ])(
-    "rejects %j / %j, re-rendering the step and saving nothing",
-    async (choice, typed, message) => {
-      const settings = picked();
-      const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
-      const res = await request(app)
-        .post("/setup/content")
-        .type("form")
-        .send({ content_dir: choice, content_dir_other: typed });
-      expect(res.status).toBe(400);
-      expect(res.text).toContain('role="alert"');
-      expect(res.text).toContain(message);
-      expect(res.text).toContain('value="content/posts"');
-      expect(settings.saveContentDir).not.toHaveBeenCalled();
-    },
-  );
-
-  it("offers the content root, suggested, when the repo has no content folder", async () => {
+    ["content/../secret", "contain . or .. segments"],
+    ["", "Enter a content folder"],
+    ["/etc", "must be relative"],
+  ])("rejects %j, re-rendering the step with it and saving nothing", async (typed, message) => {
     const settings = picked();
-    const { app } = buildApp({ settings, folders: async () => [] });
-    const res = await request(app).get("/setup/content");
-    expect(res.status).toBe(200);
-    expect(checked(res.text)).toEqual(["content"]);
-    expect(res.text).toContain("no folders under content/");
-
-    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
-    expect(settings.row.contentDir).toBe("content");
-    await request(app)
-      .post("/setup/content")
-      .type("form")
-      .send({ content_dir: "_other", content_dir_other: "content/n" });
-    expect(settings.row.contentDir).toBe("content/n");
-  });
-
-  it("still works when the listing fails, showing only a message", async () => {
-    const settings = picked();
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { app } = buildApp({
-      settings,
-      folders: async () => {
-        throw new Error("GitHub GET /repos/mona/b/contents/content failed: 500");
-      },
-    });
-    const res = await request(app).get("/setup/content");
-    expect(res.status).toBe(200);
-    expect(res.text).toMatch(/role="status">Couldn.{1,5}t read the repository/);
-    expect(res.text).not.toContain("failed: 500");
-    expect(res.text).toMatch(/name="content_dir_other"/);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("failed: 500"));
-
-    const saved = await request(app)
-      .post("/setup/content")
-      .type("form")
-      .send({ content_dir_other: "content/posts" });
-    expect(saved.headers.location).toBe("/");
-    expect(settings.row.contentDir).toBe("content/posts");
-    vi.restoreAllMocks();
+    const { app } = buildApp({ settings });
+    const res = await request(app).post("/setup/content").type("form").send({ content_dir: typed });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain('role="alert"');
+    expect(res.text).toContain(message);
+    expect(res.text).toContain(`name="content_dir" value="${typed}"`);
+    expect(settings.saveContentDir).not.toHaveBeenCalled();
   });
 });
 
@@ -298,11 +216,11 @@ describe("reconnecting", () => {
 
   it("keeps the note and publishes nothing", async () => {
     const { app, githubApp } = buildApp({ settings: cleared() });
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Unsent thought", title: "Hi", tags: "a", source: "" });
+      .send({ note: "Unsent thought", title: "Hi", tags: "a" });
     expect(res.status).toBe(200);
     expect(res.text).toContain("Reconnect your repository");
     expect(res.text).toContain("Unsent thought");
@@ -322,7 +240,7 @@ describe("publishing", () => {
   it("commits to the chosen repo with a repo token, authored by the user", async () => {
     const settings = memorySettings({ ...connected });
     const { app, githubApp } = buildApp({ settings });
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     // The Mastodon post after publishing goes nowhere
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 500 }));
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -330,25 +248,26 @@ describe("publishing", () => {
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Hi", title: "Hi", tags: "a", source: "" });
+      .send({ note: "Hi", title: "Hi", tags: "a" });
 
     expect(res.status).toBe(200);
     expect(githubApp.repoToken).toHaveBeenCalledWith({ installationId: "99", repoId: "7" });
-    expect(commitFile.mock.calls[0][3]).toEqual({
+    expect(commitFile.mock.calls[0][2]).toEqual({
       repo: "mona/b",
       token: "ghs_repo-token",
       author: { name: "Mona", email: "42+mona@users.noreply.github.com" },
       branch: "",
     });
-    expect(commitFile.mock.calls[0][0]).toMatch(/^content\/notes\/\d{4}\/\d\d\/\d\d\/hi\.md$/);
-    expect(commitFile.mock.calls[0][1]).toMatch(/^\+\+\+\n/);
+    const [[{ path, content }]] = commitFile.mock.calls[0];
+    expect(path).toMatch(/^content\/notes\/\d{4}\/\d\d\/\d\d\/hi\.md$/);
+    expect(content).toMatch(/^\+\+\+\n/);
     vi.restoreAllMocks();
   });
 
   async function publishWith(saved) {
     const settings = memorySettings({ ...connected, ...saved });
     const { app } = buildApp({ settings });
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const postStatus = vi.fn(async () => ({ id: "1" }));
     vi.spyOn(console, "log").mockImplementation(() => {});
     app.locals.mastodonStore = {
@@ -359,8 +278,8 @@ describe("publishing", () => {
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Hi there", title: "Hello world", tags: "a", source: "" });
-    const status = postStatus.mock.calls[0][2];
+      .send({ note: "Hi there", title: "Hello world", tags: "a" });
+    const status = postStatus.mock.calls[0]?.[2];
     vi.restoreAllMocks();
     return { res, commitFile, status };
   }
@@ -373,7 +292,7 @@ describe("publishing", () => {
       branch: "live",
       draft: false,
     });
-    const [path, content, , target] = commitFile.mock.calls[0];
+    const [[{ path, content }], , target] = commitFile.mock.calls[0];
     expect(path).toMatch(/^blog\/posts\/\d{4}\/\d\d\/\d\d\/hello-world\.md$/);
     const year = path.split("/")[2];
     expect(content).toMatch(/^---\ntitle: "Hello world"\n/);
@@ -384,13 +303,13 @@ describe("publishing", () => {
     expect(res.text).toContain(`href="${link}"`);
   });
 
-  it("commits drafts with draft = true and links them nowhere", async () => {
+  it("commits drafts with draft = true, links them nowhere and shares them nowhere", async () => {
     const { res, commitFile, status } = await publishWith({
       urlTemplate: "https://b.example/{slug}/",
       draft: true,
     });
-    expect(commitFile.mock.calls[0][1]).toContain("draft = true\n");
-    expect(status).toBe("Hi there");
+    expect(commitFile.mock.calls[0][0][0].content).toContain("draft = true\n");
+    expect(status).toBeUndefined();
     expect(res.text).toContain("Saved as a draft");
     expect(res.text).not.toContain("https://b.example/");
   });

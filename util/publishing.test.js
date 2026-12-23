@@ -47,15 +47,10 @@ describe("publishingSettings", () => {
   });
 });
 
-describe("content folder choice", () => {
-  it("takes the picked folder, or the typed one for another folder or no radio", () => {
-    expect(p.chosenContentDir({ content_dir: "content/posts", content_dir_other: "x" })).toBe(
-      "content/posts",
-    );
-    expect(p.chosenContentDir({ content_dir: p.OTHER_DIR, content_dir_other: " a/b// " })).toBe(
-      "a/b",
-    );
-    expect(p.chosenContentDir({ content_dir_other: "content/n" })).toBe("content/n");
+describe("content folder field", () => {
+  it("takes the typed folder, trimmed, without trailing slashes", () => {
+    expect(p.chosenContentDir({ content_dir: " content/posts/ " })).toBe("content/posts");
+    expect(p.chosenContentDir({ content_dir: "content" })).toBe("content");
     expect(p.chosenContentDir({ content_dir: ["a", "b"] })).toBe("");
     expect(p.chosenContentDir(undefined)).toBe("");
   });
@@ -66,22 +61,12 @@ describe("content folder choice", () => {
     expect(p.suggestedContentDir("")).toBe("content");
   });
 
-  it("always offers the content root first, once", () => {
-    expect(p.contentDirOptions([])).toEqual(["content"]);
-    expect(p.contentDirOptions(["content/blog", "content/posts"])).toEqual([
-      "content",
-      "content/blog",
-      "content/posts",
-    ]);
-    expect(p.contentDirOptions(["content", "content/blog"])).toEqual(["content", "content/blog"]);
-  });
-
   it("drops trailing slashes quickly, even many of them", () => {
     const start = performance.now();
-    expect(p.chosenContentDir({ content_dir_other: `a${"/".repeat(100000)}x/` })).toBe(
+    expect(p.chosenContentDir({ content_dir: `a${"/".repeat(100000)}x/` })).toBe(
       `a${"/".repeat(100000)}x`,
     );
-    expect(p.chosenContentDir({ content_dir_other: "/".repeat(100000) })).toBe("");
+    expect(p.chosenContentDir({ content_dir: "/".repeat(100000) })).toBe("");
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });
@@ -118,6 +103,14 @@ describe("notePath", () => {
     }
   });
 
+  it("names an untitled note from its first words and the time", () => {
+    const at = new Date(2026, 0, 5, 14, 30, 5);
+    expect(p.notePath("c", null, at, "", "Good morning, world")).toBe(
+      "c/2026/01/05/good-morning-world-143005.md",
+    );
+    expect(p.notePath("c", "{slug}/index.md", at, "", "🌧️")).toBe("c/143005/index.md");
+  });
+
   it("lists every preset with an example path", () => {
     expect(p.pathLayouts("blog", date).map((layout) => layout.example)).toEqual([
       "blog/2026/01/05/my-note.md",
@@ -145,6 +138,14 @@ describe("postUrl", () => {
       "https://b.example/posts/hi.html?d=05",
     );
     expect(p.postUrl("https://b.example/{title}/{slug}", date, "Hi")).toBe("https://b.example//hi");
+  });
+
+  it("uses an untitled note's slug, the same one as its file", () => {
+    const at = new Date(2026, 0, 5, 14, 30, 5);
+    const template = p.defaultUrlTemplate("https://blog.example");
+    expect(p.postUrl(template, at, "", "Good morning, world")).toBe(
+      "https://blog.example/notes/2026/01/05/good-morning-world-143005/",
+    );
   });
 
   it("returns no link without a template", () => {

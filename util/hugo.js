@@ -1,6 +1,7 @@
-const { formatTags } = require("./formatting");
+const { formatTags, noteSlug } = require("./formatting");
 const { notePath } = require("./publishing");
-// Called through the module object so tests can replace commitFile
+const { prepareImages, withImages } = require("./images");
+// Called through the module object so tests can replace commitFiles
 const github = require("./github");
 
 // JSON strings are valid YAML double-quoted scalars once the characters YAML treats as
@@ -12,39 +13,52 @@ function yamlString(text) {
   );
 }
 
-// JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines
+// JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines.
+// An untitled note has no title line.
 function formatOutput(data, isDraft, format = "toml") {
   const body = `${data.note}
-
-${data.source}
 `;
   if (format === "yaml") {
+    const title = data.title ? `title: ${yamlString(data.title)}\n` : "";
     return `---
-title: ${yamlString(data.title)}
-date: ${yamlString(data.date.toISOString())}
+${title}date: ${yamlString(data.date.toISOString())}
 tags: [${formatTags(data.tags).map(yamlString).join(", ")}]
 draft: ${isDraft}
 ---
 ${body}`;
   }
+  const title = data.title ? `  title = ${JSON.stringify(data.title)}\n` : "";
   return `+++
-  title = ${JSON.stringify(data.title)}
-  date = ${JSON.stringify(data.date.toISOString())}
+${title}  date = ${JSON.stringify(data.date.toISOString())}
   tags = ${JSON.stringify(formatTags(data.tags))}
   draft = ${isDraft}
 +++
 ${body}`;
 }
 
-// target is { repo, token, author, branch }, see github.commitFile.
+// An error whose message is meant for the writer: a photo that was refused
+class ImageError extends Error {}
+
+// target is { repo, token, author, branch }, see github.commitFiles.
 // publishing is { contentDir, pathTemplate, frontMatter, draft }, see util/publishing.js
-// publishingSettings.
-async function publishNote(data, target, publishing) {
+// publishingSettings. images is [{ buffer, alt }]: each is checked and stripped by
+// util/images.js, linked at the end of the note, and committed with it in the same commit.
+// A refused photo throws an ImageError before anything is sent to GitHub.
+async function publishNote(data, target, publishing, images = []) {
   const { contentDir, pathTemplate, frontMatter, draft } = publishing;
-  return github.commitFile(
-    notePath(contentDir, pathTemplate, data.date, data.title),
-    formatOutput(data, draft, frontMatter),
-    data.title,
+  const path = notePath(contentDir, pathTemplate, data.date, data.title, data.note);
+  const slug = noteSlug(data.title, data.note, data.date);
+  const { files = [], error } = images.length
+    ? prepareImages(images, { notePath: path, date: data.date, slug })
+    : {};
+  if (error) throw new ImageError(error);
+  const note = { ...data, note: withImages(data.note, files) };
+  return github.commitFiles(
+    [
+      { path, content: formatOutput(note, draft, frontMatter) },
+      ...files.map((file) => ({ path: file.path, content: file.content })),
+    ],
+    data.title || "Add an untitled note",
     target,
   );
 }
@@ -52,3 +66,4 @@ async function publishNote(data, target, publishing) {
 module.exports = publishNote;
 module.exports.publishNote = publishNote;
 module.exports.formatOutput = formatOutput;
+module.exports.ImageError = ImageError;

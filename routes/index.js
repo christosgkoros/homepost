@@ -12,14 +12,15 @@ const {
   pathLayouts,
   postUrl,
   suggestedContentDir,
-  contentDirOptions,
 } = require("../util/publishing");
-const { loadContentFolders } = require("./setup");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
+const { noteCounters } = require("../util/postLimits");
+const { REPO_URL } = require("../util/version");
+const { MAX_IMAGES } = require("../util/images");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -46,21 +47,26 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
+    // Every render of the composer, re-renders included, keeps this note's draft choice
+    res.locals.draft = chosenDraft(req, Boolean(req.publishing.draft));
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
-      const { title = "", note = "", tags = "", source = "" } = req.body || {};
+      const { title = "", note = "", tags = "" } = req.body || {};
       return res.render("index", {
         title,
         note,
         tags,
-        source,
         reconnectUrl: installUrl(config.github_app_slug),
       });
     }
     // Nobody publishes into a folder they didn't pick
     if (!req.publishing.contentDir) return res.redirect("/setup/content");
-    // The composer's "Mastodon shows the first 447" hint, for users who have connected it
-    res.locals.mastodon = await hasMastodon(req);
+    // The composer shows a counter for each network the user has connected
+    const networks = [];
+    if (await hasMastodon(req)) networks.push("Mastodon");
+    if (await hasBluesky(req)) networks.push("Bluesky");
+    res.locals.noteCounters = (note) => noteCounters(note, networks);
+    res.locals.networks = networks;
     next();
   } catch (err) {
     next(err);
@@ -88,6 +94,18 @@ async function hasMastodon(req) {
   }
 }
 
+// Without BLUESKY_OAUTH_PRIVATE_KEY there is no client, so nothing is posted to Bluesky
+async function hasBluesky(req) {
+  const { blueskyClientFor, blueskyStore } = req.app.locals;
+  if (!blueskyClientFor) return false;
+  try {
+    return Boolean(await blueskyStore.getConnection(req.user.id));
+  } catch (err) {
+    console.error(`Bluesky lookup failed: ${err.message}`);
+    return false;
+  }
+}
+
 // Records when a connection was last used, for /account. The action already happened, so a
 // failure here is logged (without the error, which may quote SQL values) and swallowed.
 async function recordUse(what, mark) {
@@ -106,9 +124,30 @@ async function blueskyTargets(req) {
   return social.blueskyTargets(req.user.id, { store: req.app.locals.blueskyStore, getSession });
 }
 
-// Posts to the user's connected networks. The note is already committed, so nothing here may
+// Whether this note is a draft. The composer marks its form with draftChoice and sends draft=on
+// when the box is ticked; the box starts from the draft setting. A form without the mark, and
+// the composer before anything was sent, use the setting.
+function chosenDraft(req, byDefault) {
+  if (!req.body?.draftChoice) return byDefault;
+  return req.body.draft === "on";
+}
+
+const NETWORKS = ["Mastodon", "Bluesky"];
+
+// The networks to share this note on. The composer marks its form with shareChoice and sends a
+// share value per ticked box; only networks hasRepo found connected count, so a crafted value
+// can't turn on another one. A form without the mark (no boxes were shown) shares everywhere:
+// a network the user hasn't connected has nothing to post to.
+function chosenNetworks(req, connected) {
+  if (!req.body.shareChoice) return NETWORKS;
+  const share = [].concat(req.body.share ?? []);
+  return connected.filter((network) => share.includes(network));
+}
+
+// Posts to the chosen networks the user has connected. A network that wasn't chosen is never
+// looked up, so its token isn't decrypted. The note is already committed, so nothing here may
 // fail the publish: a failure shows up as a failed post on the success page.
-async function shareNote(req, data, link) {
+async function shareNote(req, data, link, share) {
   const { mastodonStore: store, mastodonClient: client } = req.app.locals;
   const failed = [];
   // A lookup that fails is a failed post on that network only
@@ -121,16 +160,33 @@ async function shareNote(req, data, link) {
       return [];
     }
   }
-  const targets = [
-    ...(await lookup("Mastodon", () => social.userTargets(req.user.id, { store, client }))),
-    ...(await lookup("Bluesky", () => blueskyTargets(req))),
-  ];
+  const targets = [];
+  if (share.includes("Mastodon")) {
+    const mastodon = () => social.userTargets(req.user.id, { store, client });
+    targets.push(...(await lookup("Mastodon", mastodon)));
+  }
+  if (share.includes("Bluesky")) {
+    targets.push(...(await lookup("Bluesky", () => blueskyTargets(req))));
+  }
   // Awaited: on Cloud Run, work left running after the response may never finish
   const posts = [...failed, ...(await social.postEverywhere(data, link, targets))];
   if (posts.some((post) => post.network === "Mastodon" && post.ok)) {
     await recordUse("Mastodon", () => store.markUsed(req.user.id));
   }
   return posts;
+}
+
+// The composer's photo slots: photo_<n> with its alt text alt_<n> (views/index.pug)
+const PHOTO_SLOTS = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1);
+
+// [{ buffer, alt }] in slot order, from the files util/multipart.js parsed; a slot without a file
+// is skipped, and a file in no slot is ignored
+function chosenPhotos(req, text) {
+  const files = req.files || [];
+  return PHOTO_SLOTS.flatMap((n) => {
+    const file = files.find(({ field }) => field === `photo_${n}`);
+    return file ? [{ buffer: file.buffer, alt: text(`alt_${n}`) }] : [];
+  });
 }
 
 router.get("/login", limiters.signIn, function (req, res) {
@@ -144,35 +200,63 @@ router.get("/login", limiters.signIn, function (req, res) {
   });
 });
 
+// Signed-out visitors get the public landing page instead of a redirect to /login
+function landingIfSignedOut(req, res, next) {
+  if (req.isAuthenticated()) return next();
+  res.render("landing", {
+    bodyClass: "landing-page",
+    publicUrl: config.public_url,
+    sourceUrl: REPO_URL,
+    securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+  });
+}
+
+// The public privacy page, the same signed in or out
+router.get("/privacy", limiters.pages, (req, res) => {
+  res.render("privacy", {
+    pageTitle: "Privacy",
+    sourceUrl: REPO_URL,
+    securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+  });
+});
+
 /* GET home page. */
-router.get("/", limiters.pages, isAuthenticated, hasRepo, function (req, res) {
-  res.render("index", { title: "", note: "", tags: "", source: "" });
+router.get("/", limiters.pages, landingIfSignedOut, hasRepo, function (req, res) {
+  res.render("index", { title: "", note: "", tags: "", share: res.locals.networks });
 });
 
 // Route to handle form submission
 router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, async (req, res) => {
-  let date = new Date();
-
-  let data = {
-    title: req.body.title,
-    note: req.body.note,
-    date: date,
-    tags: req.body.tags,
-    source: req.body.source,
+  const text = (name) => (typeof req.body[name] === "string" ? req.body[name] : "");
+  // Every re-render below keeps the boxes the user ticked
+  const share = chosenNetworks(req, res.locals.networks);
+  res.locals.share = share;
+  // Every re-render keeps the alt texts, but a page can't be given its files back, so it says
+  // that the photos must be added again
+  const images = chosenPhotos(req, text);
+  res.locals.photoAlts = PHOTO_SLOTS.map((n) => text(`alt_${n}`));
+  res.locals.photosLost = images.length;
+  const data = {
+    // A blank title is no title: the note is untitled
+    title: text("title").trim() ? text("title") : "",
+    note: text("note"),
+    date: new Date(),
+    tags: text("tags").trim() ? text("tags") : "",
   };
 
-  if (data.source === undefined) {
-    data.note = "";
-  }
-  if (data.note === "" || data.note === undefined) {
+  // Two buttons: Suggest (only with AI) fills the empty fields, anything else publishes what is
+  // there. Title and tags are optional either way.
+  if (data.note === "") {
     res.render("index", data);
-  } else if (!data.title || !data.tags) {
-    // Without AI nothing is sent anywhere: the user fills both in
+  } else if (req.body.action === "suggest") {
+    // Without AI nothing is sent anywhere
     if (!res.locals.aiEnabled) {
-      return res.render("index", { ...data, error: "Enter a title and tags" });
+      return res.render("index", {
+        ...data,
+        error: "Connect OpenRouter in Settings to get suggestions",
+      });
     }
-    data.title = data.title || "";
-    data.tags = data.tags || "";
+    if (data.title && data.tags) return res.render("index", data);
     try {
       const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
       const { aiModel: model, blogDescription } = req.publishing;
@@ -190,7 +274,8 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     }
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
-    const settings = publishingSettings(req.publishing, config);
+    const draft = res.locals.draft;
+    const settings = { ...publishingSettings(req.publishing, config), draft };
     try {
       await publishNote(
         data,
@@ -201,21 +286,24 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
           branch: settings.branch,
         },
         settings,
+        images,
       );
     } catch (error) {
-      console.error(error);
+      if (!(error instanceof publishNote.ImageError)) console.error(error);
       return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
     }
     await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
-    // Drafts aren't on the site yet, so they get no link anywhere
-    const link = settings.draft ? "" : postUrl(settings.urlTemplate, data.date, data.title);
-    const posts = await shareNote(req, data, link);
+    // Drafts aren't on the site yet, so they get no link and aren't shared anywhere
+    const link = draft ? "" : postUrl(settings.urlTemplate, data.date, data.title, data.note);
+    const posts = draft ? [] : await shareNote(req, data, link, share);
     res.render("success", {
-      pageTitle: "Published",
+      pageTitle: draft ? "Saved as a draft" : "Published",
       published: data,
-      draft: settings.draft,
+      draft,
       postUrl: link,
       posts,
+      photos: images.length,
+      photosWithoutAlt: images.filter((image) => !image.alt.trim()).length,
     });
   }
 });
@@ -283,23 +371,13 @@ const BLUESKY_NOTICES = {
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
-// The repo's content/ folders for the folder choice; without a repo there is nothing to list
-async function contentFolders(req) {
-  if (!req.publishing.repoId) return { folders: [], listingError: RECONNECT_TO_LIST };
-  return loadContentFolders(req.app.locals.githubApp, req.publishing);
-}
-const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
-
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
-  const { folders, listingError } = await contentFolders(req);
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
-    folders: contentDirOptions(folders),
-    listingError,
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,

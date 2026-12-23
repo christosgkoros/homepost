@@ -9,7 +9,6 @@ const { publishNote, formatOutput } = require("./hugo");
 const note = {
   title: "Hello world",
   note: "A note",
-  source: "https://example.com/source",
   tags: "hugo notes",
   date: new Date("2026-01-05T09:03:00.000Z"),
 };
@@ -38,14 +37,12 @@ describe("formatOutput", () => {
   draft = false
 +++
 A note
-
-https://example.com/source
 `;
     expect(formatOutput(note, false)).toBe(expected);
     expect(formatOutput(note, false, "toml")).toBe(expected);
   });
 
-  it("writes title, date, tags and draft as front matter, then the note and source", () => {
+  it("writes title, date, tags and draft as front matter, then only the note", () => {
     const { fields, body } = frontMatter(formatOutput(note, false));
 
     expect(fields).toEqual({
@@ -54,7 +51,7 @@ https://example.com/source
       tags: '["hugo","notes"]',
       draft: "false",
     });
-    expect(body).toBe("A note\n\nhttps://example.com/source\n");
+    expect(body).toBe("A note\n");
   });
 
   it("sets the draft flag", () => {
@@ -71,6 +68,18 @@ https://example.com/source
   });
 });
 
+describe("formatOutput of an untitled note", () => {
+  it("has no title in its TOML front matter", () => {
+    expect(formatOutput({ ...note, title: "" }, false)).toBe(`+++
+  date = "2026-01-05T09:03:00.000Z"
+  tags = ["hugo","notes"]
+  draft = false
++++
+A note
+`);
+  });
+});
+
 describe("formatOutput as YAML", () => {
   it("writes the same fields between --- fences", () => {
     expect(formatOutput(note, true, "yaml")).toBe(`---
@@ -80,8 +89,6 @@ tags: ["hugo", "notes"]
 draft: true
 ---
 A note
-
-https://example.com/source
 `);
   });
 
@@ -104,6 +111,16 @@ https://example.com/source
     expect(JSON.parse(expected)).toBe(title);
   });
 
+  it("leaves the title out of an untitled note", () => {
+    expect(formatOutput({ ...note, title: "", tags: "" }, false, "yaml")).toBe(`---
+date: "2026-01-05T09:03:00.000Z"
+tags: []
+draft: false
+---
+A note
+`);
+  });
+
   it("escapes tags the same way", () => {
     const output = formatOutput({ ...note, tags: 'a"b c:d' }, false, "yaml");
     expect(output.split("\n")[3]).toBe('tags: ["a\\"b", "c:d"]');
@@ -118,7 +135,7 @@ describe("publishNote", () => {
   });
 
   it("commits the note under content/notes/YYYY/MM/DD/<slug>.md with the title as the message", async () => {
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({ ok: true });
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({ ok: true });
     const data = { ...note, title: "Don't panic: v1.0!", date: new Date(2026, 0, 5, 9, 3) };
 
     const target = { repo: "o/blog", token: "ghs_x", author: { name: "Mona", email: "m@x" } };
@@ -126,30 +143,44 @@ describe("publishNote", () => {
     await expect(publishNote(data, target, toml)).resolves.toEqual({ ok: true });
 
     expect(commitFile).toHaveBeenCalledTimes(1);
-    const [path, content, message, passedTarget] = commitFile.mock.calls[0];
+    const [files, message, passedTarget] = commitFile.mock.calls[0];
     expect(passedTarget).toBe(target);
+    expect(files).toHaveLength(1);
+    const [{ path, content }] = files;
     expect(path).toBe("content/notes/2026/01/05/dont-panic-v1-0.md");
     expect(content).toBe(formatOutput(data, false));
     expect(message).toBe("Don't panic: v1.0!");
   });
 
   it("uses the user's folder, format and draft setting", async () => {
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };
 
     await publishNote(data, {}, { contentDir: "blog/posts", frontMatter: "yaml", draft: true });
 
-    const [path, content] = commitFile.mock.calls[0];
+    const [{ path, content }] = commitFile.mock.calls[0][0];
     expect(path).toBe("blog/posts/2026/01/05/hello-world.md");
     expect(content).toBe(formatOutput(data, true, "yaml"));
   });
 
+  it("names an untitled note from its first words and the time", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const data = { ...note, title: "", note: "Rain again today", date: new Date(2026, 0, 5, 9, 3) };
+
+    await publishNote(data, {}, toml);
+
+    const [[{ path, content }], message] = commitFile.mock.calls[0];
+    expect(path).toBe("content/notes/2026/01/05/rain-again-today-090300.md");
+    expect(content).not.toContain("title");
+    expect(message).toBe("Add an untitled note");
+  });
+
   it("names the file with the user's layout", async () => {
-    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };
 
     await publishNote(data, {}, { ...toml, contentDir: "posts", pathTemplate: "{slug}/index.md" });
 
-    expect(commitFile.mock.calls[0][0]).toBe("posts/hello-world/index.md");
+    expect(commitFile.mock.calls[0][0][0].path).toBe("posts/hello-world/index.md");
   });
 });

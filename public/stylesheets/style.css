@@ -251,6 +251,32 @@ legend {
   accent-color: var(--accent);
 }
 
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.photo {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.photo input[type="file"] {
+  padding: 8px 10px;
+  font-size: 0.875rem;
+}
+
+.photo-warning {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.photo-warning[hidden] {
+  display: none;
+}
+
 .optional {
   font-weight: 400;
   color: var(--muted);
@@ -309,6 +335,23 @@ textarea:focus {
   margin-top: 6px;
   font-size: 0.8125rem;
   color: var(--muted);
+}
+
+.counters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+}
+
+.counter {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.counter.is-over {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .chips {
@@ -382,6 +425,11 @@ textarea:focus {
 }
 
 .button[disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.button.is-busy {
   cursor: progress;
   opacity: 0.7;
 }
@@ -486,6 +534,65 @@ kbd {
 .fineprint {
   margin: 18px 0 0;
   font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* Landing page */
+
+.landing {
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.landing-hero {
+  padding: 32px 0 8px;
+  text-align: center;
+}
+
+.landing-hero .lede {
+  margin: 10px auto 28px;
+  max-width: 420px;
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+
+.landing-hero .button-github {
+  max-width: 320px;
+}
+
+.landing-section {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.landing-section h2 {
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+}
+
+.landing-steps,
+.landing-list {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.landing-steps li,
+.landing-list li {
+  margin-bottom: 10px;
+}
+
+.landing-note {
+  color: var(--muted);
+}
+
+.landing-faq dt {
+  margin-top: 14px;
+  font-weight: 600;
+}
+
+.landing-faq dd {
+  margin: 4px 0 0;
   color: var(--muted);
 }
 

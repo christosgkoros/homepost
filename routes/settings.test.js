@@ -16,12 +16,10 @@ const app = require("../app");
 const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
 let settingsRow;
 let updates;
-let listContentFolders;
 const realGitHubApp = app.locals.githubApp;
 
 beforeEach(() => {
-  listContentFolders = vi.fn(async () => []);
-  app.locals.githubApp = { listContentFolders };
+  app.locals.githubApp = {}; //the settings page makes no GitHub calls
   settingsRow = {
     installation_id: "7",
     repo_id: "8",
@@ -108,9 +106,10 @@ describe("/settings", () => {
     config.hugo_host = host;
     expect(res.status).toBe(200);
     expect(res.text).toContain("<title>Settings · Homepost</title>");
-    expect(res.text).toMatch(/value="content" checked/);
+    expect(res.text).toMatch(/name="content_dir" value="content"/);
     expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
     expect(res.text).toMatch(/value="toml" checked/);
+    expect(res.text).toContain("Save new notes as drafts by default");
     expect(res.text).toMatch(/<input type="hidden" name="_csrf" value="[\w-]{43}">/);
     expect(res.text).toContain('<a class="link-button" href="/settings">Settings</a>');
   });
@@ -205,70 +204,29 @@ describe("/settings", () => {
     expect(updates).toEqual([]);
   });
 
-  describe("content folder choice", () => {
-    const checked = (html) => [...html.matchAll(/value="([^"]*)" checked/g)].map((m) => m[1]);
-
-    it("lists the repo's folders and keeps the saved one selected", async () => {
+  describe("content folder", () => {
+    it("is a text field with the saved folder, and lists nothing from the repo", async () => {
       settingsRow.content_dir = "content/posts";
-      settingsRow.branch = "live";
-      listContentFolders.mockResolvedValue(["content/blog", "content/posts"]);
       const res = await request(signedIn()).get("/settings");
       expect(res.status).toBe(200);
-      expect(res.text).toContain('value="content/blog"');
-      expect(res.text).toContain("Another folder");
-      expect(checked(res.text)).toContain("content/posts");
-      expect(checked(res.text)).not.toContain("_other");
-      expect(listContentFolders).toHaveBeenCalledWith({
-        installationId: "7",
-        repoId: "8",
-        repoFullName: "mona/blog",
-        branch: "live",
-      });
+      expect(res.text).toMatch(/type="text" name="content_dir" value="content\/posts"/);
+      expect(res.text).not.toContain('type="radio" name="content_dir"');
     });
 
-    it("keeps a saved folder that doesn't exist yet, as another folder", async () => {
-      settingsRow.content_dir = "content/later";
-      listContentFolders.mockResolvedValue(["content/blog"]);
+    it("defaults to content, Hugo's content root, for a NULL folder", async () => {
       const res = await request(signedIn()).get("/settings");
-      expect(checked(res.text)).toContain("_other");
-      expect(res.text).toMatch(/name="content_dir_other" value="content\/later"/);
+      expect(res.text).toMatch(/name="content_dir" value="content"/);
     });
 
-    it("suggests the content root for a NULL folder, listed before the repo's folders", async () => {
-      listContentFolders.mockResolvedValue(["content/blog"]);
-      const res = await request(signedIn()).get("/settings");
-      expect(checked(res.text).filter((v) => v.startsWith("content") || v === "_other")).toEqual([
-        "content",
-      ]);
-      expect(res.text).toContain('value="content/blog"');
+    it("saves the typed folder without trailing slashes", async () => {
+      await save({ ...VALID, content_dir: "content/new/" });
+      expect(updates.map((params) => params[1])).toEqual(["content/new"]);
     });
 
-    it("saves a listed folder or a typed one", async () => {
-      listContentFolders.mockResolvedValue(["content/blog"]);
-      await save({ ...VALID, content_dir: "content/blog" });
-      await save({ ...VALID, content_dir: "_other", content_dir_other: "content/new/" });
-      expect(updates.map((params) => params[1])).toEqual(["content/blog", "content/new"]);
-    });
-
-    it("still offers the content root and a typed folder when the listing fails", async () => {
-      settingsRow.content_dir = "content/posts";
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      listContentFolders.mockRejectedValue(new Error("GitHub GET /x failed: 502"));
-      const res = await request(signedIn()).get("/settings");
-      expect(res.status).toBe(200);
-      expect(res.text).toMatch(/Couldn.{1,5}t read the repository/);
-      expect(res.text).not.toContain("502");
-      expect(res.text).toContain('value="content"');
-      expect(checked(res.text)).toContain("_other");
-      expect(res.text).toMatch(/name="content_dir_other" value="content\/posts"/);
-    });
-
-    it("re-renders a typed invalid folder with the choices", async () => {
-      listContentFolders.mockResolvedValue(["content/blog"]);
-      const res = await save({ ...VALID, content_dir: "_other", content_dir_other: "a/../b" });
+    it("re-renders an invalid folder in the field", async () => {
+      const res = await save({ ...VALID, content_dir: "a/../b" });
       expect(res.status).toBe(400);
-      expect(res.text).toContain('value="content/blog"');
-      expect(res.text).toMatch(/name="content_dir_other" value="a\/..\/b"/);
+      expect(res.text).toMatch(/name="content_dir" value="a\/..\/b"/);
       expect(updates).toEqual([]);
     });
   });

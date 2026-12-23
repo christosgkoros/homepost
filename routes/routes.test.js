@@ -129,11 +129,11 @@ describe("POST / publishing", () => {
       .post("/")
       .set("x-test-user", user)
       .type("form")
-      .send({ title: "Hello world", note: "A note", tags: "a", source: "" });
+      .send({ title: "Hello world", note: "A note", tags: "a" });
 
   beforeEach(() => {
     app.locals.githubApp = { repoToken: async () => "ghs_repo-token" };
-    vi.spyOn(github, "commitFile").mockResolvedValue({});
+    vi.spyOn(github, "commitFiles").mockResolvedValue({});
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -318,6 +318,116 @@ describe("POST / publishing", () => {
       expect(res.text).toContain("post to Bluesky: Could not load your connection");
       expect(res.text).not.toContain("database down");
     });
+
+    describe("choosing where to share", () => {
+      // The composer's form: the shareChoice mark and one share value per ticked box
+      const send = (user, share, fields = {}) => {
+        const body = new URLSearchParams({ title: "Hello", note: "A note", tags: "a", ...fields });
+        body.append("shareChoice", "1");
+        for (const network of share) body.append("share", network);
+        return request(app).post("/").set("x-test-user", user).type("form").send(body.toString());
+      };
+      const boxes = (res) =>
+        [...res.text.matchAll(/<input type="checkbox" name="share" value="(\w+)"( checked)?/g)].map(
+          (m) => `${m[1]}${m[2] ? " checked" : ""}`,
+        );
+
+      let client;
+      let restore;
+      function connectBoth(user) {
+        connect({ [user]: { connection, token: "token-m" } });
+        client = mastodonClient(async () => ({ url: "https://mastodon.example/@me/1" }));
+        connectBluesky();
+        const clientFor = app.locals.blueskyClientFor;
+        restore = vi.fn();
+        app.locals.blueskyClientFor = async (...args) => {
+          const bsky = await clientFor(...args);
+          return { restore: (...a) => (restore(...a), bsky.restore(...a)) };
+        };
+      }
+
+      it("shows a ticked box per connected network, and none without connections", async () => {
+        connectBoth("choose-1");
+        const both = await request(app).get("/").set("x-test-user", "choose-1");
+        expect(boxes(both)).toEqual(["Mastodon checked", "Bluesky checked"]);
+        expect(both.text).toContain("Share on Mastodon");
+        expect(both.text).toContain("Share on Bluesky");
+
+        app.locals.blueskyStore.getConnection = async () => null;
+        const mastodonOnly = await request(app).get("/").set("x-test-user", "choose-1");
+        expect(boxes(mastodonOnly)).toEqual(["Mastodon checked"]);
+
+        app.locals.mastodonStore = noMastodon;
+        const none = await request(app).get("/").set("x-test-user", "choose-1");
+        expect(boxes(none)).toEqual([]);
+        expect(none.text).not.toContain("shareChoice");
+      });
+
+      it("shares on every ticked network", async () => {
+        connectBoth("choose-2");
+        const res = await send("choose-2", ["Mastodon", "Bluesky"]);
+        expect(res.text).toContain("Posted to Mastodon");
+        expect(res.text).toContain("Posted to Bluesky");
+        expect(client.postStatus).toHaveBeenCalledOnce();
+        expect(createRecord).toHaveBeenCalledOnce();
+      });
+
+      it("leaves an unticked network alone, without reading its token", async () => {
+        connectBoth("choose-3");
+        const onlyMastodon = await send("choose-3", ["Mastodon"]);
+        expect(onlyMastodon.text).toContain("Posted to Mastodon");
+        expect(onlyMastodon.text).not.toContain("Bluesky");
+        expect(restore).not.toHaveBeenCalled();
+        expect(createRecord).not.toHaveBeenCalled();
+
+        app.locals.mastodonStore.getToken.mockClear();
+        const onlyBluesky = await send("choose-3", ["Bluesky"]);
+        expect(onlyBluesky.text).toContain("Posted to Bluesky");
+        expect(onlyBluesky.text).not.toContain("Mastodon");
+        expect(app.locals.mastodonStore.getToken).not.toHaveBeenCalled();
+        expect(client.postStatus).toHaveBeenCalledOnce(); // the first publish only
+      });
+
+      it("shares nowhere with no box ticked", async () => {
+        connectBoth("choose-4");
+        const res = await send("choose-4", []);
+        expect(res.text).toContain("<h1>Published</h1>");
+        expect(res.text).toContain("Committed to the blog repository");
+        expect(res.text).not.toContain("Posted to");
+        expect(res.text).not.toContain("post to");
+        expect(app.locals.mastodonStore.getToken).not.toHaveBeenCalled();
+        expect(restore).not.toHaveBeenCalled();
+      });
+
+      it("can't turn on a network the user hasn't connected", async () => {
+        connectBoth("choose-5");
+        const blueskyConnection = vi.fn(async () => null);
+        app.locals.blueskyStore.getConnection = blueskyConnection;
+        const res = await send("choose-5", ["Mastodon", "Bluesky", "Twitter"]);
+        expect(res.text).toContain("Posted to Mastodon");
+        expect(res.text).not.toContain("Bluesky");
+        expect(res.text).not.toContain("Twitter");
+        expect(blueskyConnection).toHaveBeenCalledOnce(); // the composer's check only
+        expect(restore).not.toHaveBeenCalled();
+      });
+
+      it("keeps the ticked boxes when the composer renders again", async () => {
+        connectBoth("choose-6");
+        // No AI: Suggest asks to connect OpenRouter
+        const suggested = await send("choose-6", ["Bluesky"], { action: "suggest" });
+        expect(suggested.text).toContain("Connect OpenRouter");
+        expect(boxes(suggested)).toEqual(["Mastodon", "Bluesky checked"]);
+
+        const empty = await send("choose-6", ["Mastodon"], { note: "" });
+        expect(boxes(empty)).toEqual(["Mastodon checked", "Bluesky"]);
+
+        github.commitFiles.mockRejectedValueOnce(new Error("conflict"));
+        const failed = await send("choose-6", [], {});
+        expect(failed.text).toContain("Could not publish note");
+        expect(boxes(failed)).toEqual(["Mastodon", "Bluesky"]);
+        expect(client.postStatus).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it("posts nothing for a user with no connection", async () => {
@@ -334,21 +444,132 @@ describe("POST / publishing", () => {
   });
 });
 
-describe("composer Mastodon hint", () => {
+describe("composer network counters", () => {
   afterEach(() => {
     app.locals.mastodonStore = noMastodon;
+    delete app.locals.blueskyStore;
+    delete app.locals.blueskyClientFor;
   });
 
-  it("shows the 447-character hint only to users who connected Mastodon", async () => {
-    app.locals.mastodonStore = {
-      getConnection: async (id) => (id === "hinted" ? { instance: "https://m.example" } : null),
+  const connectedTo = (ids) => ({
+    getConnection: async (id) => (ids.includes(id) ? { instance: "https://m.example" } : null),
+  });
+  const counters = (res) => [...res.text.matchAll(/data-counter="(\w+)"/g)].map((m) => m[1]);
+
+  it("shows a counter for each network the user connected", async () => {
+    app.locals.mastodonStore = connectedTo(["both", "mastodon"]);
+    app.locals.blueskyStore = connectedTo(["both", "bluesky"]);
+    app.locals.blueskyClientFor = async () => ({});
+
+    const get = (id) => request(app).get("/").set("x-test-user", id);
+    const [both, mastodon, bluesky, none] = await Promise.all(
+      ["both", "mastodon", "bluesky", "none"].map(get),
+    );
+
+    expect(counters(both)).toEqual(["Mastodon", "Bluesky"]);
+    expect(both.text).toContain("Mastodon 0 / 450");
+    expect(both.text).toContain("Bluesky 0 / 300");
+    expect(counters(mastodon)).toEqual(["Mastodon"]);
+    expect(counters(bluesky)).toEqual(["Bluesky"]);
+    expect(none.status).toBe(200);
+    expect(counters(none)).toEqual([]);
+    expect(none.text).toContain("0 characters");
+  });
+
+  it("shows no Bluesky counter without a Bluesky client, or when the lookup fails", async () => {
+    app.locals.blueskyStore = connectedTo(["someone"]);
+    const noClient = await request(app).get("/").set("x-test-user", "someone");
+    expect(counters(noClient)).toEqual([]);
+
+    app.locals.blueskyClientFor = async () => ({});
+    app.locals.blueskyStore = {
+      getConnection: async () => {
+        throw new Error("database down");
+      },
     };
+    const failed = await request(app).get("/").set("x-test-user", "someone");
+    expect(failed.status).toBe(200);
+    expect(counters(failed)).toEqual([]);
+  });
 
-    const connected = await request(app).get("/").set("x-test-user", "hinted");
-    const notConnected = await request(app).get("/").set("x-test-user", "plain");
+  it("counts the note it renders back after a suggestion", async () => {
+    app.locals.mastodonStore = connectedTo(["writer"]);
+    const res = await request(app)
+      .post("/")
+      .set("x-test-user", "writer")
+      .type("form")
+      .send({ note: "x".repeat(451), title: "", tags: "", action: "suggest" });
+    expect(res.text).toContain("Mastodon 451 / 450 · will be shortened");
+  });
+});
 
-    expect(connected.text).toContain("Mastodon shows the first 447");
-    expect(notConnected.status).toBe(200);
-    expect(notConnected.text).not.toContain("Mastodon shows the first 447");
+describe("GET /privacy", () => {
+  it("is public: signed-out visitors get the page, not a redirect", async () => {
+    const res = await request(app).get("/privacy");
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("text/html");
+    expect(res.text).toContain("<title>Privacy · Homepost</title>");
+    expect(res.text).toContain("<h2>What is stored</h2>");
+    expect(res.text).toContain('href="https://github.com/christosgkoros/homepost/issues"');
+    expect(res.text).toContain('<a href="/privacy">Privacy</a>');
+    expect(res.text).not.toContain("topbar");
+  });
+
+  it("renders for signed-in users too", async () => {
+    const res = await request(app).get("/privacy").set("x-test-user", "u1");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h2>Deleting your data</h2>");
+  });
+});
+
+describe("GET /", () => {
+  const config = require("../config");
+  const realPublicUrl = config.public_url;
+  afterEach(() => {
+    config.public_url = realPublicUrl;
+  });
+
+  const LEDE = "Post from your phone to your own Hugo site, then to Mastodon and Bluesky.";
+
+  it("shows signed-out visitors the landing page", async () => {
+    const res = await request(app).get("/");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Homepost</h1>");
+    expect(res.text).toContain(LEDE);
+    expect(res.text).toContain('href="/auth/github"');
+    expect(res.text).toContain('href="#how-it-works"');
+    expect(res.text).toContain('href="https://github.com/christosgkoros/homepost"');
+    expect(res.text).not.toContain('name="note"');
+  });
+
+  it("still shows signed-in users the composer", async () => {
+    const res = await request(app).get("/").set("x-test-user", "u1");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('name="note"');
+    expect(res.text).not.toContain("How it works");
+  });
+
+  it("still sends signed-out visitors of other pages to /login", async () => {
+    const res = await request(app).get("/settings");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+  });
+
+  it("renders the meta tags, with og:url only when PUBLIC_URL is set", async () => {
+    config.public_url = "";
+    const without = (await request(app).get("/")).text;
+    expect(without).toContain("<title>Homepost</title>");
+    expect(without).toContain(`<meta name="description" content="${LEDE}">`);
+    expect(without).toContain('<meta property="og:title" content="Homepost">');
+    expect(without).toContain(`<meta property="og:description" content="${LEDE}">`);
+    expect(without).toContain('<meta property="og:type" content="website">');
+    expect(without).toContain('<meta name="twitter:card" content="summary">');
+    expect(without).not.toContain("og:url");
+    expect(without).not.toContain('rel="canonical"');
+
+    config.public_url = "https://homepost.site";
+    const withUrl = (await request(app).get("/")).text;
+    expect(withUrl).toContain('<meta property="og:url" content="https://homepost.site/">');
+    expect(withUrl).toContain('<link rel="canonical" href="https://homepost.site/">');
   });
 });

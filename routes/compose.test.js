@@ -8,6 +8,8 @@ const request = require("supertest");
 const config = require("../config");
 const ai = require("../util/ai");
 const indexRouter = require("./index");
+const { rateLimit } = require("express-rate-limit");
+const { multipartForm } = require("../util/multipart");
 
 let row;
 let settings;
@@ -39,6 +41,8 @@ function buildApp() {
   app.set("view engine", "pug");
   app.locals.settings = settings;
   app.locals.mastodonStore = { getConnection: async () => null };
+  // Generous, so it never bites; the app's real limits are in util/rateLimit.js
+  app.use(rateLimit({ windowMs: 60_000, limit: 10_000 }));
   app.use(express.urlencoded({ extended: false }));
   const id = `compose-${userCount++}`;
   app.use((req, res, next) => {
@@ -46,15 +50,29 @@ function buildApp() {
     req.isAuthenticated = () => true;
     next();
   });
+  app.post("/", multipartForm);
   app.use("/", indexRouter);
   return app;
 }
 
-function suggest() {
+function suggest(fields = {}) {
   return request(buildApp())
     .post("/")
     .type("form")
-    .send({ note: "A note", title: "", tags: "", source: "" });
+    .send({ note: "A note", title: "", tags: "", action: "suggest", ...fields });
+}
+
+// Publishing with a stubbed installation token and commit; resolves to { res, commit }
+async function publish(fields) {
+  const github = require("../util/github");
+  const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+  const app = buildApp();
+  app.locals.githubApp = { repoToken: async () => "ghs_token" };
+  const res = await request(app)
+    .post("/")
+    .type("form")
+    .send({ action: "publish", ...fields });
+  return { res, commit };
 }
 
 function fakeSuggestion() {
@@ -64,20 +82,47 @@ function fakeSuggestion() {
 }
 
 describe("composer without AI", () => {
-  it("requires a title and tags and offers Publish", async () => {
+  it("offers only Publish, with the title and tags optional", async () => {
     const res = await request(buildApp()).get("/");
     expect(res.status).toBe(200);
     expect(res.text).toContain('data-ai="off"');
-    expect(res.text).toContain("Add a title and tags, then publish.");
-    expect(res.text).toMatch(/name="title" value=""[^>]*required/);
+    expect(res.text).toContain("Title and tags are optional.");
+    expect(res.text).not.toMatch(/name="title"[^>]*required/);
+    expect(res.text).not.toContain("data-suggest");
     expect(res.text).toContain(">Publish</span>");
   });
 
-  it("re-renders with 'Enter a title and tags', calls no model and decrypts no key", async () => {
+  it("publishes an untitled note without tags, with its slug from the first words", async () => {
+    const spy = fakeSuggestion();
+    const { res, commit } = await publish({ note: "Coffee first, then code", title: "", tags: "" });
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).not.toContain("done-title");
+    expect(spy).not.toHaveBeenCalled();
+    const [[{ path, content }], message] = commit.mock.calls[0];
+    expect(path).toMatch(/^content\/notes\/\d{4}\/\d{2}\/\d{2}\/coffee-first-then-code-\d{6}\.md$/);
+    expect(content).not.toContain("title");
+    expect(content).toContain("tags = []");
+    expect(message).toBe("Add an untitled note");
+  });
+
+  it("treats a blank title as no title", async () => {
+    const { commit } = await publish({ note: "Hi", title: "   ", tags: "a" });
+    expect(commit.mock.calls[0][0][0].path).toMatch(/\/hi-\d{6}\.md$/);
+    expect(commit.mock.calls[0][0][0].content).not.toContain("title");
+  });
+
+  it("publishes when no action is sent (an older page)", async () => {
+    const { res, commit } = await publish({ action: undefined, note: "Hi", title: "T", tags: "" });
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(commit.mock.calls[0][0][0].path).toMatch(/\/t\.md$/);
+  });
+
+  it("asks to connect OpenRouter on Suggest, calls no model and decrypts no key", async () => {
     const spy = fakeSuggestion();
     const res = await suggest();
     expect(res.status).toBe(200);
-    expect(res.text).toContain("Enter a title and tags");
+    expect(res.text).toContain("Connect OpenRouter in Settings to get suggestions");
     expect(res.text).toContain("A note</textarea>");
     expect(spy).not.toHaveBeenCalled();
     expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
@@ -104,6 +149,107 @@ describe("composer without AI", () => {
   });
 });
 
+describe("saving one note as a draft", () => {
+  const box = /<input[^>]*name="draft"[^>]*>/;
+  const ticked = (html) => / checked/.test(html.match(box)[0]);
+
+  // Publishes with Mastodon connected; resolves to { res, commit, postStatus }
+  async function publishShared(fields) {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const postStatus = vi.fn(async () => ({ id: "1", url: "https://m.example/1" }));
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    app.locals.mastodonStore = {
+      getConnection: vi.fn(async () => ({ instance: "https://m.example", handle: "@m" })),
+      getToken: vi.fn(async () => "t"),
+      markUsed: async () => {},
+    };
+    app.locals.mastodonClient = { postStatus };
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ action: "publish", note: "Hi there", title: "Hello", tags: "", ...fields });
+    return { res, commit, postStatus, store: app.locals.mastodonStore };
+  }
+
+  it("starts the box from the draft setting", async () => {
+    expect(ticked((await request(buildApp()).get("/")).text)).toBe(false);
+    row = { ...row, draft: true };
+    const res = await request(buildApp()).get("/");
+    expect(ticked(res.text)).toBe(true);
+    expect(res.text).toContain("Save as draft");
+    expect(res.text).toContain('name="draftChoice"');
+  });
+
+  it("saves a ticked note as a draft against the setting, and shares it nowhere", async () => {
+    const { res, commit, postStatus, store } = await publishShared({
+      draftChoice: "1",
+      draft: "on",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    expect(commit.mock.calls[0][0][0].content).toContain("draft = true\n");
+    expect(res.text).toContain("Saved as a draft");
+    expect(res.text).not.toContain("Posted to");
+    expect(res.text).not.toContain("View post");
+    expect(postStatus).not.toHaveBeenCalled();
+    expect(store.getToken).not.toHaveBeenCalled();
+  });
+
+  it("publishes an unticked note when drafts are the default", async () => {
+    row = { ...row, draft: true };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    expect(commit.mock.calls[0][0][0].content).toContain("draft = false\n");
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(postStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the setting when the form has no draft box (an older page)", async () => {
+    row = { ...row, draft: true };
+    const { commit, postStatus } = await publishShared({});
+    expect(commit.mock.calls[0][0][0].content).toContain("draft = true\n");
+    expect(postStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps the choice through every re-render", async () => {
+    row = { ...row, draft: true };
+    const unticked = { draftChoice: "1" };
+    const ticks = { draftChoice: "1", draft: "on" };
+    // No AI: Suggest asks to connect OpenRouter
+    expect(ticked((await suggest(unticked)).text)).toBe(false);
+    row = { ...row, draft: false };
+    expect(ticked((await suggest(ticks)).text)).toBe(true);
+    // An empty note
+    expect(ticked((await suggest({ ...ticks, note: "" })).text)).toBe(true);
+    // A suggestion, and a failed one
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    fakeSuggestion();
+    expect(ticked((await suggest(ticks)).text)).toBe(true);
+    ai.populateWithAI.mockRejectedValue(new Error("No credits"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(ticked((await suggest(ticks)).text)).toBe(true);
+    // A failed publish
+    const github = require("../util/github");
+    vi.spyOn(github, "commitFiles").mockRejectedValue(new Error("conflict"));
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ action: "publish", note: "Hi", ...ticks });
+    expect(res.text).toContain("Could not publish note");
+    expect(ticked(res.text)).toBe(true);
+  });
+});
+
 describe("composer with AI", () => {
   it("suggests with the user's OpenRouter key, model and blog description", async () => {
     row = { ...row, aiModel: "anthropic/claude-x", blogDescription: "bees" };
@@ -123,6 +269,41 @@ describe("composer with AI", () => {
       model: "anthropic/claude-x",
       blogDescription: "bees",
     });
+  });
+
+  it("Suggest fills only the empty field", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    // The real populateWithAI keeps what the user typed; the stub mirrors it
+    vi.spyOn(ai, "populateWithAI").mockImplementation(async (data) => ({
+      ...data,
+      tags: data.tags || "ai",
+    }));
+    const res = await suggest({ title: "Mine" });
+    expect(res.text).toContain('value="Mine"');
+    expect(res.text).toContain('value="ai"');
+    expect(ai.populateWithAI.mock.calls[0][0]).toMatchObject({ title: "Mine", tags: "" });
+  });
+
+  it("Suggest with both fields filled in calls no model and publishes nothing", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    const spy = fakeSuggestion();
+    const res = await suggest({ title: "Mine", tags: "a" });
+    expect(res.text).toContain('value="Mine"');
+    expect(res.text).not.toContain("Published");
+    expect(spy).not.toHaveBeenCalled();
+    expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
+  });
+
+  it("Publish with AI connected publishes an untitled note without asking for suggestions", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    const spy = fakeSuggestion();
+    const { res, commit } = await publish({ note: "🎉🎉", title: "", tags: "" });
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(spy).not.toHaveBeenCalled();
+    expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
+    // Only emoji: the slug is the time
+    expect(commit.mock.calls[0][0][0].path).toMatch(/\/\d{2}\/\d{6}\.md$/);
   });
 
   it("records when the user's key was last used, and a failure there doesn't fail the suggestion", async () => {
@@ -163,5 +344,131 @@ describe("composer with AI", () => {
     expect(res.text).toContain("Could not generate title/tags: Incorrect API key provided");
     expect(log).toHaveBeenCalledWith("AI suggestion failed: Incorrect API key provided");
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret response body");
+  });
+});
+
+describe("photos", () => {
+  const seg = (marker, payload) => {
+    const body = Buffer.from(payload);
+    return Buffer.concat([Buffer.from([0xff, marker, 0, body.length + 2]), body]);
+  };
+  // A JPEG with an EXIF block that holds a location, and a PNG
+  const JPEG = Buffer.concat([
+    Buffer.from([0xff, 0xd8]),
+    seg(0xe1, "Exif\0\0GPS 37.97N 23.72E"),
+    seg(0xda, [1, 1, 0, 0, 63, 0]),
+    Buffer.from([0x12, 0xff, 0xd9]),
+  ]);
+  // A well-formed PNG (signature, IHDR, IEND), as util/images.js walks its chunks; CRCs aren't
+  // checked there, so they are zero
+  const chunk = (type, data = []) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    return Buffer.concat([length, Buffer.from(type), Buffer.from(data), Buffer.alloc(4)]);
+  };
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]),
+    chunk("IEND"),
+  ]);
+
+  // A multipart composer post; photos is [[slot, buffer, alt]]
+  function send(app, fields, photos = []) {
+    const req = request(app).post("/");
+    for (const [name, value] of Object.entries(fields)) req.field(name, value);
+    for (const [slot, buffer, alt] of photos) {
+      req.attach(`photo_${slot}`, buffer, "IMG_0001.HEIC");
+      req.field(`alt_${slot}`, alt);
+    }
+    return req;
+  }
+
+  async function publishPhotos(photos, fields = {}) {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const all = { action: "publish", note: "Beach day", title: "Beach", ...fields };
+    const res = await send(app, all, photos);
+    return { res, commit };
+  }
+
+  const TWO = [
+    [1, JPEG, "Waves at [sunset]"],
+    [3, PNG, ""],
+  ];
+
+  it("commits the note and two photos in one commit, by date under static/images", async () => {
+    const { res, commit } = await publishPhotos(TWO);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("with 2 photos");
+    expect(res.text).toContain("1 photo has no alt text");
+    expect(commit).toHaveBeenCalledTimes(1);
+    const [files, message] = commit.mock.calls[0];
+    expect(message).toBe("Beach");
+    const [note, jpeg, png] = files;
+    const day = note.path.match(/^content\/notes\/(\d{4}\/\d{2}\/\d{2})\/beach\.md$/)[1];
+    expect(jpeg.path).toBe(`static/images/${day}/beach-1.jpg`);
+    expect(png.path).toBe(`static/images/${day}/beach-2.png`);
+    expect(note.content).toContain(
+      `Beach day\n\n![Waves at \\[sunset\\]](/images/${day}/beach-1.jpg)\n\n![](/images/${day}/beach-2.png)\n`,
+    );
+    // EXIF and its location are gone; the PNG is as uploaded
+    expect(jpeg.content.includes("GPS")).toBe(false);
+    expect(jpeg.content.subarray(0, 2).equals(Buffer.from([0xff, 0xd8]))).toBe(true);
+    expect(png.content.equals(PNG)).toBe(true);
+  });
+
+  it("puts the photos next to index.md in a page bundle", async () => {
+    row = { ...row, pathTemplate: "{slug}/index.md" };
+    const { commit } = await publishPhotos(TWO);
+    const [note, jpeg, png] = commit.mock.calls[0][0];
+    expect(note.path).toBe("content/notes/beach/index.md");
+    expect(jpeg.path).toBe("content/notes/beach/beach-1.jpg");
+    expect(png.path).toBe("content/notes/beach/beach-2.png");
+    expect(note.content).toContain("![Waves at \\[sunset\\]](beach-1.jpg)\n\n![](beach-2.png)\n");
+  });
+
+  it("refuses a file that isn't a photo, whatever it is called, and commits nothing", async () => {
+    const pdf = Buffer.from("%PDF-1.7 renamed");
+    const { res, commit } = await publishPhotos([[1, pdf, "A receipt"]]);
+    expect(commit).not.toHaveBeenCalled();
+    expect(res.text).toContain(
+      "Could not publish note: Photos must be JPEG, PNG, WebP or GIF files.",
+    );
+    expect(res.text).toContain("Beach day</textarea>");
+    expect(res.text).toContain("Add it again before you publish");
+    expect(res.text).toContain('value="A receipt"');
+  });
+
+  it("says on a suggestion re-render that the photos must be added again, keeping the alt texts", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    fakeSuggestion();
+    const res = await send(buildApp(), { action: "suggest", note: "Beach day" }, TWO);
+    expect(res.text).toContain('value="Suggested"');
+    expect(res.text).toContain("Your 2 photos weren't kept. Add them again before you publish.");
+    expect(res.text).toContain('name="alt_1" value="Waves at [sunset]"');
+  });
+
+  it("publishes a multipart note without photos exactly as a urlencoded one", async () => {
+    vi.useFakeTimers({ now: new Date("2026-03-04T05:06:07Z"), toFake: ["Date"] });
+    try {
+      const fields = { note: "Coffee\r\nfirst", title: "Morning", tags: "a b" };
+      const plain = await publish(fields);
+      const { commit } = await publishPhotos([], fields);
+      expect(commit.mock.calls.at(-1)[0]).toEqual(plain.commit.mock.calls[0][0]);
+      expect(commit.mock.calls.at(-1)[0]).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the photo slots and no photo notice on the plain composer", async () => {
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toContain('enctype="multipart/form-data"');
+    expect(page.text).toContain('name="photo_4"');
+    expect(page.text).not.toContain('name="photo_5"');
+    expect(page.text).not.toContain("kept. Add");
   });
 });

@@ -29,6 +29,14 @@ describe("sessionOptions", () => {
     expect(http.headers["set-cookie"][0]).not.toMatch(/; Secure/);
   });
 
+  // views/privacy.pug names the cookie and says it lasts until the browser closes
+  it("uses the default connect.sid name and a browser-session cookie", () => {
+    const options = sessionOptions({ secret: "s", production: true });
+    expect(options.name).toBeUndefined();
+    expect(options.cookie.maxAge).toBeUndefined();
+    expect(options.cookie.expires).toBeUndefined();
+  });
+
   it("marks the cookie secure in production", () => {
     expect(sessionOptions({ secret: "s", production: true }).cookie.secure).toBe(true);
   });

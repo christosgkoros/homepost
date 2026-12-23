@@ -30,19 +30,26 @@ describe("footer", () => {
 
   it("always links SECURITY.md, signed in or not", () => {
     expect(render("login", {})).toContain(securityLink);
-    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).toContain(
-      securityLink,
-    );
+    expect(render("index", { user, note: "", title: "", tags: "" })).toContain(securityLink);
     expect(render("login", { commit: commitInfo(sha) })).toContain(
-      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
+      `<footer class="site-footer">${securityLink} · ${privacyLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
+    );
+  });
+
+  const privacyLink = '<a href="/privacy">Privacy</a>';
+
+  it("links the privacy page next to Source and Security on every page", () => {
+    expect(render("login", {})).toContain(`${securityLink} · ${privacyLink}`);
+    expect(render("index", { user, note: "", title: "", tags: "" })).toContain(privacyLink);
+    const sourceUrl = "https://github.com/christosgkoros/homepost";
+    expect(render("landing", { sourceUrl })).toContain(
+      `<a href="${sourceUrl}">Source on GitHub</a> · ${securityLink} · ${privacyLink}`,
     );
   });
 
   it("shows no commit link without a SHA", () => {
     expect(render("login", { commit: commitInfo("") })).not.toContain("/commit/");
-    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).not.toContain(
-      "/commit/",
-    );
+    expect(render("index", { user, note: "", title: "", tags: "" })).not.toContain("/commit/");
   });
 
   it("shows no commit link for a bad value", () => {
@@ -52,12 +59,82 @@ describe("footer", () => {
   });
 });
 
+describe("login", () => {
+  it("leads with the blog, not AI", () => {
+    const html = render("login", {});
+    expect(html).toContain(
+      '<p class="lede">Post from your phone to your own Hugo site, then to Mastodon and Bluesky.</p>',
+    );
+    expect(html).not.toContain("AI");
+    expect(html).toContain('href="/auth/github"');
+  });
+});
+
+describe("landing", () => {
+  it("has its sections in order and the source link in the footer", () => {
+    const sourceUrl = "https://github.com/christosgkoros/homepost";
+    const html = render("landing", {
+      sourceUrl,
+      securityUrl: `${sourceUrl}/blob/main/SECURITY.md`,
+    });
+    const order = [
+      "<h1>Homepost</h1>",
+      "<h2>How it works</h2>",
+      "<h2>Why Homepost</h2>",
+      "<h2>What it can access</h2>",
+      "<h2>What you need</h2>",
+      "<h2>FAQ</h2>",
+      '<footer class="site-footer">',
+    ].map((marker) => html.indexOf(marker));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain(`<a href="${sourceUrl}">Source on GitHub</a> · `);
+    expect(html).toContain(`<a href="${sourceUrl}#readme">README</a>`);
+    expect(html).not.toContain("<script");
+  });
+});
+
+describe("privacy", () => {
+  const sourceUrl = "https://github.com/christosgkoros/homepost";
+  const securityUrl = `${sourceUrl}/blob/main/SECURITY.md`;
+  const html = render("privacy", { sourceUrl, securityUrl });
+
+  it("has a last-updated date and its sections in order", () => {
+    const order = [
+      "<h1>Privacy</h1>",
+      "Last updated: ",
+      "<h2>What is stored</h2>",
+      "<h2>What is not stored</h2>",
+      "<h2>How secrets are protected</h2>",
+      "<h2>Cookies</h2>",
+      "<h2>Who else sees data</h2>",
+      "<h2>Logs</h2>",
+      "<h2>Deleting your data</h2>",
+      "<h2>Contact</h2>",
+      "<h2>Changes</h2>",
+      '<footer class="site-footer">',
+    ].map((marker) => html.indexOf(marker));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toMatch(/Last updated: \d{1,2} \w+ \d{4}/);
+  });
+
+  it("links SECURITY.md, the account page, issues and its own history, with no scripts", () => {
+    expect(html).toContain(`<a href="${securityUrl}">SECURITY.md</a>`);
+    expect(html).toContain('<a href="/account">account page</a>');
+    expect(html).toContain(`<a href="${sourceUrl}/issues">issue on GitHub</a>`);
+    expect(html).toContain(`<a href="${sourceUrl}/commits/main/views/privacy.pug">`);
+    expect(html).toContain("<code>connect.sid</code>");
+    expect(html).not.toContain("<script");
+  });
+});
+
 describe("layout", () => {
   it("shows the account bar only when signed in", () => {
     const signedOut = render("login", {});
     expect(signedOut).not.toContain("topbar");
 
-    const signedIn = render("index", { user, note: "", title: "", tags: "", source: "" });
+    const signedIn = render("index", { user, note: "", title: "", tags: "" });
     expect(signedIn).toContain('<header class="topbar">');
     expect(signedIn).toContain('<span class="account-email">octocat</span>');
     expect(signedIn).toContain('src="https://example.com/me.png"');
@@ -94,50 +171,113 @@ describe("login", () => {
 
 describe("composer", () => {
   it("renders an empty composer with AI available", () => {
-    const empty = { title: "", note: "", tags: "", source: "" };
+    const empty = { title: "", note: "", tags: "" };
     const html = render("index", { user, aiEnabled: true, ...empty });
-    expect(html).toContain("Leave the title or tags empty");
+    expect(html).toContain("Title and tags are optional. AI can suggest");
     expect(html).toContain('data-ai="on"');
     expect(html).toContain("0 characters");
     expect(html).toContain("autofocus");
+    // Two actions: Publish (first, so Enter publishes) and Suggest, enabled while a field is empty
+    expect(html).toMatch(/value="publish" data-publish>.*value="suggest" data-suggest>/s);
     expect(html).toContain("Suggest title &amp; tags");
+    expect(html).toContain(">Publish</span>");
     expect(html).not.toContain("badge");
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).toContain('src="/javascripts/composer.js"');
   });
 
-  it("requires a title and tags and offers Publish when no AI is available", () => {
-    const html = render("index", { user, title: "", note: "", tags: "", source: "" });
-    expect(html).toContain("Add a title and tags, then publish.");
+  it("offers only Publish, with an optional title and tags, when no AI is available", () => {
+    const html = render("index", { user, title: "", note: "", tags: "" });
+    expect(html).toContain("Title and tags are optional.");
     expect(html).toContain('data-ai="off"');
-    expect(html).toMatch(/name="title" value=""[^>]*required/);
-    expect(html).toMatch(/name="tags" value=""[^>]*required/);
-    expect(html).not.toContain("Suggested by AI");
+    expect(html).not.toMatch(/name="title"[^>]*required/);
+    expect(html).not.toMatch(/name="tags"[^>]*required/);
+    expect(html).not.toContain("data-suggest");
     expect(html).not.toContain("Suggest title &amp; tags");
     expect(html).toContain(">Publish</span>");
+  });
+
+  it("disables Suggest once the title and tags are both filled in", () => {
+    const filled = render("index", { user, aiEnabled: true, note: "n", title: "T", tags: "a" });
+    expect(filled).toMatch(/data-suggest disabled/);
+    expect(filled).not.toMatch(/data-publish[^>]*disabled/);
+    const half = render("index", { user, aiEnabled: true, note: "n", title: "T", tags: "" });
+    expect(half).not.toMatch(/data-suggest disabled/);
   });
 
   it("renders the suggestion state with escaped values", () => {
     const html = render("index", {
       user,
-      mastodon: true,
       suggested: true,
       note: "Hello <b>world</b>",
       title: 'A "quoted" title',
       tags: "apis ai",
-      source: "https://example.com/a?b=1&c=2",
     });
     expect(html).toContain("Review the suggestions");
     expect(html.match(/class="badge"/g)).toHaveLength(2);
     expect(html).toContain("Hello &lt;b&gt;world&lt;/b&gt;</textarea>");
     expect(html).toContain('value="A &quot;quoted&quot; title"');
     expect(html).toContain('value="apis ai"');
-    expect(html).toContain('value="https://example.com/a?b=1&amp;c=2"');
+    expect(html).not.toContain('name="source"');
     expect(html).toContain("18 characters");
-    expect(html).toContain("data-mastodon");
     expect(html).not.toContain("autofocus");
     expect(html).toContain(">Publish</span>");
+  });
+
+  describe("network counters", () => {
+    const { noteCounters, MASTODON_LIMIT, BLUESKY_LIMIT } = require("../util/postLimits");
+    const compose = (note, networks) =>
+      render("index", {
+        user,
+        title: "",
+        tags: "",
+        note,
+        noteCounters: (text) => noteCounters(text, networks),
+      });
+
+    it("shows only the plain count with no network connected", () => {
+      const html = compose("Hello", []);
+      expect(html).toContain("5 characters");
+      expect(html).not.toContain("data-counter");
+      expect(html).not.toContain("Mastodon");
+      expect(html).not.toContain("Bluesky");
+    });
+
+    it("shows only the plain count when the page has no counters (reconnect)", () => {
+      const html = render("index", { user, title: "", tags: "", note: "Hello" });
+      expect(html).toContain("5 characters");
+      expect(html).not.toContain("data-counter");
+    });
+
+    it("shows a Mastodon counter with the server's limit", () => {
+      const html = compose("Hello", ["Mastodon"]);
+      expect(html).toContain("5 characters");
+      expect(html).toContain(`Mastodon 5 / ${MASTODON_LIMIT}`);
+      expect(html).toContain(`data-limit="${MASTODON_LIMIT}"`);
+      expect(html).toContain('data-unit="characters"');
+      expect(html).not.toContain("Bluesky");
+      expect(html).not.toContain("will be shortened");
+    });
+
+    it("shows both counters, counting emoji as one grapheme on Bluesky", () => {
+      const html = compose("👍🏽 ok", ["Mastodon", "Bluesky"]);
+      expect(html).toContain(`Mastodon 7 / ${MASTODON_LIMIT}`);
+      expect(html).toContain(`Bluesky 4 / ${BLUESKY_LIMIT}`);
+      expect(html).toContain(`data-limit="${BLUESKY_LIMIT}"`);
+      expect(html).toContain('data-unit="graphemes"');
+      expect(html).not.toContain("is-over");
+    });
+
+    it("warns on each network the note is over, without blocking publishing", () => {
+      const html = compose("a".repeat(BLUESKY_LIMIT + 1), ["Mastodon", "Bluesky"]);
+      expect(html).toContain(`Mastodon ${BLUESKY_LIMIT + 1} / ${MASTODON_LIMIT}</span>`);
+      expect(html).toContain(
+        `Bluesky ${BLUESKY_LIMIT + 1} / ${BLUESKY_LIMIT} · will be shortened</span>`,
+      );
+      expect(html.match(/is-over/g)).toHaveLength(1);
+      expect(html).not.toMatch(/data-submit[^>]*disabled/);
+    });
   });
 
   it("shows an error", () => {
@@ -146,7 +286,6 @@ describe("composer", () => {
       note: "n",
       title: "",
       tags: "",
-      source: "",
       error: "Could not publish",
     });
     expect(html).toContain('<div class="alert" role="alert">Could not publish</div>');
@@ -187,6 +326,18 @@ describe("success", () => {
     expect(html).toContain("Saved as a draft");
     expect(html).not.toContain("View post");
     expect(html).not.toContain("Posted to");
+  });
+
+  it("renders an untitled note without an empty title line", () => {
+    const html = render("success", {
+      published: { title: "", note: "Just a thought" },
+      postUrl: "https://blog.example.com/notes/just-a-thought-093000/",
+      posts: [{ network: "Mastodon", ok: true }],
+    });
+    expect(html).toContain("<h1>Published</h1>");
+    expect(html).not.toContain("done-title");
+    expect(html).toContain("<li>Posted to Mastodon</li>");
+    expect(html).toContain('href="https://blog.example.com/notes/just-a-thought-093000/"');
   });
 });
 

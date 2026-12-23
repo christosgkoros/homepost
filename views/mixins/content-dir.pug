@@ -1,24 +1,7 @@
-//- The content folder choice, parsed by util/publishing.js chosenContentDir: Hugo's content
-//- root and the repo's folders under it (util/publishing.js contentDirOptions) as radio buttons,
-//- plus one for a typed folder. A value that isn't listed selects the typed folder.
-mixin contentDirChoice(folders, value, listingError, otherLabel)
-  if listingError
-    p.muted(role="status")= listingError
-  - const typed = Boolean(value) && !folders.includes(value)
-  fieldset.field
-    legend Content folder
-    each folder in folders
-      label.choice
-        input(type="radio" name="content_dir" value=folder checked=value === folder required)
-        |  #{folder}
-        if folder === "content"
-          span.muted  (the content root)
-    label.choice
-      input#content_dir_typed(type="radio" name="content_dir" value="_other" checked=typed required)
-      |  #{otherLabel}
-    input(type="text" name="content_dir_other" value=typed ? value : "" aria-label=otherLabel autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="content/posts")
+//- The content folder field, parsed by util/publishing.js chosenContentDir
+mixin contentDirField(value)
+  .field
+    label(for="content_dir") Content folder
+    input#content_dir(type="text" name="content_dir" value=value required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="content")
     .field-meta
-      if folders.length === 1 && !listingError
-        span The repository has no folders under content/ yet. Relative to the repository root.
-      else
-        span Relative to the repository root.
+      span Relative to the repository root. Hugo keeps pages in content; use a folder inside it, such as content/posts, to keep notes in one section.
