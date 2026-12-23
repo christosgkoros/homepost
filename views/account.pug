@@ -1,0 +1,103 @@
+extends layout
+
+mixin lastUsed(at)
+  if at
+    - const iso = new Date(at).toISOString()
+    p.muted Last used: #[time(datetime=iso)= iso.slice(0, 16).replace('T', ' ') + ' UTC']
+  else
+    p.muted Last used: never
+
+mixin disconnect(name)
+  form(action=`/account/${name}/disconnect` method="POST")
+    input(type="hidden" name="_csrf" value=csrfToken)
+    .composer-actions
+      button.button(type="submit") Disconnect
+
+block content
+  .composer-head
+    h1 Account
+    p.muted Everything this service is connected to for you.
+
+  if notice
+    p.muted(role="status")= notice
+
+  section.composer#repo(aria-labelledby="repo-title")
+    .composer-head
+      h2#repo-title Blog repository
+    if repo
+      p
+        | Publishing to
+        |
+        strong= repo.fullName
+        |  through the Homepost GitHub App.
+      if repo.permissions
+        p.muted
+          | App permissions:
+          |
+          each permission, i in repo.permissions
+            if i
+              | ,
+              |
+            code= permission
+      else
+        p.muted The App's permissions couldn't be loaded from GitHub just now.
+      +lastUsed(repo.lastUsedAt)
+      .field-meta
+        span
+          | Disconnecting forgets the repository here. The App keeps its access until you uninstall it in
+          |
+          a(href=installationsUrl rel="noopener noreferrer" target="_blank") your GitHub installations
+          | .
+      +disconnect("repo")
+    else
+      p Not connected.
+      .composer-actions
+        a.button(href="/setup") Connect a repository
+
+  section.composer#mastodon(aria-labelledby="mastodon-title")
+    .composer-head
+      h2#mastodon-title Mastodon
+    if mastodon
+      p
+        | Connected as
+        |
+        strong= mastodon.handle
+        |  with the scope
+        |
+        code= mastodon.scope
+        | .
+      +lastUsed(mastodon.lastUsedAt)
+      +disconnect("mastodon")
+    else
+      p Not connected.
+      .composer-actions
+        a.button(href="/settings#mastodon") Connect on Settings
+
+  section.composer#openrouter(aria-labelledby="openrouter-title")
+    .composer-head
+      h2#openrouter-title OpenRouter
+    if openrouter
+      p
+        | Connected, suggesting with
+        |
+        code= openrouter.model
+        | .
+      +lastUsed(openrouter.lastUsedAt)
+      .field-meta
+        span
+          | Disconnecting deletes the key here. It can only be revoked on OpenRouter, in
+          |
+          a(href="https://openrouter.ai/settings/keys" rel="noopener noreferrer" target="_blank") your API keys
+          | .
+      +disconnect("openrouter")
+    else
+      p Not connected.
+      .composer-actions
+        a.button(href="/settings#ai") Connect on Settings
+
+  section.composer#delete(aria-labelledby="delete-title")
+    .composer-head
+      h2#delete-title Delete account
+      p.muted Revoke your connections and delete everything this service holds about you.
+    .composer-actions
+      a.button(href="/account/delete") Delete account

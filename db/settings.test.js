@@ -133,7 +133,48 @@ describe("createSettings", () => {
     expect(pool.queries[0].params).toEqual(["1"]);
   });
 
+  it("records when the repo was last used, and forgets the repo with it on disconnect", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.markRepoUsed("1");
+    await settings.clearRepo("1");
+    expect(pool.queries[0].sql).toBe(
+      "UPDATE settings SET repo_last_used_at = now() WHERE user_id = $1",
+    );
+    expect(pool.queries[1].sql).toMatch(
+      /installation_id = NULL, repo_id = NULL, repo_full_name = NULL,\s+repo_last_used_at = NULL WHERE user_id = \$1/,
+    );
+    expect(pool.queries.map((q) => q.params)).toEqual([["1"], ["1"]]);
+
+    const at = new Date("2026-12-20T09:15:00Z");
+    expect(
+      (await createSettings(fakePool([{ repo_last_used_at: at }])).get("1")).repoLastUsedAt,
+    ).toBe(at);
+  });
+
   describe("OpenRouter key", () => {
+    it("says when a stored key was last used without decrypting it, and records use", async () => {
+      const at = new Date("2026-12-20T09:15:00Z");
+      const stored = fakePool([{ last_used_at: at }]);
+      const settings = createSettings(stored, null); //any decryption attempt would throw
+      expect(await settings.getOpenRouterConnection(7)).toEqual({ lastUsedAt: at });
+      await settings.markOpenRouterUsed(7);
+      expect(stored.queries[1].sql).toBe(
+        "UPDATE secrets SET last_used_at = now() WHERE user_id = $1 AND field = $2",
+      );
+      expect(stored.queries.map((q) => q.params)).toEqual([
+        ["7", OPENROUTER_KEY_FIELD],
+        ["7", OPENROUTER_KEY_FIELD],
+      ]);
+      expect(await createSettings(fakePool(), null).getOpenRouterConnection(7)).toBeNull();
+    });
+
+    it("forgets the last use when a new key replaces the old one", async () => {
+      const pool = fakePool();
+      await createSettings(pool, memorySecrets()).saveOpenRouterKey("7", "sk-or-plain");
+      expect(pool.queries[0].sql).toMatch(/updated_at = now\(\), last_used_at = NULL/);
+    });
+
     it("stores only ciphertext and round-trips it", async () => {
       const secrets = memorySecrets();
       const writer = fakePool();

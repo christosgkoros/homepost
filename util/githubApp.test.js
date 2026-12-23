@@ -49,7 +49,11 @@ function mockGitHub({ expiresIn = 60 * 60 * 1000, now }) {
       return Response.json({ repositories: [{ id: 7, full_name: "mona/blog", private: true }] });
     }
     if (url === "https://api.github.com/app/installations/99") {
-      return Response.json({ id: 99, account: { id: 42, login: "mona", type: "User" } });
+      return Response.json({
+        id: 99,
+        account: { id: 42, login: "mona", type: "User" },
+        permissions: { contents: "write", metadata: "read" },
+      });
     }
     return new Response("nope", { status: options.method === "POST" ? 422 : 404 });
   });
@@ -100,6 +104,10 @@ describe("createGitHubApp", () => {
     expect(await app.listRepos("99")).toEqual([{ id: 7, fullName: "mona/blog" }]);
     expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer ghs_1");
     expect(await app.getInstallationAccount("99")).toEqual({ id: 42, type: "User" });
+    expect(await app.getInstallationPermissions("99")).toEqual({
+      contents: "write",
+      metadata: "read",
+    });
   });
 
   describe("listContentFolders", () => {
