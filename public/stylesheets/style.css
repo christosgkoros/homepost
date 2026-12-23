@@ -544,26 +544,343 @@ kbd {
   margin: 0 auto;
 }
 
-.landing-hero {
-  padding: 32px 0 8px;
-  text-align: center;
-}
-
-.landing-hero .lede {
-  margin: 10px auto 28px;
-  max-width: 420px;
-  font-size: 1.125rem;
-  color: var(--muted);
-}
-
-.landing-hero .button-github {
-  max-width: 320px;
-}
-
 .landing-section {
   margin-top: 36px;
   padding-top: 28px;
   border-top: 1px solid var(--line);
+}
+
+/* The landing page itself (body.landing-page) gets a wider frame of full-width bands that
+   alternate --bg and --surface; the privacy page reuses .landing and keeps the narrow column. */
+
+.landing-page .topbar {
+  max-width: 1112px;
+}
+
+.landing-page .main {
+  max-width: none;
+  padding: 0 0 32px;
+}
+
+.landing-page .landing {
+  max-width: none;
+}
+
+.landing-page .landing > section {
+  margin: 0;
+  padding: 72px max(16px, calc((100% - 1080px) / 2));
+  border: 0;
+}
+
+.landing-page .landing-section:nth-of-type(even) {
+  background: var(--surface);
+}
+
+.landing-page .landing-section > * {
+  max-width: 680px;
+}
+
+.landing-hero {
+  display: grid;
+  gap: 48px;
+  align-items: center;
+  overflow-x: clip;
+}
+
+.landing-page .landing > .landing-hero {
+  padding-top: 40px;
+}
+
+.landing-hero > * {
+  min-width: 0;
+}
+
+@media (min-width: 861px) {
+  .landing-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 56px;
+  }
+  .landing-page .landing > .landing-hero {
+    padding-top: 64px;
+    padding-bottom: 96px;
+  }
+}
+
+.landing-hero h1 {
+  font-size: clamp(2rem, 1.4rem + 2.4vw, 3rem);
+  line-height: 1.12;
+}
+
+.landing-hero .lede {
+  margin: 18px 0 28px;
+  max-width: 34em;
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+/* The one primary action on the page */
+.landing-hero .button-github {
+  width: auto;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.landing-hero .button-github:hover {
+  background: var(--primary);
+  opacity: 0.9;
+}
+
+.hero-secondary {
+  padding: 6px 2px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line);
+}
+
+.hero-secondary:hover {
+  text-decoration-color: currentColor;
+}
+
+.hero-fineprint {
+  margin: 16px 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* Hero picture: phone, then the post on your site, then the network copies. Sizes are in em
+   so the whole picture scales with its font size. */
+
+.hero-art {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 9.5em 3em minmax(0, 1fr);
+  grid-template-areas:
+    "phone link site"
+    "phone link posts";
+  row-gap: 1.6em;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  font-size: clamp(9px, 2.5vw, 13px);
+  line-height: 1.4;
+}
+
+.hero-art::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -10% -4%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--accent) 24%, transparent),
+    transparent
+  );
+}
+
+.hero-phone {
+  grid-area: phone;
+  align-self: center;
+  padding: 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 1.6em;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.hero-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7em;
+  min-height: 19em;
+  padding: 1.4em 0.7em 0.8em;
+  border-radius: 1.2em;
+  background: var(--bg);
+}
+
+.hero-note {
+  padding: 0.6em;
+  border: 1px solid var(--line);
+  border-radius: 0.6em;
+  background: var(--field);
+}
+
+.hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+}
+
+.hero-chip {
+  padding: 0.1em 0.6em;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 0.9em;
+}
+
+.hero-chip::before {
+  content: "#";
+  color: var(--muted);
+}
+
+.hero-publish {
+  margin-top: auto;
+  padding: 0.5em;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-weight: 600;
+  text-align: center;
+}
+
+.hero-link {
+  grid-area: link;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  color: var(--accent);
+}
+
+.hero-site,
+.hero-post {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.hero-site {
+  grid-area: site;
+  overflow: hidden;
+  border-radius: 0.8em;
+}
+
+.hero-site-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.5em 0.8em;
+  border-bottom: 1px solid var(--line);
+  background: var(--field);
+}
+
+.hero-dots {
+  display: flex;
+  gap: 0.3em;
+}
+
+.hero-dots span {
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.hero-url {
+  flex: 1;
+  min-width: 0;
+  padding: 0.1em 0.7em;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.hero-site-body {
+  padding: 0.9em 1.1em 1.1em;
+}
+
+.hero-date {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.hero-text {
+  margin: 0.3em 0 0;
+  font-family: var(--serif);
+  font-size: 1.2em;
+  line-height: 1.35;
+}
+
+.hero-posts {
+  grid-area: posts;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8em;
+}
+
+.hero-post {
+  position: relative;
+  padding: 0.7em;
+  border-radius: 0.7em;
+  animation: hero-rise 0.6s ease-out 0.3s both;
+}
+
+.hero-post + .hero-post {
+  animation-delay: 0.5s;
+}
+
+/* The dashed line up to the post on your site */
+.hero-post::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  height: 1.6em;
+  border-left: 2px dashed var(--accent);
+}
+
+.hero-post-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.hero-post-head svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.hero-post p {
+  margin: 0.4em 0;
+}
+
+.hero-preview {
+  display: block;
+  overflow: hidden;
+  padding: 0.3em 0.5em;
+  border-left: 3px solid var(--accent);
+  border-radius: 0.3em;
+  background: var(--field);
+  color: var(--muted);
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.6em);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-post {
+    animation: none !important;
+  }
 }
 
 .landing-section h2 {
