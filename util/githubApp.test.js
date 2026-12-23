@@ -102,6 +102,97 @@ describe("createGitHubApp", () => {
     expect(await app.getInstallationAccount("99")).toEqual({ id: 42, type: "User" });
   });
 
+  describe("listContentFolders", () => {
+    const target = { installationId: "99", repoId: "7", repoFullName: "mona/blog", branch: "" };
+
+    function contentsApi(response) {
+      return vi.fn(async (url) => {
+        if (url.endsWith("/access_tokens")) {
+          return Response.json({ token: "ghs_read", expires_at: new Date().toISOString() });
+        }
+        return typeof response === "function" ? response(url) : response.clone();
+      });
+    }
+
+    it("returns only directories, sorted by name, with a contents:read token for the repo", async () => {
+      const fetch = contentsApi(
+        Response.json([
+          { name: "posts", type: "dir" },
+          { name: "_index.md", type: "file" },
+          { name: "about", type: "dir" },
+          { name: "link", type: "symlink" },
+          { name: "Blog", type: "dir" },
+        ]),
+      );
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+
+      expect(await app.listContentFolders(target)).toEqual([
+        "content/Blog",
+        "content/about",
+        "content/posts",
+      ]);
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+        repository_ids: [7],
+        permissions: { contents: "read" },
+      });
+      const [url, options] = fetch.mock.calls[1];
+      expect(url).toBe("https://api.github.com/repos/mona/blog/contents/content");
+      expect(options.headers.Authorization).toBe("Bearer ghs_read");
+      expect(options.redirect).toBe("error");
+    });
+
+    it("reads the user's branch", async () => {
+      const fetch = contentsApi(Response.json([]));
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+      await app.listContentFolders({ ...target, branch: "live/site" });
+      expect(fetch.mock.calls[1][0]).toBe(
+        "https://api.github.com/repos/mona/blog/contents/content?ref=live%2Fsite",
+      );
+    });
+
+    it("returns at most 100 folders", async () => {
+      const dirs = Array.from({ length: 150 }, (_, i) => ({
+        name: `d${String(i).padStart(3, "0")}`,
+        type: "dir",
+      }));
+      const app = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: contentsApi(Response.json(dirs)),
+      });
+      const folders = await app.listContentFolders(target);
+      expect(folders).toHaveLength(100);
+      expect(folders[0]).toBe("content/d000");
+      expect(folders[99]).toBe("content/d099");
+    });
+
+    it("returns [] when there is no content/ folder, or it is a file", async () => {
+      const missing = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: contentsApi(new Response("Not Found", { status: 404 })),
+      });
+      expect(await missing.listContentFolders(target)).toEqual([]);
+      const file = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: contentsApi(Response.json({ name: "content", type: "file" })),
+      });
+      expect(await file.listContentFolders(target)).toEqual([]);
+    });
+
+    it("fails with the status only, never the body or token", async () => {
+      const app = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: contentsApi(new Response("secret body ghs_read", { status: 500 })),
+      });
+      const err = await app.listContentFolders(target).catch((e) => e);
+      expect(err.message).toBe("GitHub GET /repos/mona/blog/contents/content failed: 500");
+      expect(err.status).toBe(500);
+    });
+  });
+
   it("reports failures with the status only", async () => {
     const fetch = mockGitHub({ now: Date.now });
     const app = createGitHubApp({ appId: 1, privateKey, fetch });

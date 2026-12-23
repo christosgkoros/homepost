@@ -11,7 +11,10 @@ const {
   parseSettingsForm,
   pathLayouts,
   postUrl,
+  suggestedContentDir,
+  contentDirOptions,
 } = require("../util/publishing");
+const { loadContentFolders } = require("./setup");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
@@ -51,6 +54,8 @@ async function hasRepo(req, res, next) {
         reconnectUrl: installUrl(config.github_app_slug),
       });
     }
+    // Nobody publishes into a folder they didn't pick
+    if (!req.publishing.contentDir) return res.redirect("/setup/content");
     // The composer's "Mastodon shows the first 447" hint, for users who have connected it
     res.locals.mastodon = await hasMastodon(req);
     next();
@@ -236,13 +241,24 @@ const BLUESKY_NOTICES = { connected: "Bluesky connected." };
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
-function renderSettings(req, res, values, extra = {}) {
+// The repo's content/ folders for the folder choice; without a repo there is nothing to list
+async function contentFolders(req) {
+  if (!req.publishing.repoId) return { folders: [], listingError: RECONNECT_TO_LIST };
+  return loadContentFolders(req.app.locals.githubApp, req.publishing);
+}
+const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
+
+async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
+  const { folders, listingError } = await contentFolders(req);
+  const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   res.render("settings", {
     pageTitle: "Settings",
-    values,
-    pathLayouts: pathLayouts(values.contentDir || DEFAULT_CONTENT_DIR),
+    values: { ...values, contentDir },
+    folders: contentDirOptions(folders),
+    listingError,
+    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
@@ -259,17 +275,21 @@ function renderSettings(req, res, values, extra = {}) {
   });
 }
 
-router.get("/settings", limiters.pages, isAuthenticated, hasSettings, (req, res) => {
-  renderSettings(req, res, publishingSettings(req.publishing, config), {
-    saved: "saved" in req.query,
-  });
+// A NULL folder isn't shown as saved: the choice suggests Hugo's content root
+router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
+  try {
+    const values = { ...publishingSettings(req.publishing, config), contentDir: undefined };
+    await renderSettings(req, res, values, { saved: "saved" in req.query });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Invalid input re-renders what was typed, with the errors, and saves nothing
 router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
-  const { values, errors } = parseSettingsForm(req.body);
-  if (errors.length) return renderSettings(req, res.status(400), values, { errors });
   try {
+    const { values, errors } = parseSettingsForm(req.body);
+    if (errors.length) return await renderSettings(req, res.status(400), values, { errors });
     await req.app.locals.settings.savePublishing(req.user.id, values);
     res.redirect("/settings?saved");
   } catch (err) {

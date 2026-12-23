@@ -14,7 +14,13 @@ let settings;
 let userCount = 0;
 
 beforeEach(() => {
-  row = { installationId: "1", repoId: "2", repoFullName: "mona/blog" };
+  // contentDir is set: a NULL folder sends the composer to /setup/content (#84)
+  row = {
+    installationId: "1",
+    repoId: "2",
+    repoFullName: "mona/blog",
+    contentDir: "content/notes",
+  };
   settings = {
     get: async () => row,
     hasOpenRouterKey: vi.fn(async () => false),
