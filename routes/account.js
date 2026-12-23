@@ -4,7 +4,6 @@ const { revokeMastodonToken, disconnectMastodon } = require("./mastodon");
 const { disconnectOpenRouter } = require("./openrouter");
 const { disconnectBluesky } = require("./bluesky");
 const { limiters } = require("../util/rateLimit");
-const { SCOPE: MASTODON_SCOPE } = require("../util/mastodon");
 const { DEFAULT_MODEL } = require("../util/ai");
 
 // The account page: every connection the service holds for the user, when each was last used,
@@ -51,7 +50,7 @@ router.get("/", async (req, res, next) => {
     res.render("account", {
       pageTitle: "Account",
       repo,
-      mastodon: mastodon && { ...mastodon, scope: MASTODON_SCOPE },
+      mastodon: mastodon && { ...mastodon, scope: mastodon.scopes },
       openrouter: openrouter && { ...openrouter, model: publishing?.aiModel || DEFAULT_MODEL },
       notice: Object.hasOwn(DISCONNECTED, outcome) ? DISCONNECTED[outcome] : undefined,
       installationsUrl: INSTALLATIONS_URL,

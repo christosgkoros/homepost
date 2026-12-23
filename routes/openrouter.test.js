@@ -230,12 +230,14 @@ describe("GET /settings/openrouter/callback", () => {
     expect(JSON.stringify(session)).not.toContain(KEY);
   });
 
-  it("accepts each state only once", async () => {
+  it("uses each state once: a repeated callback gets the first outcome and does nothing", async () => {
     const state = await started();
     await callback(`code=the-code&state=${state}`);
     const again = await callback(`code=the-code&state=${state}`);
-    expect(again.headers.location).toBe("/settings?openrouter=state");
+    expect(again.headers.location).toBe("/settings?openrouter=connected");
     expect(settings.saveOpenRouterKey).toHaveBeenCalledTimes(1);
+    const other = await callback("code=the-code&state=someone-elses");
+    expect(other.headers.location).toBe("/settings?openrouter=state");
   });
 
   it.each([

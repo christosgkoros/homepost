@@ -141,8 +141,12 @@ block content
 
     if mastodonConnection
       p
-        | Connected as
-        strong= mastodonConnection.handle
+        if mastodonConnection.handle
+          | Connected as
+          strong= mastodonConnection.handle
+        else
+          | Connected on
+          strong= new URL(mastodonConnection.instance).host
       form(action="/settings/mastodon/disconnect" method="POST")
         input(type="hidden" name="_csrf" value=csrfToken)
         .composer-actions

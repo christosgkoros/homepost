@@ -45,7 +45,11 @@ beforeEach(() => {
       done();
     }),
   };
-  connection = { instance: INSTANCE, handle: "@mona@mastodon.example" };
+  connection = {
+    instance: INSTANCE,
+    handle: "@mona@mastodon.example",
+    scopes: "write:statuses profile",
+  };
   store = {
     getConnection: vi.fn(async () => connection),
     getToken: vi.fn(async () => (connection ? "user-token" : null)),
@@ -133,7 +137,7 @@ describe("the account page", () => {
     expect(html).toMatch(/<code>contents: write<\/code>,\s<code>metadata: read<\/code>/);
     expect(githubApp.getInstallationPermissions).toHaveBeenCalledWith("7");
     expect(html).toContain("<strong>@mona@mastodon.example</strong>");
-    expect(html).toContain("<code>write:statuses</code>");
+    expect(html).toContain("<code>write:statuses profile</code>");
     expect(html).toContain("<code>anthropic/claude-x</code>");
     expect(html).toContain('<time datetime="2026-12-20T09:15:00.000Z">2026-12-20 09:15 UTC</time>');
     expect(html.match(/2026-12-20 09:15 UTC/g)).toHaveLength(2); //repo and Mastodon

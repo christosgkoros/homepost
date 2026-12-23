@@ -59,10 +59,15 @@ block content
       h2#mastodon-title Mastodon
     if mastodon
       p
-        | Connected as
-        |
-        strong= mastodon.handle
-        |  with the scope
+        if mastodon.handle
+          | Connected as
+          |
+          strong= mastodon.handle
+        else
+          | Connected on
+          |
+          strong= new URL(mastodon.instance).host
+        |  with the scopes
         |
         code= mastodon.scope
         | .

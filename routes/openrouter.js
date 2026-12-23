@@ -1,6 +1,7 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { createState, stateMatches } = require("../auth/github");
+const { rememberOutcome, repeatedOutcome } = require("../util/oauthCallback");
 const { createPkce } = require("../util/openrouter");
 const { limiters } = require("../util/rateLimit");
 const { DEFAULT_MODEL } = require("../util/ai");
@@ -19,6 +20,7 @@ router.use(limiters.pages, isAuthenticated);
 const callbackUrl = (req) => `${req.protocol}://${req.get("host")}/settings/openrouter/callback`;
 
 const back = (res, outcome) => res.redirect(`/settings?openrouter=${outcome}`);
+const DONE = "openrouterOAuthDone"; //the last callback's outcome, see util/oauthCallback.js
 
 // "Connect OpenRouter" on /settings comes here first: what connecting grants, then Continue posts
 // to /connect below. It starts nothing, so it sits before the OpenRouter rate limit.
@@ -58,8 +60,14 @@ router.get("/callback", async (req, res) => {
   const { openrouterClient: client, settings } = req.app.locals;
   const pending = req.session.openrouterOAuth;
   delete req.session.openrouterOAuth; //each state is good for one callback only
-  if (!pending || !stateMatches(pending.state, req.query.state)) return back(res, "state");
-  if (typeof req.query.code !== "string" || !req.query.code) return back(res, "failed");
+  if (!pending || !stateMatches(pending.state, req.query.state)) {
+    return back(res, repeatedOutcome(req.session, DONE, req.query.state) || "state");
+  }
+  const finish = (outcome) => {
+    rememberOutcome(req.session, DONE, pending.state, outcome);
+    back(res, outcome);
+  };
+  if (typeof req.query.code !== "string" || !req.query.code) return finish("failed");
 
   try {
     const key = await client.exchangeCode({
@@ -70,9 +78,9 @@ router.get("/callback", async (req, res) => {
     await settings.saveOpenRouterKey(req.user.id, key);
   } catch (err) {
     console.error(`OpenRouter connect failed: ${err.message}`);
-    return back(res, "failed");
+    return finish("failed");
   }
-  back(res, "connected");
+  finish("connected");
 });
 
 // OpenRouter has no API to revoke a key from here: the user does that on openrouter.ai.

@@ -124,7 +124,10 @@ describe("createMastodonStore", () => {
         clientSecret: "s2",
       }),
     ).toEqual({ clientId: "first", clientSecret: "s1" });
-    expect(pool.queries[0].sql).toMatch(/ON CONFLICT \(instance, redirect_uri\) DO NOTHING/);
+    expect(pool.queries[0].sql).toMatch(
+      /ON CONFLICT \(instance, redirect_uri, scopes\) DO NOTHING/,
+    );
+    expect(pool.queries[1].params).toEqual(["https://m.example", "https://cb", "write:statuses"]);
   });
 });
 
@@ -172,15 +175,19 @@ describe.skipIf(!databaseUrl)("createMastodonStore (against Postgres)", () => {
       handle: "@me@a.example",
       token: "one",
     });
+    // The first connection got the default scopes; the replacement has profile too
+    expect((await store.getConnection(user.id)).scopes).toBe("write:statuses");
     await store.saveConnection(user.id, {
       instance: "https://b.example",
       handle: "@me@b.example",
       token: "two",
+      scopes: "write:statuses profile",
     });
     // Replacing the connection starts it afresh: not used yet
     expect(await store.getConnection(user.id)).toEqual({
       instance: "https://b.example",
       handle: "@me@b.example",
+      scopes: "write:statuses profile",
       lastUsedAt: null,
     });
     expect(await store.getToken(user.id)).toBe("two");
@@ -210,5 +217,21 @@ describe.skipIf(!databaseUrl)("createMastodonStore (against Postgres)", () => {
       clientSecret: "s1",
     });
     expect(await store.findApp(app.instance, "https://other")).toBeNull();
+  });
+
+  it("keeps a separate app per set of scopes on the same instance and redirect URI", async () => {
+    const store = createMastodonStore(pool, null);
+    const app = { instance: "https://s.example", redirectUri: "https://cb" };
+    await store.saveApp({ ...app, clientId: "old", clientSecret: "s1" }); //write:statuses only
+    await store.saveApp({
+      ...app,
+      scopes: "write:statuses profile",
+      clientId: "new",
+      clientSecret: "s2",
+    });
+    expect((await store.findApp(app.instance, app.redirectUri)).clientId).toBe("old");
+    expect(
+      (await store.findApp(app.instance, app.redirectUri, "write:statuses profile")).clientId,
+    ).toBe("new");
   });
 });

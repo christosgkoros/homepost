@@ -1,12 +1,15 @@
 // Mastodon over OAuth, on whatever instance the user names.
 //
-// Every request goes through util/safeFetch.js, since the instance is user-supplied. Only the
-// write:statuses scope is ever asked for. Errors carry the HTTP status and never a response
-// body, a token or a client secret, so they are safe to log.
+// Every request goes through util/safeFetch.js, since the instance is user-supplied. The app asks
+// for write:statuses, plus profile where the instance supports it (Mastodon 4.3+), which only
+// lets it read the connected account's own profile to show who is connected. Errors carry the
+// HTTP status and never a response body, a token or a client secret, so they are safe to log.
 const net = require("node:net");
 const defaultSafeFetch = require("./safeFetch");
 
 const SCOPE = "write:statuses";
+const PROFILE_SCOPES = "write:statuses profile";
+const hasProfile = (scopes) => String(scopes).split(" ").includes("profile");
 const CLIENT_NAME = "Homepost";
 const HOSTNAME =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
@@ -97,42 +100,64 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
   }
 
   /**
-   * The service's app on this instance for this redirect URI, registering it on first use.
+   * The scopes to ask this instance for: PROFILE_SCOPES when its OAuth metadata (Mastodon 4.3+)
+   * lists the profile scope, else SCOPE. Any failure to read the metadata means SCOPE.
+   * @returns {Promise<string>}
+   */
+  async function scopesFor(instance) {
+    try {
+      const data = await request(instance, "/.well-known/oauth-authorization-server", {
+        action: "server metadata",
+      });
+      const supported = Array.isArray(data?.scopes_supported) ? data.scopes_supported : [];
+      return supported.includes("profile") ? PROFILE_SCOPES : SCOPE;
+    } catch {
+      return SCOPE;
+    }
+  }
+
+  /**
+   * The service's app on this instance for this redirect URI and scopes, registering it on first
+   * use. An app's scopes are fixed at registration, so each set of scopes has its own app.
    * @returns {Promise<{ clientId: string, clientSecret: string }>}
    */
-  async function registerApp(instance, redirectUri) {
+  async function registerApp(instance, redirectUri, scopes = SCOPE) {
     if (!apps) throw new Error("registerApp needs the mastodon_apps store");
-    const stored = await apps.findApp(instance, redirectUri);
+    const stored = await apps.findApp(instance, redirectUri, scopes);
     if (stored) return stored;
     const action = "app registration";
     const data = await request(instance, "/api/v1/apps", {
       method: "POST",
       action,
-      values: { client_name: CLIENT_NAME, redirect_uris: redirectUri, scopes: SCOPE },
+      values: { client_name: CLIENT_NAME, redirect_uris: redirectUri, scopes },
     });
     // If another request registered at the same time, the row saved first wins
     return apps.saveApp({
       instance,
       redirectUri,
+      scopes,
       clientId: requireString(data.client_id, "client id", action),
       clientSecret: requireString(data.client_secret, "client secret", action),
     });
   }
 
-  function authorizeUrl(instance, { clientId, redirectUri, state }) {
+  function authorizeUrl(instance, { clientId, redirectUri, state, scopes = SCOPE }) {
     if (!state) throw new Error("authorizeUrl needs a state");
     const query = new URLSearchParams({
       response_type: "code",
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: SCOPE,
+      scope: scopes,
       state,
     });
     return `${instance}/oauth/authorize?${query}`;
   }
 
   /** @returns {Promise<string>} the access token */
-  async function exchangeCode(instance, { clientId, clientSecret, redirectUri, code }) {
+  async function exchangeCode(
+    instance,
+    { clientId, clientSecret, redirectUri, code, scopes = SCOPE },
+  ) {
     const action = "token exchange";
     const data = await request(instance, "/oauth/token", {
       method: "POST",
@@ -143,18 +168,37 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
         client_secret: clientSecret,
         redirect_uri: redirectUri,
         code,
-        scope: SCOPE,
+        scope: scopes,
       },
     });
     return requireString(data.access_token, "access token", action);
   }
 
-  /** @returns {Promise<{ id: string, handle: string }>} handle such as "@me@mastodon.social" */
+  /**
+   * Needs the profile scope (or read:accounts): Mastodon refuses a write:statuses-only token.
+   * @returns {Promise<{ id: string, handle: string }>} handle such as "@me@mastodon.social"
+   */
   async function verifyCredentials(instance, token) {
     const action = "account check";
     const data = await request(instance, "/api/v1/accounts/verify_credentials", { token, action });
     const username = requireString(data.username, "username", action);
     return { id: String(data.id), handle: `@${username}@${new URL(instance).host}` };
+  }
+
+  // Checks that a token works without needing any scope, for tokens without profile
+  async function verifyToken(instance, token) {
+    await request(instance, "/api/v1/apps/verify_credentials", { token, action: "token check" });
+  }
+
+  /**
+   * Who the token belongs to: the handle when it has the profile scope, else "" once the token
+   * is known to work (the instance's host is shown instead).
+   * @returns {Promise<string>}
+   */
+  async function accountHandle(instance, token, scopes) {
+    if (hasProfile(scopes)) return (await verifyCredentials(instance, token)).handle;
+    await verifyToken(instance, token);
+    return "";
   }
 
   /** @returns {Promise<{ id: string, url: string|undefined }>} the new status */
@@ -177,7 +221,17 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
     });
   }
 
-  return { registerApp, authorizeUrl, exchangeCode, verifyCredentials, postStatus, revokeToken };
+  return {
+    scopesFor,
+    registerApp,
+    authorizeUrl,
+    exchangeCode,
+    verifyCredentials,
+    verifyToken,
+    accountHandle,
+    postStatus,
+    revokeToken,
+  };
 }
 
-module.exports = { createMastodonClient, normaliseInstance, MastodonError, SCOPE };
+module.exports = { createMastodonClient, normaliseInstance, MastodonError, SCOPE, PROFILE_SCOPES };
