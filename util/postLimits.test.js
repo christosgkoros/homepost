@@ -55,6 +55,13 @@ describe("limits match the code that shortens posts", () => {
     expect(noteCounters(atLimit, ["Bluesky"])[0]).toMatchObject({ count: 300, over: false });
     expect(noteCounters(over, ["Bluesky"])[0]).toMatchObject({ count: 301, over: true });
   });
+
+  it("posts and counts the note without photo references on both networks", async () => {
+    const note = `${"a".repeat(MASTODON_LIMIT)}\n\n![x](photo:1)`;
+    expect(await mastodonStatusFor(note)).toBe("a".repeat(MASTODON_LIMIT));
+    expect(blueskyText("Hi ![x](photo:2) there")).toBe("Hi there");
+    expect(noteCounters(note, ["Mastodon"])[0]).toMatchObject({ count: 450, over: false });
+  });
 });
 
 describe("noteCounters", () => {
@@ -73,6 +80,14 @@ describe("noteCounters", () => {
     expect(noteCounters(undefined, ["Bluesky", "Elsewhere"])).toEqual([
       { network: "Bluesky", limit: BLUESKY_LIMIT, unit: "graphemes", count: 0, over: false },
     ]);
+  });
+
+  it("counts the note without its photo references", () => {
+    const counters = noteCounters("Hi.\n\n![a long alt text](photo:1)\n\nYo.", [
+      "Mastodon",
+      "Bluesky",
+    ]);
+    expect(counters.map(({ count }) => count)).toEqual([8, 8]);
   });
 
   it("counts an emoji as one grapheme", () => {
