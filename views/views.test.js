@@ -32,7 +32,18 @@ describe("footer", () => {
     expect(render("login", {})).toContain(securityLink);
     expect(render("index", { user, note: "", title: "", tags: "" })).toContain(securityLink);
     expect(render("login", { commit: commitInfo(sha) })).toContain(
-      `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
+      `<footer class="site-footer">${securityLink} · ${privacyLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
+    );
+  });
+
+  const privacyLink = '<a href="/privacy">Privacy</a>';
+
+  it("links the privacy page next to Source and Security on every page", () => {
+    expect(render("login", {})).toContain(`${securityLink} · ${privacyLink}`);
+    expect(render("index", { user, note: "", title: "", tags: "" })).toContain(privacyLink);
+    const sourceUrl = "https://github.com/christosgkoros/homepost";
+    expect(render("landing", { sourceUrl })).toContain(
+      `<a href="${sourceUrl}">Source on GitHub</a> · ${securityLink} · ${privacyLink}`,
     );
   });
 
@@ -79,6 +90,41 @@ describe("landing", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain(`<a href="${sourceUrl}">Source on GitHub</a> · `);
     expect(html).toContain(`<a href="${sourceUrl}#readme">README</a>`);
+    expect(html).not.toContain("<script");
+  });
+});
+
+describe("privacy", () => {
+  const sourceUrl = "https://github.com/christosgkoros/homepost";
+  const securityUrl = `${sourceUrl}/blob/main/SECURITY.md`;
+  const html = render("privacy", { sourceUrl, securityUrl });
+
+  it("has a last-updated date and its sections in order", () => {
+    const order = [
+      "<h1>Privacy</h1>",
+      "Last updated: ",
+      "<h2>What is stored</h2>",
+      "<h2>What is not stored</h2>",
+      "<h2>How secrets are protected</h2>",
+      "<h2>Cookies</h2>",
+      "<h2>Who else sees data</h2>",
+      "<h2>Logs</h2>",
+      "<h2>Deleting your data</h2>",
+      "<h2>Contact</h2>",
+      "<h2>Changes</h2>",
+      '<footer class="site-footer">',
+    ].map((marker) => html.indexOf(marker));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toMatch(/Last updated: \d{1,2} \w+ \d{4}/);
+  });
+
+  it("links SECURITY.md, the account page, issues and its own history, with no scripts", () => {
+    expect(html).toContain(`<a href="${securityUrl}">SECURITY.md</a>`);
+    expect(html).toContain('<a href="/account">account page</a>');
+    expect(html).toContain(`<a href="${sourceUrl}/issues">issue on GitHub</a>`);
+    expect(html).toContain(`<a href="${sourceUrl}/commits/main/views/privacy.pug">`);
+    expect(html).toContain("<code>connect.sid</code>");
     expect(html).not.toContain("<script");
   });
 });

@@ -197,6 +197,15 @@ function landingIfSignedOut(req, res, next) {
   });
 }
 
+// The public privacy page, the same signed in or out
+router.get("/privacy", limiters.pages, (req, res) => {
+  res.render("privacy", {
+    pageTitle: "Privacy",
+    sourceUrl: REPO_URL,
+    securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+  });
+});
+
 /* GET home page. */
 router.get("/", limiters.pages, landingIfSignedOut, hasRepo, function (req, res) {
   res.render("index", { title: "", note: "", tags: "", share: res.locals.networks });

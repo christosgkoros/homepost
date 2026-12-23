@@ -503,6 +503,25 @@ describe("composer network counters", () => {
   });
 });
 
+describe("GET /privacy", () => {
+  it("is public: signed-out visitors get the page, not a redirect", async () => {
+    const res = await request(app).get("/privacy");
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("text/html");
+    expect(res.text).toContain("<title>Privacy · Homepost</title>");
+    expect(res.text).toContain("<h2>What is stored</h2>");
+    expect(res.text).toContain('href="https://github.com/christosgkoros/homepost/issues"');
+    expect(res.text).toContain('<a href="/privacy">Privacy</a>');
+    expect(res.text).not.toContain("topbar");
+  });
+
+  it("renders for signed-in users too", async () => {
+    const res = await request(app).get("/privacy").set("x-test-user", "u1");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h2>Deleting your data</h2>");
+  });
+});
+
 describe("GET /", () => {
   const config = require("../config");
   const realPublicUrl = config.public_url;
