@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
+import { stripPhotoRefs } from "../../util/images.js";
+import { noteCounters } from "../../util/postLimits.js";
 
 const source = readFileSync(path.join(import.meta.dirname, "composer.js"), "utf8");
 
@@ -101,12 +103,23 @@ function fakeURL() {
   };
 }
 
+// The Body: a textarea with a cursor
+function textarea(value) {
+  const el = element({ selectionStart: 0, selectionEnd: 0 });
+  el.value = value;
+  el.setSelectionRange = (start, end) => {
+    el.selectionStart = start;
+    el.selectionEnd = end;
+  };
+  return el;
+}
+
 function composer(
   counterData = [],
-  { ai = false, photos = [], fieldset = null, globals = {} } = {},
+  { ai = false, photos = [], fieldset = null, globals = {}, note = "" } = {},
 ) {
   const els = {
-    "#note": element(),
+    "#note": textarea(note),
     "#title": element(),
     "#tags": element(),
     "[data-publish]": button("Publish"),
@@ -151,6 +164,7 @@ function composer(
     submitted,
     form,
     window,
+    note: els["#note"],
     publish: els["[data-publish]"],
     suggest: els["[data-suggest]"],
     count: els["[data-count]"],
@@ -242,13 +256,16 @@ describe("composer Add photo", () => {
   const MB = 1024 * 1024;
   const photo = (name, size = MB) => ({ name, size });
 
-  function setup() {
+  function setup({ note = "", alts = [], counters = [] } = {}) {
     const slots = [1, 2, 3, 4].map(photoSlot);
+    // Alt texts the page kept, as on a re-render
+    alts.forEach((alt, i) => (slots[i].parts["[data-photo-alt]"].value = alt));
     const fieldset = photosFieldset();
     const url = fakeURL();
-    composer([], {
+    const c = composer(counters, {
       photos: slots,
       fieldset,
+      note,
       globals: { DataTransfer: FakeDataTransfer, URL: url },
     });
     const picker = fieldset.parts["[data-photo-picker]"];
@@ -261,7 +278,16 @@ describe("composer Add photo", () => {
     const part = (n, selector) => slots[n].parts[selector];
     const names = () =>
       slots.map((slot) => slot.parts["[data-photo-file]"].files.map((f) => f.name)[0]);
-    return { slots, fieldset, url, picker, add, error, choose, part, names };
+    const setAlt = (n, alt) => {
+      part(n, "[data-photo-alt]").value = alt;
+      part(n, "[data-photo-alt]").listeners.input();
+    };
+    // Puts the cursor at `at` in a focused Body
+    const cursor = (at) => {
+      c.note.listeners.focus();
+      c.note.setSelectionRange(at, at);
+    };
+    return { ...c, slots, fieldset, url, picker, add, error, choose, part, names, setAlt, cursor };
   }
 
   it("hides the plain inputs behind Add photo, which opens the picker", () => {
@@ -336,6 +362,101 @@ describe("composer Add photo", () => {
     expect(names()).toEqual(["1.jpg", "5.jpg", "3.jpg", "4.jpg"]);
     expect(add.disabled).toBe(true);
   });
+
+  describe("photo references in the Body", () => {
+    it("go at the end, each on its own line, when the Body was never focused", () => {
+      const { choose, note, count } = setup({ note: "Hello." });
+      choose(photo("a.jpg"));
+      expect(note.value).toBe("Hello.\n\n![](photo:1)\n\n");
+      expect(note.selectionStart).toBe(note.value.length);
+      // Counted and sized as if typed
+      expect(count.textContent).toBe(`${note.value.length} characters`);
+
+      choose(photo("b.jpg"), photo("c.jpg"));
+      expect(note.value).toBe("Hello.\n\n![](photo:1)\n\n![](photo:2)\n\n![](photo:3)\n\n");
+    });
+
+    it("go into an empty Body without blank lines before them", () => {
+      const { choose, note } = setup();
+      choose(photo("a.jpg"));
+      expect(note.value).toBe("![](photo:1)\n\n");
+    });
+
+    it("go at the cursor with a blank line either side, and the cursor ends up after", () => {
+      const { choose, note, cursor } = setup({ note: "Before.\nAfter." });
+      cursor("Before.".length);
+      choose(photo("a.jpg"));
+      expect(note.value).toBe("Before.\n\n![](photo:1)\n\nAfter.");
+      expect(note.value.slice(note.selectionStart)).toBe("After.");
+
+      // Writing carries on there, so the next photo follows the first
+      choose(photo("b.jpg"));
+      expect(note.value).toBe("Before.\n\n![](photo:1)\n\n![](photo:2)\n\nAfter.");
+
+      // A selection is replaced, mid-line text is split onto its own lines
+      note.value = "One two three";
+      note.setSelectionRange(4, 7);
+      choose(photo("c.jpg"));
+      expect(note.value).toBe("One\n\n![](photo:3)\n\nthree");
+    });
+
+    it("take the alt text, on one line and without brackets, and keep the cursor", () => {
+      const { choose, note, setAlt, cursor } = setup({ note: "Intro." });
+      choose(photo("a.jpg"));
+      note.value += "Outro.";
+      cursor(note.value.length);
+
+      setAlt(0, "A [cat]\non a wall");
+      expect(note.value).toBe("Intro.\n\n![A cat on a wall](photo:1)\n\nOutro.");
+      expect(note.selectionStart).toBe(note.value.length);
+
+      // Wherever the writer moved it, and however many times it is there
+      note.value = "![x](photo:1) first, then ![](photo:1)";
+      setAlt(0, "Cat");
+      expect(note.value).toBe("![Cat](photo:1) first, then ![Cat](photo:1)");
+    });
+
+    it("start with the alt text already typed for that slot", () => {
+      const { choose, note } = setup({ alts: ["A dog"] });
+      choose(photo("a.jpg"));
+      expect(note.value).toBe("![A dog](photo:1)\n\n");
+    });
+
+    it("go when the photo is removed, with the blank lines around them", () => {
+      const { choose, note, part } = setup({ note: "Before." });
+      choose(photo("a.jpg"), photo("b.jpg"));
+      note.value += "After.";
+      expect(note.value).toBe("Before.\n\n![](photo:1)\n\n![](photo:2)\n\nAfter.");
+
+      part(0, "[data-photo-remove]").listeners.click();
+      expect(note.value).toBe("Before.\n\n![](photo:2)\n\nAfter.");
+
+      // Moved into a sentence by the writer, it goes from there
+      note.value = "See ![](photo:2) here.";
+      part(1, "[data-photo-remove]").listeners.click();
+      expect(note.value).toBe("See here.");
+    });
+
+    it("are reused when photos lost on a re-render are added again", () => {
+      // The page kept the Body and the alt texts, not the files
+      const kept = "Intro.\n\n![Old text](photo:1)\n\nEnd.";
+      const { choose, note } = setup({ note: kept, alts: ["A cat"] });
+      choose(photo("a.jpg"));
+      expect(note.value).toBe("Intro.\n\n![A cat](photo:1)\n\nEnd.");
+
+      // A slot without a reference still gets one
+      choose(photo("b.jpg"));
+      expect(note.value).toBe("Intro.\n\n![A cat](photo:1)\n\nEnd.\n\n![](photo:2)\n\n");
+    });
+
+    it("aren't counted against the networks' limits", () => {
+      const { choose, counters, setAlt } = setup({ note: "Hi.", counters: [MASTODON, BLUESKY] });
+      choose(photo("a.jpg"));
+      setAlt(0, "a long description of the photo");
+      expect(counters[0].textContent).toBe("Mastodon 3 / 450");
+      expect(counters[1].textContent).toBe("Bluesky 3 / 300");
+    });
+  });
 });
 
 // The data attributes views/index.pug renders from util/postLimits.js
@@ -364,6 +485,32 @@ describe("composer counters", () => {
     type("a\nb");
     expect(counters[0].textContent).toBe("Mastodon 4 / 450");
     expect(counters[1].textContent).toBe("Bluesky 3 / 300");
+  });
+
+  it("leaves photo references out, the way the server's stripPhotoRefs does", () => {
+    const { type, counters } = composer([MASTODON, BLUESKY]);
+    type("Hi.\n\n![a long alt text](photo:1)\n\nYo.");
+    // "Hi.\r\n\r\nYo."
+    expect(counters[0].textContent).toBe("Mastodon 10 / 450");
+    expect(counters[1].textContent).toBe("Bluesky 8 / 300");
+
+    const samples = [
+      "![a](photo:1)\n\nHello.",
+      "Hello.\n\n![a](photo:1)\n",
+      "Hello.\n\n\n![a](photo:1)\n\n\n![b](photo:2)\n\nWorld.",
+      "Line one\n![a](photo:1)\nline two",
+      "See ![a](photo:1) here and ![b](photo:2)",
+      "A.\n\n\nB.\n\n![a](photo:1)",
+      "Not ![x](https://e.example/photo:2) a reference",
+    ];
+    for (const sample of samples) {
+      type(sample);
+      const [server] = noteCounters(sample, ["Bluesky"]);
+      expect(counters[1].textContent).toBe(`Bluesky ${server.count} / 300`);
+      expect(counters[0].textContent).toBe(
+        `Mastodon ${stripPhotoRefs(sample).replace(/\n/g, "\r\n").length} / 450`,
+      );
+    }
   });
 
   it("warns past a limit and clears the warning when the note is short again", () => {
