@@ -15,8 +15,6 @@ function yamlString(text) {
 // JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines
 function formatOutput(data, isDraft, format = "toml") {
   const body = `${data.note}
-
-${data.source}
 `;
   if (format === "yaml") {
     return `---

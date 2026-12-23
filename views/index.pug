@@ -4,7 +4,7 @@ block content
   form.composer(action="/" method="POST" data-composer data-ai=aiEnabled ? "on" : "off")
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
-      h1 New note
+      h1 Write
       if suggested
         p.muted Review the suggestions, edit anything you like, then publish.
       else if aiEnabled
@@ -30,11 +30,6 @@ block content
         if mastodon
           span.muted(data-mastodon hidden) Mastodon shows the first 447
 
-    .field
-      label(for="source") Source
-        span.optional optional
-      input#source(type="url" name="source" value=source placeholder="https://" inputmode="url" autocomplete="off")
-
     .field-row
       .field
         label(for="title") Title
@@ -45,7 +40,7 @@ block content
         label(for="tags") Tags
           if suggested
             span.badge AI
-        input#tags(type="text" name="tags" value=tags placeholder="apis leadership ai" required=!aiEnabled autocomplete="off" autocapitalize="none")
+        input#tags(type="text" name="tags" value=tags placeholder="Separated by spaces" required=!aiEnabled autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
 
     .composer-actions

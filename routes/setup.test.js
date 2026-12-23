@@ -145,7 +145,7 @@ describe("where notes go", () => {
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Hi", title: "Hi", tags: "a", source: "" });
+      .send({ note: "Hi", title: "Hi", tags: "a" });
     expect(res.headers.location).toBe("/setup/content");
     expect(githubApp.repoToken).not.toHaveBeenCalled();
     expect(commitFile).not.toHaveBeenCalled();
@@ -302,7 +302,7 @@ describe("reconnecting", () => {
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Unsent thought", title: "Hi", tags: "a", source: "" });
+      .send({ note: "Unsent thought", title: "Hi", tags: "a" });
     expect(res.status).toBe(200);
     expect(res.text).toContain("Reconnect your repository");
     expect(res.text).toContain("Unsent thought");
@@ -330,7 +330,7 @@ describe("publishing", () => {
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Hi", title: "Hi", tags: "a", source: "" });
+      .send({ note: "Hi", title: "Hi", tags: "a" });
 
     expect(res.status).toBe(200);
     expect(githubApp.repoToken).toHaveBeenCalledWith({ installationId: "99", repoId: "7" });
@@ -359,7 +359,7 @@ describe("publishing", () => {
     const res = await request(app)
       .post("/")
       .type("form")
-      .send({ note: "Hi there", title: "Hello world", tags: "a", source: "" });
+      .send({ note: "Hi there", title: "Hello world", tags: "a" });
     const status = postStatus.mock.calls[0][2];
     vi.restoreAllMocks();
     return { res, commitFile, status };

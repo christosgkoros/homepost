@@ -48,12 +48,11 @@ async function hasRepo(req, res, next) {
     if (!req.publishing) return res.redirect("/setup");
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
-      const { title = "", note = "", tags = "", source = "" } = req.body || {};
+      const { title = "", note = "", tags = "" } = req.body || {};
       return res.render("index", {
         title,
         note,
         tags,
-        source,
         reconnectUrl: installUrl(config.github_app_slug),
       });
     }
@@ -146,7 +145,7 @@ router.get("/login", limiters.signIn, function (req, res) {
 
 /* GET home page. */
 router.get("/", limiters.pages, isAuthenticated, hasRepo, function (req, res) {
-  res.render("index", { title: "", note: "", tags: "", source: "" });
+  res.render("index", { title: "", note: "", tags: "" });
 });
 
 // Route to handle form submission
@@ -158,12 +157,8 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     note: req.body.note,
     date: date,
     tags: req.body.tags,
-    source: req.body.source,
   };
 
-  if (data.source === undefined) {
-    data.note = "";
-  }
   if (data.note === "" || data.note === undefined) {
     res.render("index", data);
   } else if (!data.title || !data.tags) {

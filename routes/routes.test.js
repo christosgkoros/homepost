@@ -129,7 +129,7 @@ describe("POST / publishing", () => {
       .post("/")
       .set("x-test-user", user)
       .type("form")
-      .send({ title: "Hello world", note: "A note", tags: "a", source: "" });
+      .send({ title: "Hello world", note: "A note", tags: "a" });
 
   beforeEach(() => {
     app.locals.githubApp = { repoToken: async () => "ghs_repo-token" };
