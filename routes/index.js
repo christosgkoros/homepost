@@ -12,9 +12,7 @@ const {
   pathLayouts,
   postUrl,
   suggestedContentDir,
-  contentDirOptions,
 } = require("../util/publishing");
-const { loadContentFolders } = require("./setup");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
@@ -283,23 +281,13 @@ const BLUESKY_NOTICES = {
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
-// The repo's content/ folders for the folder choice; without a repo there is nothing to list
-async function contentFolders(req) {
-  if (!req.publishing.repoId) return { folders: [], listingError: RECONNECT_TO_LIST };
-  return loadContentFolders(req.app.locals.githubApp, req.publishing);
-}
-const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
-
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
-  const { folders, listingError } = await contentFolders(req);
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
-    folders: contentDirOptions(folders),
-    listingError,
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,

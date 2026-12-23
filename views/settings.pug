@@ -15,7 +15,7 @@ block content
     else if saved
       p.muted(role="status") Settings saved.
 
-    +contentDirChoice(folders, values.contentDir, listingError, "Another folder")
+    +contentDirField(values.contentDir)
 
     - const isCustom = !pathLayouts.some((layout) => layout.template === values.pathTemplate)
     fieldset.field

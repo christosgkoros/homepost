@@ -127,14 +127,9 @@ function branchError(branch) {
 
 const formText = (body, name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
 
-// The folder choice (views/mixins/content-dir.pug): the radio content_dir holds a listed
-// folder, or OTHER_DIR for the content_dir_other text field. Without a radio (the text-only
-// form shown when listing failed) the text field is the answer. Trailing slashes are dropped.
-const OTHER_DIR = "_other";
+// The content folder text field (views/mixins/content-dir.pug), trimmed, without trailing slashes
 function chosenContentDir(body) {
-  const choice = formText(body, "content_dir");
-  const dir = !choice || choice === OTHER_DIR ? formText(body, "content_dir_other") : choice;
-  return trimTrailingSlashes(dir);
+  return trimTrailingSlashes(formText(body, "content_dir"));
 }
 
 // A loop, not /\/+$/, which backtracks polynomially on long runs of slashes
@@ -144,12 +139,7 @@ function trimTrailingSlashes(text) {
   return text.slice(0, end);
 }
 
-// The folders offered: Hugo's content root first, then the repo's folders under it
-function contentDirOptions(folders) {
-  return [DEFAULT_CONTENT_DIR, ...folders.filter((folder) => folder !== DEFAULT_CONTENT_DIR)];
-}
-
-// What the folder choice starts with: the saved folder if there is one, else Hugo's content root
+// What the folder field starts with: the saved folder if there is one, else Hugo's content root
 function suggestedContentDir(current) {
   return current || DEFAULT_CONTENT_DIR;
 }
@@ -180,9 +170,7 @@ function parseSettingsForm(body) {
 
 module.exports = {
   DEFAULT_CONTENT_DIR,
-  OTHER_DIR,
   chosenContentDir,
-  contentDirOptions,
   suggestedContentDir,
   DEFAULT_PATH_TEMPLATE,
   PATH_PRESETS,
