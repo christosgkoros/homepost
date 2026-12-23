@@ -278,7 +278,7 @@ describe("publishing", () => {
       .post("/")
       .type("form")
       .send({ note: "Hi there", title: "Hello world", tags: "a" });
-    const status = postStatus.mock.calls[0][2];
+    const status = postStatus.mock.calls[0]?.[2];
     vi.restoreAllMocks();
     return { res, commitFile, status };
   }
@@ -302,13 +302,13 @@ describe("publishing", () => {
     expect(res.text).toContain(`href="${link}"`);
   });
 
-  it("commits drafts with draft = true and links them nowhere", async () => {
+  it("commits drafts with draft = true, links them nowhere and shares them nowhere", async () => {
     const { res, commitFile, status } = await publishWith({
       urlTemplate: "https://b.example/{slug}/",
       draft: true,
     });
     expect(commitFile.mock.calls[0][1]).toContain("draft = true\n");
-    expect(status).toBe("Hi there");
+    expect(status).toBeUndefined();
     expect(res.text).toContain("Saved as a draft");
     expect(res.text).not.toContain("https://b.example/");
   });

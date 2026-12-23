@@ -65,6 +65,14 @@ block content
               input(type="checkbox" name="share" value=network checked=(share || []).includes(network))
               |  Share on #{network}
 
+    .field
+      input(type="hidden" name="draftChoice" value="1")
+      label.choice
+        input(type="checkbox" name="draft" checked=Boolean(draft))
+        |  Save as draft
+      .field-meta
+        span Drafts get draft = true, no post link, and aren't shared.
+
     .composer-actions
       //- Publish comes first: it is the button Enter in a field submits with
       button.button.button-primary(type="submit" name="action" value="publish" data-publish)
