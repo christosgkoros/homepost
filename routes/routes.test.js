@@ -247,6 +247,79 @@ describe("POST / publishing", () => {
     expect(app.locals.mastodonStore.markUsed).not.toHaveBeenCalled();
   });
 
+  describe("with Bluesky", () => {
+    const DID = "did:plc:abcdefghijklmnopqrstuvwx";
+    let createRecord;
+
+    // A client factory whose restore() hands back a session, or null when the grant is gone
+    function connectBluesky({ session = true } = {}) {
+      createRecord = vi.fn(async () =>
+        Response.json({ uri: `at://${DID}/app.bsky.feed.post/3lpost`, cid: "c" }),
+      );
+      app.locals.blueskyStore = {
+        getConnection: async () => ({ did: DID }),
+        deleteConnection: vi.fn(async () => {}),
+      };
+      app.locals.blueskyClientFor = async () => ({
+        restore: async () => {
+          if (session) return { did: DID, fetchHandler: createRecord };
+          const { TokenRevokedError } = require("@atproto/oauth-client-node");
+          throw new TokenRevokedError(DID);
+        },
+      });
+    }
+
+    afterEach(() => {
+      delete app.locals.blueskyStore;
+      delete app.locals.blueskyClientFor;
+    });
+
+    it("posts to both networks and links both posts", async () => {
+      connect({ "both-1": { connection, token: "token-b" } });
+      const client = mastodonClient(async () => ({ url: "https://mastodon.example/@me/1" }));
+      connectBluesky();
+
+      const res = await publish("both-1");
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("Posted to Mastodon");
+      expect(res.text).toContain("Posted to Bluesky");
+      expect(res.text).toContain(
+        `href="https://bsky.app/profile/${encodeURIComponent(DID)}/post/3lpost"`,
+      );
+      expect(client.postStatus).toHaveBeenCalledOnce();
+      expect(createRecord).toHaveBeenCalledOnce();
+      const body = JSON.parse(createRecord.mock.calls[0][1].body);
+      expect(body.record.text).toBe("A note");
+    });
+
+    it("shows a revoked connection as a failure that asks to reconnect", async () => {
+      connectBluesky({ session: false });
+
+      const res = await publish("both-2");
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("<h1>Published</h1>");
+      expect(res.text).toContain("post to Bluesky: Reconnect Bluesky on Settings");
+      expect(app.locals.blueskyStore.deleteConnection).toHaveBeenCalledWith("both-2");
+    });
+
+    it("still posts to Mastodon when the Bluesky connection can't be loaded", async () => {
+      connect({ "both-3": { connection, token: "token-c" } });
+      mastodonClient(async () => ({ url: "https://mastodon.example/@me/1" }));
+      connectBluesky();
+      app.locals.blueskyStore.getConnection = async () => {
+        throw new Error("database down");
+      };
+
+      const res = await publish("both-3");
+
+      expect(res.text).toContain("Posted to Mastodon");
+      expect(res.text).toContain("post to Bluesky: Could not load your connection");
+      expect(res.text).not.toContain("database down");
+    });
+  });
+
   it("posts nothing for a user with no connection", async () => {
     connect({ someone: { connection, token: "t" } });
     const client = mastodonClient(async () => ({ id: "1" }));
