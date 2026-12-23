@@ -9,16 +9,18 @@ const config = require("../config");
 const ai = require("../util/ai");
 const indexRouter = require("./index");
 
-const ENV_KEYS = ["openai_token", "ai_gateway_url", "ai_gateway_key"];
-let savedEnv;
 let row;
 let settings;
 let userCount = 0;
 
 beforeEach(() => {
-  savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, config[key]]));
-  for (const key of ENV_KEYS) config[key] = undefined; //no env fallback unless a test sets one
-  row = { installationId: "1", repoId: "2", repoFullName: "mona/blog" };
+  // contentDir is set: a NULL folder sends the composer to /setup/content (#84)
+  row = {
+    installationId: "1",
+    repoId: "2",
+    repoFullName: "mona/blog",
+    contentDir: "content/notes",
+  };
   settings = {
     get: async () => row,
     hasOpenRouterKey: vi.fn(async () => false),
@@ -27,7 +29,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Object.assign(config, savedEnv);
   vi.restoreAllMocks();
 });
 
@@ -81,6 +82,26 @@ describe("composer without AI", () => {
     expect(spy).not.toHaveBeenCalled();
     expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
   });
+
+  it("has no operator-wide AI fallback", async () => {
+    expect(config).not.toHaveProperty("openai_token");
+    expect(config).not.toHaveProperty("ai_gateway_url");
+    expect(config).not.toHaveProperty("ai_gateway_key");
+    expect(config).not.toHaveProperty("openai_model");
+    expect(ai).not.toHaveProperty("envAvailable");
+
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toContain('data-ai="off"');
+    expect(settings.hasOpenRouterKey).toHaveBeenCalled();
+  });
+
+  it("is the no-AI composer when the key lookup fails", async () => {
+    settings.hasOpenRouterKey.mockRejectedValue(new Error("db down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await request(buildApp()).get("/");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('data-ai="off"');
+  });
 });
 
 describe("composer with AI", () => {
@@ -130,20 +151,9 @@ describe("composer with AI", () => {
     expect(settings.markOpenRouterUsed).not.toHaveBeenCalled();
   });
 
-  it("falls back to the env configuration when the user has no key", async () => {
-    config.openai_token = "sk-env";
-    const spy = fakeSuggestion();
-    const page = await request(buildApp()).get("/");
-    expect(page.text).toContain('data-ai="on"');
-    expect(settings.hasOpenRouterKey).not.toHaveBeenCalled();
-
-    const res = await suggest();
-    expect(res.text).toContain('value="Suggested"');
-    expect(spy.mock.calls[0][1]).toMatchObject({ apiKey: null });
-  });
-
   it("shows and logs only the provider's error message", async () => {
-    config.openai_token = "sk-env";
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
     const error = Object.assign(new Error("Incorrect API key provided"), {
       response: { body: "secret response body" },
     });

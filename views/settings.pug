@@ -1,4 +1,5 @@
 extends layout
+include mixins/content-dir
 
 block content
   form.composer(action="/settings" method="POST")
@@ -14,11 +15,7 @@ block content
     else if saved
       p.muted(role="status") Settings saved.
 
-    .field
-      label(for="content_dir") Content folder
-      input#content_dir(type="text" name="content_dir" value=values.contentDir required autocomplete="off" autocapitalize="none" placeholder="content/notes")
-      .field-meta
-        span Relative to the repository root. Notes are saved inside it, named by the file layout below.
+    +contentDirChoice(folders, values.contentDir, listingError, "Another folder")
 
     - const isCustom = !pathLayouts.some((layout) => layout.template === values.pathTemplate)
     fieldset.field
@@ -93,6 +90,31 @@ block content
             | .
       else
         p Connected
+      form(action="/settings/openrouter/ai" method="POST")
+        input(type="hidden" name="_csrf" value=csrfToken)
+        .field
+          label(for="ai_model") Model
+          select#ai_model(name="ai_model")
+            if openrouter.models
+              if !openrouter.models.some((m) => m.id === openrouter.model)
+                option(value=openrouter.model selected)= openrouter.model
+              each m in openrouter.models
+                option(value=m.id selected=m.id === openrouter.model)= m.name
+            else
+              option(value=openrouter.model selected)= openrouter.model
+          .field-meta
+            if openrouter.models
+              span Models on OpenRouter that support structured outputs.
+            else
+              span(role="alert") Couldn't load OpenRouter's models, so only the current one is shown. Try again in a moment.
+        .field
+          label(for="blog_description") What your blog is about
+            span.optional optional
+          textarea#blog_description(name="blog_description" maxlength=blogDescriptionMax rows="3" placeholder="gardening and bees")= openrouter.blogDescription
+          .field-meta
+            span Up to #{blogDescriptionMax} characters. Sent with your note to help the model suggest a title and tags.
+        .composer-actions
+          button.button.button-primary(type="submit") Save AI settings
       form(action="/settings/openrouter/disconnect" method="POST")
         input(type="hidden" name="_csrf" value=csrfToken)
         .field-meta
@@ -104,10 +126,8 @@ block content
         .composer-actions
           button.button(type="submit") Disconnect
     else
-      form(action="/settings/openrouter/connect" method="POST")
-        input(type="hidden" name="_csrf" value=csrfToken)
-        .composer-actions
-          button.button.button-primary(type="submit") Connect OpenRouter
+      .composer-actions
+        a.button.button-primary(href="/settings/openrouter/connect") Connect OpenRouter
 
   section.composer#mastodon(aria-labelledby="mastodon-title")
     .composer-head
@@ -128,8 +148,8 @@ block content
         .composer-actions
           button.button(type="submit") Disconnect
     else
-      form(action="/settings/mastodon/connect" method="POST")
-        input(type="hidden" name="_csrf" value=csrfToken)
+      //- GET: the next page says what connecting grants, and its Continue is the POST
+      form(action="/settings/mastodon/connect" method="GET")
         .field
           label(for="instance") Instance
           input#instance(type="text" name="instance" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="mastodon.social")
@@ -137,6 +157,32 @@ block content
             span Your server's address, or your handle such as @you@mastodon.social.
         .composer-actions
           button.button.button-primary(type="submit") Connect Mastodon
+
+  if bluesky
+    section.composer#bluesky(aria-labelledby="bluesky-title")
+      .composer-head
+        h2#bluesky-title Bluesky
+        p.muted Share each published note from your Bluesky account. Only permission to create posts is asked for.
+
+      if blueskyError
+        .alert(role="alert")= blueskyError
+      else if blueskyNotice
+        p.muted(role="status")= blueskyNotice
+
+      if bluesky.connection
+        p
+          | Connected as
+          strong= bluesky.connection.handle || bluesky.connection.did
+      else
+        form(action="/settings/bluesky/connect" method="POST")
+          input(type="hidden" name="_csrf" value=csrfToken)
+          .field
+            label(for="handle") Handle
+            input#handle(type="text" name="handle" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="you.bsky.social")
+            .field-meta
+              span Your Bluesky handle, such as you.bsky.social or your own domain.
+          .composer-actions
+            button.button.button-primary(type="submit") Connect Bluesky
 
   p.muted
     | Your connections, when each was last used, and deleting your account are on the

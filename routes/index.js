@@ -11,11 +11,14 @@ const {
   parseSettingsForm,
   pathLayouts,
   postUrl,
+  suggestedContentDir,
+  contentDirOptions,
 } = require("../util/publishing");
+const { loadContentFolders } = require("./setup");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
-const { openRouterStatus } = require("./openrouter");
+const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 
 const LOGIN_ERRORS = {
   account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
@@ -51,6 +54,8 @@ async function hasRepo(req, res, next) {
         reconnectUrl: installUrl(config.github_app_slug),
       });
     }
+    // Nobody publishes into a folder they didn't pick
+    if (!req.publishing.contentDir) return res.redirect("/setup/content");
     // The composer's "Mastodon shows the first 447" hint, for users who have connected it
     res.locals.mastodon = await hasMastodon(req);
     next();
@@ -59,10 +64,9 @@ async function hasRepo(req, res, next) {
   }
 }
 
-// Suggestions need the user's OpenRouter key or the env fallback. The key isn't decrypted here,
-// only when a suggestion is requested.
+// Suggestions need the user's OpenRouter key; without one the composer has no AI. The key isn't
+// decrypted here, only when a suggestion is requested.
 async function hasAi(req) {
-  if (ai.envAvailable(config)) return true;
   try {
     return await req.app.locals.settings.hasOpenRouterKey(req.user.id);
   } catch (err) {
@@ -204,6 +208,11 @@ async function hasSettings(req, res, next) {
     if (!req.publishing) return res.redirect("/setup");
     req.mastodonConnection = await req.app.locals.mastodonStore.getConnection(req.user.id);
     req.openrouter = await openRouterStatus(req);
+    // Without BLUESKY_OAUTH_PRIVATE_KEY there is no client and no Bluesky section
+    const { blueskyClientFor, blueskyStore } = req.app.locals;
+    req.bluesky = blueskyClientFor
+      ? { connection: await blueskyStore.getConnection(req.user.id) }
+      : null;
     next();
   } catch (err) {
     next(err);
@@ -226,44 +235,81 @@ const MASTODON_NOTICES = {
 const OPENROUTER_ERRORS = {
   state: "OpenRouter wasn't connected: the link expired, didn't come from here, or was cancelled.",
   failed: "Couldn't connect to OpenRouter. Try again in a moment.",
+  model: "Choose a model from the list. Nothing was saved.",
+  description: "Keep the blog description to 300 characters or fewer. Nothing was saved.",
+  models:
+    "Couldn't load OpenRouter's models, so the model wasn't changed and nothing was saved. Try again in a moment.",
 };
 const OPENROUTER_NOTICES = {
+  saved: "AI settings saved.",
   connected: "OpenRouter connected.",
   disconnected: "OpenRouter disconnected. Revoke the key on OpenRouter too.",
 };
 
+// Outcomes of routes/bluesky.js, which redirects to /settings?bluesky=<outcome>
+const BLUESKY_ERRORS = {
+  handle: "Enter a Bluesky handle such as you.bsky.social that points to your account.",
+  scope:
+    "Your Bluesky server doesn't support post-only access yet, so nothing was connected. " +
+    "Homepost won't ask for full access to your account.",
+  state: "That Bluesky link expired or didn't come from here. Try again.",
+  denied: "Bluesky access wasn't granted, so nothing was connected.",
+  account: "You signed in to a different Bluesky account than the handle you entered. Try again.",
+  failed: "Couldn't connect to Bluesky. Check the handle and try again in a moment.",
+};
+const BLUESKY_NOTICES = { connected: "Bluesky connected." };
+
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
-function renderSettings(req, res, values, extra = {}) {
+// The repo's content/ folders for the folder choice; without a repo there is nothing to list
+async function contentFolders(req) {
+  if (!req.publishing.repoId) return { folders: [], listingError: RECONNECT_TO_LIST };
+  return loadContentFolders(req.app.locals.githubApp, req.publishing);
+}
+const RECONNECT_TO_LIST = "Reconnect your repository to pick from its folders.";
+
+async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
+  const { folders, listingError } = await contentFolders(req);
+  const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   res.render("settings", {
     pageTitle: "Settings",
-    values,
-    pathLayouts: pathLayouts(values.contentDir || DEFAULT_CONTENT_DIR),
+    values: { ...values, contentDir },
+    folders: contentDirOptions(folders),
+    listingError,
+    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
       ? MASTODON_NOTICES[outcome]
       : undefined,
     openrouter: req.openrouter,
+    blogDescriptionMax: BLOG_DESCRIPTION_MAX,
     openrouterError: pick(OPENROUTER_ERRORS, openrouterOutcome),
     openrouterNotice: pick(OPENROUTER_NOTICES, openrouterOutcome),
+    bluesky: req.bluesky,
+    blueskyError: pick(BLUESKY_ERRORS, req.query.bluesky),
+    blueskyNotice: pick(BLUESKY_NOTICES, req.query.bluesky),
     ...extra,
   });
 }
 
-router.get("/settings", limiters.pages, isAuthenticated, hasSettings, (req, res) => {
-  renderSettings(req, res, publishingSettings(req.publishing, config), {
-    saved: "saved" in req.query,
-  });
+// A NULL folder isn't shown as saved: the choice suggests Hugo's content root
+router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
+  try {
+    const values = { ...publishingSettings(req.publishing, config), contentDir: undefined };
+    await renderSettings(req, res, values, { saved: "saved" in req.query });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Invalid input re-renders what was typed, with the errors, and saves nothing
 router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
-  const { values, errors } = parseSettingsForm(req.body);
-  if (errors.length) return renderSettings(req, res.status(400), values, { errors });
   try {
+    const { values, errors } = parseSettingsForm(req.body);
+    if (errors.length) return await renderSettings(req, res.status(400), values, { errors });
     await req.app.locals.settings.savePublishing(req.user.id, values);
     res.redirect("/settings?saved");
   } catch (err) {

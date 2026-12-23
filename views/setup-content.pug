@@ -1,0 +1,19 @@
+extends layout
+include mixins/content-dir
+
+block content
+  form.composer(action="/setup/content" method="POST")
+    input(type="hidden" name="_csrf" value=csrfToken)
+    .composer-head
+      h1 Where should notes go?
+      p.muted Pick the folder in #{repoFullName} your Hugo theme lists, or name a new one.
+
+    if errors
+      .alert(role="alert")
+        each message in errors
+          div= message
+
+    +contentDirChoice(folders, value, listingError, "A new folder")
+
+    .composer-actions
+      button.button.button-primary(type="submit") Use this folder

@@ -25,6 +25,39 @@ function isAtprotoDid(value) {
   return typeof value === "string" && DID_PATTERN.test(value);
 }
 
+// atproto handle syntax: https://atproto.com/specs/handle
+const HANDLE_PATTERN = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** "@Alice.bsky.social " → "alice.bsky.social"; anything that isn't a handle → null */
+function normaliseHandle(input) {
+  if (typeof input !== "string") return null;
+  const handle = input.trim().replace(/^@/, "").toLowerCase();
+  return handle.length <= 253 && HANDLE_PATTERN.test(handle) ? handle : null;
+}
+
+/**
+ * Whether an authorization server can be asked at all: it must list the base `atproto` scope.
+ * Servers don't list parameterised permissions such as repo:<collection>?action=create (bsky.social
+ * lists only atproto and transition:*), so the granular scope is checked on what is granted
+ * instead, by grantedWithinScope after the callback. We never ask for transition:generic.
+ */
+function supportsScope(metadata) {
+  const supported = metadata?.scopes_supported;
+  return Array.isArray(supported) && supported.includes("atproto");
+}
+
+/**
+ * Whether the scope a server granted is post-only: it holds the repo permission we asked for and
+ * nothing outside SCOPE (no transition:generic, nothing broader).
+ */
+function grantedWithinScope(granted) {
+  if (typeof granted !== "string") return false;
+  const asked = new Set(SCOPE.split(" "));
+  const got = granted.split(" ").filter(Boolean);
+  const repo = SCOPE.split(" ").find((scope) => scope.startsWith("repo:"));
+  return got.includes(repo) && got.every((scope) => asked.has(scope));
+}
+
 // fetch(Request) and fetch(URL | string, init) → safeFetch. Request bodies, including
 // streamed ones, are buffered first; safeFetch sends them with a content-length.
 function createSafeFetchAdapter(safeFetch = defaultSafeFetch) {
@@ -144,4 +177,7 @@ module.exports = {
   createSafeFetchAdapter,
   createHandleResolver,
   isAtprotoDid,
+  normaliseHandle,
+  supportsScope,
+  grantedWithinScope,
 };

@@ -6,6 +6,9 @@ import {
   createHandleResolver,
   createSafeFetchAdapter,
   isAtprotoDid,
+  normaliseHandle,
+  supportsScope,
+  grantedWithinScope,
 } from "./client.js";
 
 const require = createRequire(import.meta.url);
@@ -358,5 +361,44 @@ describe("isAtprotoDid", () => {
   });
   it.each(["did:plc:short", "did:key:z6Mk", "", "did:web:", null])("refuses %j", (did) => {
     expect(isAtprotoDid(did)).toBe(false);
+  });
+});
+
+describe("normaliseHandle", () => {
+  it.each([
+    ["alice.bsky.social", "alice.bsky.social"],
+    [" @Alice.Bsky.Social ", "alice.bsky.social"],
+    ["my-site.example.co.uk", "my-site.example.co.uk"],
+  ])("normalises %j", (input, handle) => {
+    expect(normaliseHandle(input)).toBe(handle);
+  });
+  it.each(["", "alice", "alice.123", "-a.example.com", "a b.example.com", "https://x.com", null])(
+    "refuses %j",
+    (input) => {
+      expect(normaliseHandle(input)).toBeNull();
+    },
+  );
+});
+
+describe("supportsScope", () => {
+  it("needs the base atproto scope listed, since servers don't list parameterised ones", () => {
+    expect(supportsScope({ scopes_supported: ["atproto", "transition:generic"] })).toBe(true);
+    expect(supportsScope({ scopes_supported: ["transition:generic"] })).toBe(false);
+    expect(supportsScope({})).toBe(false);
+  });
+});
+
+describe("grantedWithinScope", () => {
+  it("accepts exactly the post-only scope, in any order", () => {
+    expect(grantedWithinScope(SCOPE)).toBe(true);
+    expect(grantedWithinScope(SCOPE.split(" ").reverse().join(" "))).toBe(true);
+  });
+
+  it("refuses anything broader, or without the repo permission", () => {
+    expect(grantedWithinScope(`${SCOPE} transition:generic`)).toBe(false);
+    expect(grantedWithinScope("atproto transition:generic")).toBe(false);
+    expect(grantedWithinScope("atproto")).toBe(false);
+    expect(grantedWithinScope("atproto repo:app.bsky.feed.post")).toBe(false);
+    expect(grantedWithinScope(undefined)).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 const { createDatePath, formatTitle } = require("./formatting");
 
 const FRONT_MATTER = ["toml", "yaml"];
-const DEFAULT_CONTENT_DIR = "content/notes";
+// Hugo's own content root: the suggested folder, and always offered in the folder choice
+const DEFAULT_CONTENT_DIR = "content";
 const PLACEHOLDER = /\{(\w*)\}/g;
 const PLACEHOLDERS = ["yyyy", "mm", "dd", "slug"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -81,7 +82,7 @@ function pathTemplateError(template) {
 
 // Relative, no leading /, no . or .. segments, plain characters only
 function contentDirError(dir) {
-  if (!dir || dir.length > 200) return "Enter a content folder, such as content/notes.";
+  if (!dir || dir.length > 200) return "Enter a content folder, such as content or content/posts.";
   if (dir.startsWith("/")) return "The content folder must be relative (no leading /).";
   const segments = dir.split("/");
   if (segments.some((s) => s === "." || s === "..")) {
@@ -124,14 +125,43 @@ function branchError(branch) {
   return ok ? null : "That isn't a valid branch name.";
 }
 
+const formText = (body, name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
+
+// The folder choice (views/mixins/content-dir.pug): the radio content_dir holds a listed
+// folder, or OTHER_DIR for the content_dir_other text field. Without a radio (the text-only
+// form shown when listing failed) the text field is the answer. Trailing slashes are dropped.
+const OTHER_DIR = "_other";
+function chosenContentDir(body) {
+  const choice = formText(body, "content_dir");
+  const dir = !choice || choice === OTHER_DIR ? formText(body, "content_dir_other") : choice;
+  return trimTrailingSlashes(dir);
+}
+
+// A loop, not /\/+$/, which backtracks polynomially on long runs of slashes
+function trimTrailingSlashes(text) {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
+// The folders offered: Hugo's content root first, then the repo's folders under it
+function contentDirOptions(folders) {
+  return [DEFAULT_CONTENT_DIR, ...folders.filter((folder) => folder !== DEFAULT_CONTENT_DIR)];
+}
+
+// What the folder choice starts with: the saved folder if there is one, else Hugo's content root
+function suggestedContentDir(current) {
+  return current || DEFAULT_CONTENT_DIR;
+}
+
 // The settings form body, trimmed and validated: { values, errors }
 function parseSettingsForm(body) {
-  const text = (name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
+  const text = (name) => formText(body, name);
   const preset = text("path_preset");
   const custom = preset === "custom";
   const isPreset = PATH_PRESETS.some((p) => p.template === preset);
   const values = {
-    contentDir: text("content_dir").replace(/\/+$/, ""),
+    contentDir: chosenContentDir(body),
     pathTemplate: custom ? text("path_template") : preset,
     frontMatter: text("front_matter"),
     urlTemplate: text("url_template"),
@@ -150,6 +180,10 @@ function parseSettingsForm(body) {
 
 module.exports = {
   DEFAULT_CONTENT_DIR,
+  OTHER_DIR,
+  chosenContentDir,
+  contentDirOptions,
+  suggestedContentDir,
   DEFAULT_PATH_TEMPLATE,
   PATH_PRESETS,
   defaultUrlTemplate,

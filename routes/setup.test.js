@@ -11,6 +11,13 @@ const github = require("../util/github");
 const { commitAuthor } = indexRouter;
 
 const user = { id: "1", githubUserId: "42", login: "mona", name: "Mona" };
+// A user who finished setup
+const connected = {
+  installationId: "99",
+  repoId: "7",
+  repoFullName: "mona/b",
+  contentDir: "content/notes",
+};
 
 function memorySettings(initial) {
   let row = initial;
@@ -25,12 +32,21 @@ function memorySettings(initial) {
     saveRepo: async (userId, repo) => {
       row = { ...row, repoId: String(repo.id), repoFullName: repo.fullName };
     },
+    saveContentDir: vi.fn(async (userId, contentDir) => {
+      row = { ...row, contentDir };
+    }),
   };
 }
 
-function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) {
+function buildApp({
+  settings,
+  repos = [],
+  account = { id: 42, type: "User" },
+  folders = async () => [],
+}) {
   const githubApp = {
     listRepos: vi.fn(async () => repos),
+    listContentFolders: vi.fn(folders),
     getInstallationAccount: vi.fn(async () => account),
     repoToken: vi.fn(async () => "ghs_repo-token"),
   };
@@ -56,11 +72,23 @@ function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) 
 }
 
 describe("setup", () => {
-  it("sends a user with no installation from / to the App's install page", async () => {
-    const { app } = buildApp({ settings: memorySettings() });
+  it("shows a user with no installation what the App can do before its install page", async () => {
+    const { app, githubApp } = buildApp({ settings: memorySettings() });
     expect((await request(app).get("/")).headers.location).toBe("/setup");
     const res = await request(app).get("/setup");
-    expect(res.headers.location).toBe("https://github.com/apps/notes/installations/new");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(
+      "Homepost will be able to write files to the one repository you pick, and nothing else.",
+    );
+    expect(res.text).toContain("No GitHub token is stored.");
+    expect(res.text).toContain(
+      'href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md"',
+    );
+    expect(res.text).toMatch(
+      /<a class="button button-primary" href="https:\/\/github\.com\/apps\/notes\/installations\/new">Continue<\/a>/,
+    );
+    expect(res.text).toMatch(/<form action="\/auth\/logout" method="POST">.*Cancel and sign out/);
+    expect(githubApp.listRepos).not.toHaveBeenCalled();
   });
 
   it("records the installation from the setup callback and picks the only repo", async () => {
@@ -72,7 +100,7 @@ describe("setup", () => {
     expect(githubApp.getInstallationAccount).toHaveBeenCalledWith("99");
     expect(settings.row.installationId).toBe("99");
 
-    expect((await request(app).get("/setup")).headers.location).toBe("/");
+    expect((await request(app).get("/setup")).headers.location).toBe("/setup/content");
     expect(settings.row).toEqual({ installationId: "99", repoId: "7", repoFullName: "mona/blog" });
   });
 
@@ -100,8 +128,154 @@ describe("setup", () => {
     expect(settings.row.repoId).toBeUndefined();
 
     const res = await request(app).post("/setup").type("form").send({ repo_id: "8" });
-    expect(res.headers.location).toBe("/");
+    expect(res.headers.location).toBe("/setup/content");
     expect(settings.row).toMatchObject({ repoId: "8", repoFullName: "mona/other" });
+  });
+});
+
+describe("where notes go", () => {
+  // Picked a repo, no folder yet
+  const picked = () => memorySettings({ ...connected, contentDir: null, branch: "live" });
+  const checked = (html) => [...html.matchAll(/value="([^"]*)" checked/g)].map((m) => m[1]);
+
+  it("sends a user with no folder from the composer to the folder step, publishing nothing", async () => {
+    const { app, githubApp } = buildApp({ settings: picked() });
+    expect((await request(app).get("/")).headers.location).toBe("/setup/content");
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ note: "Hi", title: "Hi", tags: "a", source: "" });
+    expect(res.headers.location).toBe("/setup/content");
+    expect(githubApp.repoToken).not.toHaveBeenCalled();
+    expect(commitFile).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("sends a user without a repo back to /setup", async () => {
+    const { app } = buildApp({ settings: memorySettings({ installationId: "99" }) });
+    expect((await request(app).get("/setup/content")).headers.location).toBe("/setup");
+    const res = await request(app).post("/setup/content").type("form").send({ content_dir: "x" });
+    expect(res.headers.location).toBe("/setup");
+  });
+
+  it("lists the content root and the repo's folders on the user's branch, the root suggested", async () => {
+    const settings = picked();
+    const { app, githubApp } = buildApp({
+      settings,
+      folders: async () => ["content/blog", "content/posts"],
+    });
+    const res = await request(app).get("/setup/content");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Where should notes go?");
+    expect(res.text).toContain('value="content/blog"');
+    expect(res.text).toContain('value="content/posts"');
+    expect(res.text).toContain("A new folder");
+    expect(res.text).toContain("(the content root)");
+    expect(res.text.indexOf('value="content"')).toBeLessThan(
+      res.text.indexOf('value="content/blog"'),
+    );
+    expect(checked(res.text)).toEqual(["content"]);
+    expect(githubApp.listContentFolders).toHaveBeenCalledWith({
+      installationId: "99",
+      repoId: "7",
+      repoFullName: "mona/b",
+      branch: "live",
+    });
+  });
+
+  it("suggests the content root even when the repo has content/notes", async () => {
+    const { app } = buildApp({
+      settings: picked(),
+      folders: async () => ["content/notes", "content/posts"],
+    });
+    expect(checked((await request(app).get("/setup/content")).text)).toEqual(["content"]);
+  });
+
+  it("saves a picked folder and goes to the composer", async () => {
+    const settings = picked();
+    const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
+    const res = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ content_dir: "content/posts", content_dir_other: "" });
+    expect(res.headers.location).toBe("/");
+    expect(settings.row.contentDir).toBe("content/posts");
+    expect((await request(app).get("/")).status).toBe(200);
+  });
+
+  it("saves a new folder typed in, without trailing slashes", async () => {
+    const settings = picked();
+    const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
+    const res = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ content_dir: "_other", content_dir_other: " content/notes/ " });
+    expect(res.headers.location).toBe("/");
+    expect(settings.saveContentDir).toHaveBeenCalledWith("1", "content/notes");
+  });
+
+  it.each([
+    ["_other", "content/../secret", "contain . or .. segments"],
+    ["_other", "", "Enter a content folder"],
+    ["/etc", "", "must be relative"],
+  ])(
+    "rejects %j / %j, re-rendering the step and saving nothing",
+    async (choice, typed, message) => {
+      const settings = picked();
+      const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
+      const res = await request(app)
+        .post("/setup/content")
+        .type("form")
+        .send({ content_dir: choice, content_dir_other: typed });
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('role="alert"');
+      expect(res.text).toContain(message);
+      expect(res.text).toContain('value="content/posts"');
+      expect(settings.saveContentDir).not.toHaveBeenCalled();
+    },
+  );
+
+  it("offers the content root, suggested, when the repo has no content folder", async () => {
+    const settings = picked();
+    const { app } = buildApp({ settings, folders: async () => [] });
+    const res = await request(app).get("/setup/content");
+    expect(res.status).toBe(200);
+    expect(checked(res.text)).toEqual(["content"]);
+    expect(res.text).toContain("no folders under content/");
+
+    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
+    expect(settings.row.contentDir).toBe("content");
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ content_dir: "_other", content_dir_other: "content/n" });
+    expect(settings.row.contentDir).toBe("content/n");
+  });
+
+  it("still works when the listing fails, showing only a message", async () => {
+    const settings = picked();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { app } = buildApp({
+      settings,
+      folders: async () => {
+        throw new Error("GitHub GET /repos/mona/b/contents/content failed: 500");
+      },
+    });
+    const res = await request(app).get("/setup/content");
+    expect(res.status).toBe(200);
+    expect(res.text).toMatch(/role="status">Couldn.{1,5}t read the repository/);
+    expect(res.text).not.toContain("failed: 500");
+    expect(res.text).toMatch(/name="content_dir_other"/);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("failed: 500"));
+
+    const saved = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ content_dir_other: "content/posts" });
+    expect(saved.headers.location).toBe("/");
+    expect(settings.row.contentDir).toBe("content/posts");
+    vi.restoreAllMocks();
   });
 });
 
@@ -138,7 +312,7 @@ describe("reconnecting", () => {
   });
 
   it("does not show the link to a connected user", async () => {
-    const settings = memorySettings({ installationId: "99", repoId: "7", repoFullName: "mona/b" });
+    const settings = memorySettings({ ...connected });
     const { app } = buildApp({ settings });
     expect((await request(app).get("/")).text).not.toContain("Reconnect your repository");
   });
@@ -146,7 +320,7 @@ describe("reconnecting", () => {
 
 describe("publishing", () => {
   it("commits to the chosen repo with a repo token, authored by the user", async () => {
-    const settings = memorySettings({ installationId: "99", repoId: "7", repoFullName: "mona/b" });
+    const settings = memorySettings({ ...connected });
     const { app, githubApp } = buildApp({ settings });
     const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
     // The Mastodon post after publishing goes nowhere
@@ -172,12 +346,7 @@ describe("publishing", () => {
   });
 
   async function publishWith(saved) {
-    const settings = memorySettings({
-      installationId: "99",
-      repoId: "7",
-      repoFullName: "mona/b",
-      ...saved,
-    });
+    const settings = memorySettings({ ...connected, ...saved });
     const { app } = buildApp({ settings });
     const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
     const postStatus = vi.fn(async () => ({ id: "1" }));

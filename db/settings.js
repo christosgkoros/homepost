@@ -144,6 +144,14 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       );
     },
 
+    // The folder picked on /setup/content (validated with util/publishing.js contentDirError)
+    async saveContentDir(userId, contentDir) {
+      await db().query("UPDATE settings SET content_dir = $2 WHERE user_id = $1", [
+        userId,
+        contentDir,
+      ]);
+    },
+
     // A new installation forgets the repo picked from the old one
     async saveInstallation(userId, installationId) {
       await db().query(
