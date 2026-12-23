@@ -19,6 +19,7 @@ const { installUrl } = require("../util/githubApp");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
+const { REPO_URL } = require("../util/version");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -185,8 +186,19 @@ router.get("/login", limiters.signIn, function (req, res) {
   });
 });
 
+// Signed-out visitors get the public landing page instead of a redirect to /login
+function landingIfSignedOut(req, res, next) {
+  if (req.isAuthenticated()) return next();
+  res.render("landing", {
+    bodyClass: "landing-page",
+    publicUrl: config.public_url,
+    sourceUrl: REPO_URL,
+    securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+  });
+}
+
 /* GET home page. */
-router.get("/", limiters.pages, isAuthenticated, hasRepo, function (req, res) {
+router.get("/", limiters.pages, landingIfSignedOut, hasRepo, function (req, res) {
   res.render("index", { title: "", note: "", tags: "", share: res.locals.networks });
 });
 

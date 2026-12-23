@@ -23,6 +23,8 @@ const config = {
   bluesky_oauth_private_key: process.env.BLUESKY_OAUTH_PRIVATE_KEY || "",
   hugo_host: process.env.HUGO_HOST, //default post URL template: <HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/
   commit_sha: process.env.COMMIT_SHA || "", //the deployed commit, shown in the footer
+  //the service's public address, such as https://homepost.site, for absolute links (og:url)
+  public_url: (process.env.PUBLIC_URL || "").trim().replace(/\/+$/, ""),
 };
 
 module.exports = config;

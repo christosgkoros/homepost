@@ -517,6 +517,65 @@ kbd {
   color: var(--muted);
 }
 
+/* Landing page */
+
+.landing {
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.landing-hero {
+  padding: 32px 0 8px;
+  text-align: center;
+}
+
+.landing-hero .lede {
+  margin: 10px auto 28px;
+  max-width: 420px;
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+
+.landing-hero .button-github {
+  max-width: 320px;
+}
+
+.landing-section {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.landing-section h2 {
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+}
+
+.landing-steps,
+.landing-list {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.landing-steps li,
+.landing-list li {
+  margin-bottom: 10px;
+}
+
+.landing-note {
+  color: var(--muted);
+}
+
+.landing-faq dt {
+  margin-top: 14px;
+  font-weight: 600;
+}
+
+.landing-faq dd {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
 /* Success and error */
 
 .done {
