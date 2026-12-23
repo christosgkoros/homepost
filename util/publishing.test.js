@@ -47,15 +47,10 @@ describe("publishingSettings", () => {
   });
 });
 
-describe("content folder choice", () => {
-  it("takes the picked folder, or the typed one for another folder or no radio", () => {
-    expect(p.chosenContentDir({ content_dir: "content/posts", content_dir_other: "x" })).toBe(
-      "content/posts",
-    );
-    expect(p.chosenContentDir({ content_dir: p.OTHER_DIR, content_dir_other: " a/b// " })).toBe(
-      "a/b",
-    );
-    expect(p.chosenContentDir({ content_dir_other: "content/n" })).toBe("content/n");
+describe("content folder field", () => {
+  it("takes the typed folder, trimmed, without trailing slashes", () => {
+    expect(p.chosenContentDir({ content_dir: " content/posts/ " })).toBe("content/posts");
+    expect(p.chosenContentDir({ content_dir: "content" })).toBe("content");
     expect(p.chosenContentDir({ content_dir: ["a", "b"] })).toBe("");
     expect(p.chosenContentDir(undefined)).toBe("");
   });
@@ -66,22 +61,12 @@ describe("content folder choice", () => {
     expect(p.suggestedContentDir("")).toBe("content");
   });
 
-  it("always offers the content root first, once", () => {
-    expect(p.contentDirOptions([])).toEqual(["content"]);
-    expect(p.contentDirOptions(["content/blog", "content/posts"])).toEqual([
-      "content",
-      "content/blog",
-      "content/posts",
-    ]);
-    expect(p.contentDirOptions(["content", "content/blog"])).toEqual(["content", "content/blog"]);
-  });
-
   it("drops trailing slashes quickly, even many of them", () => {
     const start = performance.now();
-    expect(p.chosenContentDir({ content_dir_other: `a${"/".repeat(100000)}x/` })).toBe(
+    expect(p.chosenContentDir({ content_dir: `a${"/".repeat(100000)}x/` })).toBe(
       `a${"/".repeat(100000)}x`,
     );
-    expect(p.chosenContentDir({ content_dir_other: "/".repeat(100000) })).toBe("");
+    expect(p.chosenContentDir({ content_dir: "/".repeat(100000) })).toBe("");
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });

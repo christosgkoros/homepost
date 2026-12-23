@@ -6,14 +6,14 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted Pick the folder in #{repoFullName} your Hugo theme lists, or name a new one.
+      p.muted The folder in #{repoFullName} that notes are saved to. You can change it later in Settings.
 
     if errors
       .alert(role="alert")
         each message in errors
           div= message
 
-    +contentDirChoice(folders, value, listingError, "A new folder")
+    +contentDirField(value)
 
     .composer-actions
       button.button.button-primary(type="submit") Use this folder

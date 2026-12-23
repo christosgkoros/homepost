@@ -38,15 +38,9 @@ function memorySettings(initial) {
   };
 }
 
-function buildApp({
-  settings,
-  repos = [],
-  account = { id: 42, type: "User" },
-  folders = async () => [],
-}) {
+function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) {
   const githubApp = {
     listRepos: vi.fn(async () => repos),
-    listContentFolders: vi.fn(folders),
     getInstallationAccount: vi.fn(async () => account),
     repoToken: vi.fn(async () => "ghs_repo-token"),
   };
@@ -136,7 +130,6 @@ describe("setup", () => {
 describe("where notes go", () => {
   // Picked a repo, no folder yet
   const picked = () => memorySettings({ ...connected, contentDir: null, branch: "live" });
-  const checked = (html) => [...html.matchAll(/value="([^"]*)" checked/g)].map((m) => m[1]);
 
   it("sends a user with no folder from the composer to the folder step, publishing nothing", async () => {
     const { app, githubApp } = buildApp({ settings: picked() });
@@ -159,123 +152,48 @@ describe("where notes go", () => {
     expect(res.headers.location).toBe("/setup");
   });
 
-  it("lists the content root and the repo's folders on the user's branch, the root suggested", async () => {
-    const settings = picked();
-    const { app, githubApp } = buildApp({
-      settings,
-      folders: async () => ["content/blog", "content/posts"],
-    });
+  it("asks for the folder in a text field that defaults to content, reading nothing from the repo", async () => {
+    const { app, githubApp } = buildApp({ settings: picked() });
     const res = await request(app).get("/setup/content");
     expect(res.status).toBe(200);
     expect(res.text).toContain("Where should notes go?");
-    expect(res.text).toContain('value="content/blog"');
-    expect(res.text).toContain('value="content/posts"');
-    expect(res.text).toContain("A new folder");
-    expect(res.text).toContain("(the content root)");
-    expect(res.text.indexOf('value="content"')).toBeLessThan(
-      res.text.indexOf('value="content/blog"'),
-    );
-    expect(checked(res.text)).toEqual(["content"]);
-    expect(githubApp.listContentFolders).toHaveBeenCalledWith({
-      installationId: "99",
-      repoId: "7",
-      repoFullName: "mona/b",
-      branch: "live",
-    });
+    expect(res.text).toMatch(/type="text" name="content_dir" value="content"/);
+    expect(res.text).not.toContain('type="radio"');
+    expect(Object.keys(githubApp)).not.toContain("listContentFolders");
   });
 
-  it("suggests the content root even when the repo has content/notes", async () => {
-    const { app } = buildApp({
-      settings: picked(),
-      folders: async () => ["content/notes", "content/posts"],
-    });
-    expect(checked((await request(app).get("/setup/content")).text)).toEqual(["content"]);
-  });
-
-  it("saves a picked folder and goes to the composer", async () => {
+  it("saves the typed folder without trailing slashes and goes to the composer", async () => {
     const settings = picked();
-    const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
+    const { app } = buildApp({ settings });
     const res = await request(app)
       .post("/setup/content")
       .type("form")
-      .send({ content_dir: "content/posts", content_dir_other: "" });
+      .send({ content_dir: " content/posts/ " });
     expect(res.headers.location).toBe("/");
-    expect(settings.row.contentDir).toBe("content/posts");
+    expect(settings.saveContentDir).toHaveBeenCalledWith("1", "content/posts");
     expect((await request(app).get("/")).status).toBe(200);
   });
 
-  it("saves a new folder typed in, without trailing slashes", async () => {
+  it("saves content, Hugo's content root, as is", async () => {
     const settings = picked();
-    const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
-    const res = await request(app)
-      .post("/setup/content")
-      .type("form")
-      .send({ content_dir: "_other", content_dir_other: " content/notes/ " });
-    expect(res.headers.location).toBe("/");
-    expect(settings.saveContentDir).toHaveBeenCalledWith("1", "content/notes");
+    const { app } = buildApp({ settings });
+    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
+    expect(settings.row.contentDir).toBe("content");
   });
 
   it.each([
-    ["_other", "content/../secret", "contain . or .. segments"],
-    ["_other", "", "Enter a content folder"],
-    ["/etc", "", "must be relative"],
-  ])(
-    "rejects %j / %j, re-rendering the step and saving nothing",
-    async (choice, typed, message) => {
-      const settings = picked();
-      const { app } = buildApp({ settings, folders: async () => ["content/posts"] });
-      const res = await request(app)
-        .post("/setup/content")
-        .type("form")
-        .send({ content_dir: choice, content_dir_other: typed });
-      expect(res.status).toBe(400);
-      expect(res.text).toContain('role="alert"');
-      expect(res.text).toContain(message);
-      expect(res.text).toContain('value="content/posts"');
-      expect(settings.saveContentDir).not.toHaveBeenCalled();
-    },
-  );
-
-  it("offers the content root, suggested, when the repo has no content folder", async () => {
+    ["content/../secret", "contain . or .. segments"],
+    ["", "Enter a content folder"],
+    ["/etc", "must be relative"],
+  ])("rejects %j, re-rendering the step with it and saving nothing", async (typed, message) => {
     const settings = picked();
-    const { app } = buildApp({ settings, folders: async () => [] });
-    const res = await request(app).get("/setup/content");
-    expect(res.status).toBe(200);
-    expect(checked(res.text)).toEqual(["content"]);
-    expect(res.text).toContain("no folders under content/");
-
-    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
-    expect(settings.row.contentDir).toBe("content");
-    await request(app)
-      .post("/setup/content")
-      .type("form")
-      .send({ content_dir: "_other", content_dir_other: "content/n" });
-    expect(settings.row.contentDir).toBe("content/n");
-  });
-
-  it("still works when the listing fails, showing only a message", async () => {
-    const settings = picked();
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { app } = buildApp({
-      settings,
-      folders: async () => {
-        throw new Error("GitHub GET /repos/mona/b/contents/content failed: 500");
-      },
-    });
-    const res = await request(app).get("/setup/content");
-    expect(res.status).toBe(200);
-    expect(res.text).toMatch(/role="status">Couldn.{1,5}t read the repository/);
-    expect(res.text).not.toContain("failed: 500");
-    expect(res.text).toMatch(/name="content_dir_other"/);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("failed: 500"));
-
-    const saved = await request(app)
-      .post("/setup/content")
-      .type("form")
-      .send({ content_dir_other: "content/posts" });
-    expect(saved.headers.location).toBe("/");
-    expect(settings.row.contentDir).toBe("content/posts");
-    vi.restoreAllMocks();
+    const { app } = buildApp({ settings });
+    const res = await request(app).post("/setup/content").type("form").send({ content_dir: typed });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain('role="alert"');
+    expect(res.text).toContain(message);
+    expect(res.text).toContain(`name="content_dir" value="${typed}"`);
+    expect(settings.saveContentDir).not.toHaveBeenCalled();
   });
 });
 
