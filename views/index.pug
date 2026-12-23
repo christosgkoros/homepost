@@ -67,7 +67,7 @@ block content
           input(type="text" name=`alt_${n}` value=alts[n - 1] placeholder="Describe the photo (alt text)" aria-label=`Alt text for photo ${n}` autocomplete="off" data-photo-alt)
           span.photo-warning(data-alt-warning hidden) No alt text yet: people who can't see the photo won't know what it shows.
       .field-meta
-        span Up to 4 JPEG, PNG, WebP or GIF photos, 10 MB each. Camera and location data are removed from JPEGs.
+        span Up to 4 JPEG, PNG, WebP or GIF photos, 10 MB each and 30 MB together. Camera and location data are removed from JPEGs.
 
     if networks && networks.length
       fieldset.field

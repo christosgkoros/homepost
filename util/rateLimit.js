@@ -11,6 +11,8 @@ const LIMITS = {
   pages: { windowMs: FIFTEEN_MINUTES, limit: 300 },
   // Suggest (AI call) or publish (commit), per signed-in user
   publish: { windowMs: FIFTEEN_MINUTES, limit: 30 },
+  // Composer posts (they can carry photos), per signed-in user, counted before the body is read
+  uploads: { windowMs: FIFTEEN_MINUTES, limit: 30 },
   // Connecting or disconnecting Mastodon (each calls the instance), per signed-in user
   mastodon: { windowMs: FIFTEEN_MINUTES, limit: 20 },
   // Connecting or disconnecting OpenRouter, per signed-in user
@@ -41,6 +43,12 @@ function createLimiters(limits = LIMITS) {
       ...common,
       ...limits.publish,
       // Runs after isAuthenticated, so there is always a user
+      keyGenerator: (req) => `user:${req.user.id}`,
+    }),
+    uploads: rateLimit({
+      ...common,
+      ...limits.uploads,
+      // util/multipart.js calls it for signed-in users only
       keyGenerator: (req) => `user:${req.user.id}`,
     }),
     mastodon: rateLimit({

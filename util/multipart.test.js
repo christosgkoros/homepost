@@ -4,7 +4,14 @@ import { describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const express = require("express");
 const request = require("supertest");
-const { multipartForm, parseMultipart, MAX_FIELDS } = require("./multipart");
+const {
+  multipartForm,
+  createMultipartForm,
+  parseMultipart,
+  MAX_FIELDS,
+  MAX_BODY_BYTES,
+} = require("./multipart");
+const { createLimiters, LIMITS } = require("./rateLimit");
 const { MAX_IMAGES, MAX_IMAGE_BYTES } = require("./images");
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -89,14 +96,18 @@ describe("parseMultipart", () => {
 });
 
 describe("multipartForm", () => {
-  function app(signedIn) {
+  function app(signedIn, form = multipartForm, handler) {
     const a = express();
     a.use((req, res, next) => {
       req.isAuthenticated = () => signedIn;
+      if (signedIn) req.user = { id: 7 };
       next();
     });
-    a.post("/", multipartForm, (req, res) =>
-      res.json({ body: req.body ?? null, files: (req.files || []).length }),
+    a.post(
+      "/",
+      form,
+      handler ||
+        ((req, res) => res.json({ body: req.body ?? null, files: (req.files || []).length })),
     );
     // eslint-disable-next-line no-unused-vars -- Express spots error handlers by their four parameters
     a.use((err, req, res, next) => res.status(err.status || 500).send(err.message));
@@ -123,6 +134,53 @@ describe("multipartForm", () => {
     const huge = Buffer.alloc((MAX_IMAGES + 1) * MAX_IMAGE_BYTES);
     const res = await request(app(true)).post("/").attach("photo_1", huge, "p.png");
     expect(res.status).toBe(413);
-    expect(res.text).toContain("10 MB or smaller");
+    expect(res.text).toContain("10 MB or smaller each, and 30 MB together");
+  });
+
+  it("keeps the whole request under Cloud Run's 32 MiB limit", () => {
+    expect(MAX_BODY_BYTES).toBeLessThan(32 * 1024 * 1024);
+  });
+
+  it("counts the user's upload limit before reading the body", async () => {
+    const { uploads } = createLimiters({ ...LIMITS, uploads: { windowMs: 60_000, limit: 1 } });
+    const form = createMultipartForm({ limiter: uploads });
+    const a = app(true, form);
+    a.set("views", require("node:path").join(__dirname, "..", "views"));
+    a.set("view engine", "pug");
+    expect((await request(a).post("/").field("note", "one")).status).toBe(200);
+    const res = await request(a).post("/").field("note", "two");
+    expect(res.status).toBe(429);
+  });
+
+  it("answers 503 once the uploads being read would pass the memory budget", async () => {
+    const passThrough = (req, res, next) => next();
+    let finish;
+    const held = new Promise((resolve) => (finish = resolve));
+    const form = createMultipartForm({ limiter: passThrough, maxBufferedBytes: 60_000 });
+    // The first upload stays open until finish() is called, holding its reservation
+    const a = app(true, form, async (req, res) => {
+      await held;
+      res.json({ files: req.files.length });
+    });
+    const server = a.listen(0);
+    try {
+      const first = request(server).post("/").attach("photo_1", Buffer.alloc(40_000), "p.png");
+      const firstDone = first.then((r) => r);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const second = await request(server)
+        .post("/")
+        .attach("photo_1", Buffer.alloc(40_000), "p.png");
+      expect(second.status).toBe(503);
+      expect(second.headers["retry-after"]).toBe("10");
+      finish();
+      expect((await firstDone).status).toBe(200);
+      // The first upload's reservation was released with its response
+      const third = await request(server)
+        .post("/")
+        .attach("photo_1", Buffer.alloc(40_000), "p.png");
+      expect(third.status).toBe(200);
+    } finally {
+      server.close();
+    }
   });
 });

@@ -1,21 +1,24 @@
 const express = require("express");
 const createError = require("http-errors");
 const { MAX_IMAGES, MAX_IMAGE_BYTES } = require("./images");
+const { limiters } = require("./rateLimit");
 
-// Text fields and the multipart framing around the photos
+const MB = 1024 * 1024;
 const MAX_FIELDS = 50;
-const MAX_TEXT_BYTES = 1024 * 1024;
-const MAX_BODY_BYTES = MAX_IMAGES * MAX_IMAGE_BYTES + MAX_TEXT_BYTES;
-
-// The whole body in memory, capped, never inflated (the cap is on the bytes as sent)
-const rawBody = express.raw({
-  type: "multipart/form-data",
-  limit: MAX_BODY_BYTES,
-  inflate: false,
-});
+// The whole request, photos, text fields and framing together. Cloud Run refuses HTTP/1 request
+// bodies over 32 MiB with its own error page, so the app's cap stays under that and says so:
+// four photos of 10 MB each don't fit in one note.
+const MAX_BODY_BYTES = 30 * MB;
+// What all uploads being read at once may hold in memory on one instance. Each body is held
+// about twice while it is parsed (the raw bytes and the parsed parts), so this allows two
+// full-size uploads at a time; a request past it waits for none and gets a 503.
+const MAX_BUFFERED_BYTES = 2 * MAX_BODY_BYTES;
 
 const tooLarge = () =>
-  createError(413, `Photos must be ${MAX_IMAGE_BYTES / 1024 / 1024} MB or smaller each.`);
+  createError(
+    413,
+    `Photos must be ${MAX_IMAGE_BYTES / MB} MB or smaller each, and ${MAX_BODY_BYTES / MB} MB together.`,
+  );
 
 // A multipart body (Buffer) as { body, files }: body like express.urlencoded's (a repeated name
 // becomes an array), files [{ field, buffer }] for the non-empty file parts. Parsed by the
@@ -48,20 +51,67 @@ async function parseMultipart(buffer, contentType) {
 
 // For the composer's form: parses a signed-in user's multipart POST into req.body and req.files
 // before the CSRF check reads req.body._csrf. A signed-out request isn't read at all, so it has
-// no token and is refused.
-function multipartForm(req, res, next) {
-  if (!req.is("multipart/form-data") || !req.isAuthenticated?.()) return next();
-  rawBody(req, res, async (err) => {
-    if (err) return next(err.type === "entity.too.large" ? tooLarge() : err);
-    try {
-      const { body, files } = await parseMultipart(req.body, req.get("content-type"));
-      req.body = body;
-      req.files = files;
-      next();
-    } catch (error) {
-      next(error);
-    }
-  });
+// no token and is refused. Before any byte of the body is read, the user's upload rate limit is
+// counted and the body's declared size is reserved against the instance's memory budget, so
+// nobody can make the app buffer more than maxBufferedBytes at once.
+function createMultipartForm({
+  limiter = limiters.uploads,
+  maxBodyBytes = MAX_BODY_BYTES,
+  maxBufferedBytes = MAX_BUFFERED_BYTES,
+} = {}) {
+  const rawBody = express.raw({ type: "multipart/form-data", limit: maxBodyBytes, inflate: false });
+  let buffered = 0;
+
+  return function multipartForm(req, res, next) {
+    if (!req.is("multipart/form-data") || !req.isAuthenticated?.()) return next();
+    // A refusal below answers before the body is read: drain it then, without keeping it, so the
+    // browser gets the answer instead of a reset connection
+    res.once("finish", () => {
+      if (!req.readableEnded) req.resume();
+    });
+    limiter(req, res, () => {
+      // Browsers send the length of a form; without one, assume the largest body allowed. A body
+      // declared over the cap is refused by express.raw from its length alone, unread.
+      const declared = Number(req.get("content-length"));
+      const known = Number.isFinite(declared) && declared >= 0;
+      const reserved = known && declared > maxBodyBytes ? 0 : known ? declared : maxBodyBytes;
+      if (buffered + reserved > maxBufferedBytes) {
+        res.set("Retry-After", "10");
+        return next(createError(503, "Busy with other uploads. Try again in a few seconds."));
+      }
+      buffered += reserved;
+      let released = false;
+      const release = () => {
+        if (!released) buffered -= reserved;
+        released = true;
+      };
+      res.on("close", release);
+      rawBody(req, res, async (err) => {
+        if (err) {
+          release();
+          return next(err.type === "entity.too.large" ? tooLarge() : err);
+        }
+        try {
+          const { body, files } = await parseMultipart(req.body, req.get("content-type"));
+          req.body = body;
+          req.files = files;
+          next();
+        } catch (error) {
+          release();
+          next(error);
+        }
+      });
+    });
+  };
 }
 
-module.exports = { multipartForm, parseMultipart, MAX_FIELDS, MAX_BODY_BYTES };
+const multipartForm = createMultipartForm();
+
+module.exports = {
+  multipartForm,
+  createMultipartForm,
+  parseMultipart,
+  MAX_FIELDS,
+  MAX_BODY_BYTES,
+  MAX_BUFFERED_BYTES,
+};
