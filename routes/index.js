@@ -45,6 +45,8 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
+    // Every render of the composer, re-renders included, keeps this note's draft choice
+    res.locals.draft = chosenDraft(req, Boolean(req.publishing.draft));
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
       const { title = "", note = "", tags = "" } = req.body || {};
@@ -118,6 +120,14 @@ async function blueskyTargets(req) {
   const sessions = blueskySessions(req);
   const getSession = () => sessions.getBlueskySession(req.user.id, origin(req));
   return social.blueskyTargets(req.user.id, { store: req.app.locals.blueskyStore, getSession });
+}
+
+// Whether this note is a draft. The composer marks its form with draftChoice and sends draft=on
+// when the box is ticked; the box starts from the draft setting. A form without the mark, and
+// the composer before anything was sent, use the setting.
+function chosenDraft(req, byDefault) {
+  if (!req.body?.draftChoice) return byDefault;
+  return req.body.draft === "on";
 }
 
 const NETWORKS = ["Mastodon", "Bluesky"];
@@ -224,7 +234,8 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     }
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
-    const settings = publishingSettings(req.publishing, config);
+    const draft = res.locals.draft;
+    const settings = { ...publishingSettings(req.publishing, config), draft };
     try {
       await publishNote(
         data,
@@ -241,15 +252,13 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
     }
     await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
-    // Drafts aren't on the site yet, so they get no link anywhere
-    const link = settings.draft
-      ? ""
-      : postUrl(settings.urlTemplate, data.date, data.title, data.note);
-    const posts = await shareNote(req, data, link, share);
+    // Drafts aren't on the site yet, so they get no link and aren't shared anywhere
+    const link = draft ? "" : postUrl(settings.urlTemplate, data.date, data.title, data.note);
+    const posts = draft ? [] : await shareNote(req, data, link, share);
     res.render("success", {
-      pageTitle: "Published",
+      pageTitle: draft ? "Saved as a draft" : "Published",
       published: data,
-      draft: settings.draft,
+      draft,
       postUrl: link,
       posts,
     });

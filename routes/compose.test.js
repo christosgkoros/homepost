@@ -144,6 +144,107 @@ describe("composer without AI", () => {
   });
 });
 
+describe("saving one note as a draft", () => {
+  const box = /<input[^>]*name="draft"[^>]*>/;
+  const ticked = (html) => / checked/.test(html.match(box)[0]);
+
+  // Publishes with Mastodon connected; resolves to { res, commit, postStatus }
+  async function publishShared(fields) {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const postStatus = vi.fn(async () => ({ id: "1", url: "https://m.example/1" }));
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    app.locals.mastodonStore = {
+      getConnection: vi.fn(async () => ({ instance: "https://m.example", handle: "@m" })),
+      getToken: vi.fn(async () => "t"),
+      markUsed: async () => {},
+    };
+    app.locals.mastodonClient = { postStatus };
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ action: "publish", note: "Hi there", title: "Hello", tags: "", ...fields });
+    return { res, commit, postStatus, store: app.locals.mastodonStore };
+  }
+
+  it("starts the box from the draft setting", async () => {
+    expect(ticked((await request(buildApp()).get("/")).text)).toBe(false);
+    row = { ...row, draft: true };
+    const res = await request(buildApp()).get("/");
+    expect(ticked(res.text)).toBe(true);
+    expect(res.text).toContain("Save as draft");
+    expect(res.text).toContain('name="draftChoice"');
+  });
+
+  it("saves a ticked note as a draft against the setting, and shares it nowhere", async () => {
+    const { res, commit, postStatus, store } = await publishShared({
+      draftChoice: "1",
+      draft: "on",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    expect(commit.mock.calls[0][1]).toContain("draft = true\n");
+    expect(res.text).toContain("Saved as a draft");
+    expect(res.text).not.toContain("Posted to");
+    expect(res.text).not.toContain("View post");
+    expect(postStatus).not.toHaveBeenCalled();
+    expect(store.getToken).not.toHaveBeenCalled();
+  });
+
+  it("publishes an unticked note when drafts are the default", async () => {
+    row = { ...row, draft: true };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    expect(commit.mock.calls[0][1]).toContain("draft = false\n");
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(postStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the setting when the form has no draft box (an older page)", async () => {
+    row = { ...row, draft: true };
+    const { commit, postStatus } = await publishShared({});
+    expect(commit.mock.calls[0][1]).toContain("draft = true\n");
+    expect(postStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps the choice through every re-render", async () => {
+    row = { ...row, draft: true };
+    const unticked = { draftChoice: "1" };
+    const ticks = { draftChoice: "1", draft: "on" };
+    // No AI: Suggest asks to connect OpenRouter
+    expect(ticked((await suggest(unticked)).text)).toBe(false);
+    row = { ...row, draft: false };
+    expect(ticked((await suggest(ticks)).text)).toBe(true);
+    // An empty note
+    expect(ticked((await suggest({ ...ticks, note: "" })).text)).toBe(true);
+    // A suggestion, and a failed one
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    fakeSuggestion();
+    expect(ticked((await suggest(ticks)).text)).toBe(true);
+    ai.populateWithAI.mockRejectedValue(new Error("No credits"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(ticked((await suggest(ticks)).text)).toBe(true);
+    // A failed publish
+    const github = require("../util/github");
+    vi.spyOn(github, "commitFile").mockRejectedValue(new Error("conflict"));
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ action: "publish", note: "Hi", ...ticks });
+    expect(res.text).toContain("Could not publish note");
+    expect(ticked(res.text)).toBe(true);
+  });
+});
+
 describe("composer with AI", () => {
   it("suggests with the user's OpenRouter key, model and blog description", async () => {
     row = { ...row, aiModel: "anthropic/claude-x", blogDescription: "bees" };

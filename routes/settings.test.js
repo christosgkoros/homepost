@@ -109,6 +109,7 @@ describe("/settings", () => {
     expect(res.text).toMatch(/name="content_dir" value="content"/);
     expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
     expect(res.text).toMatch(/value="toml" checked/);
+    expect(res.text).toContain("Save new notes as drafts by default");
     expect(res.text).toMatch(/<input type="hidden" name="_csrf" value="[\w-]{43}">/);
     expect(res.text).toContain('<a class="link-button" href="/settings">Settings</a>');
   });
