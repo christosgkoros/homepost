@@ -19,6 +19,9 @@ const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
+const { blueskySessions } = require("./bluesky");
+
+const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
 const LOGIN_ERRORS = {
   account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
@@ -95,19 +98,35 @@ async function recordUse(what, mark) {
   }
 }
 
+// Bluesky, for users who connected it; nothing without BLUESKY_OAUTH_PRIVATE_KEY (no client)
+async function blueskyTargets(req) {
+  if (!req.app.locals.blueskyClientFor) return [];
+  const sessions = blueskySessions(req);
+  const getSession = () => sessions.getBlueskySession(req.user.id, origin(req));
+  return social.blueskyTargets(req.user.id, { store: req.app.locals.blueskyStore, getSession });
+}
+
 // Posts to the user's connected networks. The note is already committed, so nothing here may
 // fail the publish: a failure shows up as a failed post on the success page.
 async function shareNote(req, data, link) {
   const { mastodonStore: store, mastodonClient: client } = req.app.locals;
-  let targets;
-  try {
-    targets = await social.userTargets(req.user.id, { store, client });
-  } catch (err) {
-    console.error(`Mastodon lookup failed: ${err.message}`);
-    return [{ network: "Mastodon", ok: false, error: "Could not load your connection" }];
+  const failed = [];
+  // A lookup that fails is a failed post on that network only
+  async function lookup(network, load) {
+    try {
+      return await load();
+    } catch (err) {
+      console.error(`${network} lookup failed: ${err.message}`);
+      failed.push({ network, ok: false, error: "Could not load your connection" });
+      return [];
+    }
   }
+  const targets = [
+    ...(await lookup("Mastodon", () => social.userTargets(req.user.id, { store, client }))),
+    ...(await lookup("Bluesky", () => blueskyTargets(req))),
+  ];
   // Awaited: on Cloud Run, work left running after the response may never finish
-  const posts = await social.postEverywhere(data, link, targets);
+  const posts = [...failed, ...(await social.postEverywhere(data, link, targets))];
   if (posts.some((post) => post.network === "Mastodon" && post.ok)) {
     await recordUse("Mastodon", () => store.markUsed(req.user.id));
   }

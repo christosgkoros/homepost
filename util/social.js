@@ -1,8 +1,8 @@
-// Shares a published note on the networks the signed-in user has connected (today: Mastodon).
-const TIMEOUT_MS = 5000;
+// Shares a published note on the networks the signed-in user has connected (Mastodon, Bluesky).
+const { PostError } = require("./postError");
+const { blueskyTarget } = require("./bluesky/post");
 
-// An error whose message is safe to show the user and to log (no tokens, no response bodies)
-class PostError extends Error {}
+const TIMEOUT_MS = 5000;
 
 // Mastodon allows 500 characters; leave room for the link
 function mastodonStatus(data, link) {
@@ -48,6 +48,18 @@ async function userTargets(userId, { store, client }) {
   if (!connection) return [];
   const getToken = () => store.getToken(userId);
   return [mastodonTarget({ instance: connection.instance, getToken, client })];
+}
+
+/**
+ * Bluesky, when this user has connected it; none otherwise. The session is restored (and
+ * refreshed) only when posting.
+ * @param {string} userId
+ * @param {{ store: object, getSession: () => Promise<object|null> }} deps store is db/bluesky.js
+ */
+async function blueskyTargets(userId, { store, getSession }) {
+  const connection = await store.getConnection(userId);
+  if (!connection) return [];
+  return [blueskyTarget({ getSession })];
 }
 
 // Only https links are shown, so a network can't hand back a javascript: URL
@@ -100,4 +112,4 @@ async function postEverywhere(data, link, targets, { timeoutMs = TIMEOUT_MS } = 
   });
 }
 
-module.exports = { postEverywhere, userTargets, mastodonTarget, PostError };
+module.exports = { postEverywhere, userTargets, blueskyTargets, mastodonTarget, PostError };

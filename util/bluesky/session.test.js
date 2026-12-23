@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { SCOPE, buildClient } from "./client.js";
 import { createBlueskySessions } from "./session.js";
+import { blueskyTarget } from "./post.js";
 
 const require = createRequire(import.meta.url);
 const { JoseKey } = require("@atproto/oauth-client-node");
@@ -89,6 +90,8 @@ function fakeNetwork() {
       return tokens(net.issued, call.form);
     },
     [`POST ${ISSUER}/oauth/revoke`]: () => new Response(null, { status: 200 }),
+    [`POST ${PDS}/xrpc/com.atproto.repo.createRecord`]: () =>
+      json({ uri: `at://${DID}/app.bsky.feed.post/3lpost`, cid: "bafy" }),
   };
   net.safeFetch = vi.fn(async (url, options = {}) => {
     if (net.down) throw new Error("connect ECONNREFUSED");
@@ -97,7 +100,8 @@ function fakeNetwork() {
     const body = options.body ? Buffer.from(options.body).toString() : "";
     const call = {
       key: `${method} ${origin}${pathname}`,
-      headers: options.headers || {},
+      headers: Object.fromEntries(new Headers(options.headers || {})),
+      body,
       form: Object.fromEntries(new URLSearchParams(body)),
     };
     net.calls.push(call);
@@ -258,6 +262,47 @@ describe("getBlueskySession", () => {
     await expect(getBlueskySession(USER, APP)).rejects.toThrow();
     expect(store.deleteConnection).not.toHaveBeenCalled();
     expect(sessions.map.has(DID)).toBe(true);
+  });
+});
+
+describe("posting through a session (util/bluesky/post.js)", () => {
+  const note = { title: "Hello", note: "A note", date: new Date("2026-12-22T10:00:00Z") };
+  const LINK = "https://blog.example/notes/hello/";
+  const target = ({ getBlueskySession }) =>
+    blueskyTarget({ getSession: () => getBlueskySession(USER, APP) });
+  const createRecordCalls = (network) =>
+    network.calls.filter((c) => c.key === `POST ${PDS}/xrpc/com.atproto.repo.createRecord`);
+
+  it("refreshes an expired token, then creates the record with the new DPoP-bound token", async () => {
+    const ctx = await setup();
+    ctx.expire();
+
+    const url = await target(ctx).post(note, LINK);
+
+    expect(url).toBe(`https://bsky.app/profile/${encodeURIComponent(DID)}/post/3lpost`);
+    const keys = ctx.network.keys();
+    const refreshAt = keys.indexOf(`POST ${ISSUER}/oauth/token`);
+    const postAt = keys.indexOf(`POST ${PDS}/xrpc/com.atproto.repo.createRecord`);
+    expect(refreshAt).toBeGreaterThanOrEqual(0);
+    expect(refreshAt).toBeLessThan(postAt);
+    const [call] = createRecordCalls(ctx.network);
+    expect(call.headers.authorization).toBe("DPoP access-2");
+    expect(jwtPayload(call.headers.dpop).htu).toBe(`${PDS}/xrpc/com.atproto.repo.createRecord`);
+    const body = JSON.parse(call.body);
+    expect(body.repo).toBe(DID);
+    expect(body.collection).toBe("app.bsky.feed.post");
+    expect(body.record.embed.external.uri).toBe(LINK);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("asks the user to reconnect when the grant was revoked, and posts nothing", async () => {
+    const ctx = await setup();
+    ctx.network.refreshes.push(() => json({ error: "invalid_grant" }, 400));
+    ctx.expire();
+
+    await expect(target(ctx).post(note, LINK)).rejects.toThrow("Reconnect Bluesky");
+    expect(createRecordCalls(ctx.network)).toHaveLength(0);
+    expect(ctx.store.deleteConnection).toHaveBeenCalledWith(USER);
   });
 });
 
