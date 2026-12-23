@@ -55,6 +55,16 @@ block content
         input#tags(type="text" name="tags" value=tags placeholder="Optional, separated by spaces" autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
 
+    if networks && networks.length
+      fieldset.field
+        legend Share
+        input(type="hidden" name="shareChoice" value="1")
+        .choices
+          each network in networks
+            label.choice
+              input(type="checkbox" name="share" value=network checked=(share || []).includes(network))
+              |  Share on #{network}
+
     .composer-actions
       //- Publish comes first: it is the button Enter in a field submits with
       button.button.button-primary(type="submit" name="action" value="publish" data-publish)

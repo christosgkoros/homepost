@@ -318,6 +318,116 @@ describe("POST / publishing", () => {
       expect(res.text).toContain("post to Bluesky: Could not load your connection");
       expect(res.text).not.toContain("database down");
     });
+
+    describe("choosing where to share", () => {
+      // The composer's form: the shareChoice mark and one share value per ticked box
+      const send = (user, share, fields = {}) => {
+        const body = new URLSearchParams({ title: "Hello", note: "A note", tags: "a", ...fields });
+        body.append("shareChoice", "1");
+        for (const network of share) body.append("share", network);
+        return request(app).post("/").set("x-test-user", user).type("form").send(body.toString());
+      };
+      const boxes = (res) =>
+        [...res.text.matchAll(/<input type="checkbox" name="share" value="(\w+)"( checked)?/g)].map(
+          (m) => `${m[1]}${m[2] ? " checked" : ""}`,
+        );
+
+      let client;
+      let restore;
+      function connectBoth(user) {
+        connect({ [user]: { connection, token: "token-m" } });
+        client = mastodonClient(async () => ({ url: "https://mastodon.example/@me/1" }));
+        connectBluesky();
+        const clientFor = app.locals.blueskyClientFor;
+        restore = vi.fn();
+        app.locals.blueskyClientFor = async (...args) => {
+          const bsky = await clientFor(...args);
+          return { restore: (...a) => (restore(...a), bsky.restore(...a)) };
+        };
+      }
+
+      it("shows a ticked box per connected network, and none without connections", async () => {
+        connectBoth("choose-1");
+        const both = await request(app).get("/").set("x-test-user", "choose-1");
+        expect(boxes(both)).toEqual(["Mastodon checked", "Bluesky checked"]);
+        expect(both.text).toContain("Share on Mastodon");
+        expect(both.text).toContain("Share on Bluesky");
+
+        app.locals.blueskyStore.getConnection = async () => null;
+        const mastodonOnly = await request(app).get("/").set("x-test-user", "choose-1");
+        expect(boxes(mastodonOnly)).toEqual(["Mastodon checked"]);
+
+        app.locals.mastodonStore = noMastodon;
+        const none = await request(app).get("/").set("x-test-user", "choose-1");
+        expect(boxes(none)).toEqual([]);
+        expect(none.text).not.toContain("shareChoice");
+      });
+
+      it("shares on every ticked network", async () => {
+        connectBoth("choose-2");
+        const res = await send("choose-2", ["Mastodon", "Bluesky"]);
+        expect(res.text).toContain("Posted to Mastodon");
+        expect(res.text).toContain("Posted to Bluesky");
+        expect(client.postStatus).toHaveBeenCalledOnce();
+        expect(createRecord).toHaveBeenCalledOnce();
+      });
+
+      it("leaves an unticked network alone, without reading its token", async () => {
+        connectBoth("choose-3");
+        const onlyMastodon = await send("choose-3", ["Mastodon"]);
+        expect(onlyMastodon.text).toContain("Posted to Mastodon");
+        expect(onlyMastodon.text).not.toContain("Bluesky");
+        expect(restore).not.toHaveBeenCalled();
+        expect(createRecord).not.toHaveBeenCalled();
+
+        app.locals.mastodonStore.getToken.mockClear();
+        const onlyBluesky = await send("choose-3", ["Bluesky"]);
+        expect(onlyBluesky.text).toContain("Posted to Bluesky");
+        expect(onlyBluesky.text).not.toContain("Mastodon");
+        expect(app.locals.mastodonStore.getToken).not.toHaveBeenCalled();
+        expect(client.postStatus).toHaveBeenCalledOnce(); // the first publish only
+      });
+
+      it("shares nowhere with no box ticked", async () => {
+        connectBoth("choose-4");
+        const res = await send("choose-4", []);
+        expect(res.text).toContain("<h1>Published</h1>");
+        expect(res.text).toContain("Committed to the blog repository");
+        expect(res.text).not.toContain("Posted to");
+        expect(res.text).not.toContain("post to");
+        expect(app.locals.mastodonStore.getToken).not.toHaveBeenCalled();
+        expect(restore).not.toHaveBeenCalled();
+      });
+
+      it("can't turn on a network the user hasn't connected", async () => {
+        connectBoth("choose-5");
+        const blueskyConnection = vi.fn(async () => null);
+        app.locals.blueskyStore.getConnection = blueskyConnection;
+        const res = await send("choose-5", ["Mastodon", "Bluesky", "Twitter"]);
+        expect(res.text).toContain("Posted to Mastodon");
+        expect(res.text).not.toContain("Bluesky");
+        expect(res.text).not.toContain("Twitter");
+        expect(blueskyConnection).toHaveBeenCalledOnce(); // the composer's check only
+        expect(restore).not.toHaveBeenCalled();
+      });
+
+      it("keeps the ticked boxes when the composer renders again", async () => {
+        connectBoth("choose-6");
+        // No AI: Suggest asks to connect OpenRouter
+        const suggested = await send("choose-6", ["Bluesky"], { action: "suggest" });
+        expect(suggested.text).toContain("Connect OpenRouter");
+        expect(boxes(suggested)).toEqual(["Mastodon", "Bluesky checked"]);
+
+        const empty = await send("choose-6", ["Mastodon"], { note: "" });
+        expect(boxes(empty)).toEqual(["Mastodon checked", "Bluesky"]);
+
+        github.commitFile.mockRejectedValueOnce(new Error("conflict"));
+        const failed = await send("choose-6", [], {});
+        expect(failed.text).toContain("Could not publish note");
+        expect(boxes(failed)).toEqual(["Mastodon", "Bluesky"]);
+        expect(client.postStatus).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it("posts nothing for a user with no connection", async () => {
