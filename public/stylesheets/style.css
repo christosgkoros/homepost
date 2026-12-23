@@ -251,6 +251,12 @@ legend {
   accent-color: var(--accent);
 }
 
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
 .optional {
   font-weight: 400;
   color: var(--muted);

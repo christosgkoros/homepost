@@ -62,6 +62,7 @@ async function hasRepo(req, res, next) {
     if (await hasMastodon(req)) networks.push("Mastodon");
     if (await hasBluesky(req)) networks.push("Bluesky");
     res.locals.noteCounters = (note) => noteCounters(note, networks);
+    res.locals.networks = networks;
     next();
   } catch (err) {
     next(err);
@@ -119,9 +120,22 @@ async function blueskyTargets(req) {
   return social.blueskyTargets(req.user.id, { store: req.app.locals.blueskyStore, getSession });
 }
 
-// Posts to the user's connected networks. The note is already committed, so nothing here may
+const NETWORKS = ["Mastodon", "Bluesky"];
+
+// The networks to share this note on. The composer marks its form with shareChoice and sends a
+// share value per ticked box; only networks hasRepo found connected count, so a crafted value
+// can't turn on another one. A form without the mark (no boxes were shown) shares everywhere:
+// a network the user hasn't connected has nothing to post to.
+function chosenNetworks(req, connected) {
+  if (!req.body.shareChoice) return NETWORKS;
+  const share = [].concat(req.body.share ?? []);
+  return connected.filter((network) => share.includes(network));
+}
+
+// Posts to the chosen networks the user has connected. A network that wasn't chosen is never
+// looked up, so its token isn't decrypted. The note is already committed, so nothing here may
 // fail the publish: a failure shows up as a failed post on the success page.
-async function shareNote(req, data, link) {
+async function shareNote(req, data, link, share) {
   const { mastodonStore: store, mastodonClient: client } = req.app.locals;
   const failed = [];
   // A lookup that fails is a failed post on that network only
@@ -134,10 +148,14 @@ async function shareNote(req, data, link) {
       return [];
     }
   }
-  const targets = [
-    ...(await lookup("Mastodon", () => social.userTargets(req.user.id, { store, client }))),
-    ...(await lookup("Bluesky", () => blueskyTargets(req))),
-  ];
+  const targets = [];
+  if (share.includes("Mastodon")) {
+    const mastodon = () => social.userTargets(req.user.id, { store, client });
+    targets.push(...(await lookup("Mastodon", mastodon)));
+  }
+  if (share.includes("Bluesky")) {
+    targets.push(...(await lookup("Bluesky", () => blueskyTargets(req))));
+  }
   // Awaited: on Cloud Run, work left running after the response may never finish
   const posts = [...failed, ...(await social.postEverywhere(data, link, targets))];
   if (posts.some((post) => post.network === "Mastodon" && post.ok)) {
@@ -159,12 +177,15 @@ router.get("/login", limiters.signIn, function (req, res) {
 
 /* GET home page. */
 router.get("/", limiters.pages, isAuthenticated, hasRepo, function (req, res) {
-  res.render("index", { title: "", note: "", tags: "" });
+  res.render("index", { title: "", note: "", tags: "", share: res.locals.networks });
 });
 
 // Route to handle form submission
 router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, async (req, res) => {
   const text = (name) => (typeof req.body[name] === "string" ? req.body[name] : "");
+  // Every re-render below keeps the boxes the user ticked
+  const share = chosenNetworks(req, res.locals.networks);
+  res.locals.share = share;
   const data = {
     // A blank title is no title: the note is untitled
     title: text("title").trim() ? text("title") : "",
@@ -224,7 +245,7 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     const link = settings.draft
       ? ""
       : postUrl(settings.urlTemplate, data.date, data.title, data.note);
-    const posts = await shareNote(req, data, link);
+    const posts = await shareNote(req, data, link, share);
     res.render("success", {
       pageTitle: "Published",
       published: data,
