@@ -117,7 +117,6 @@ describe("composer", () => {
   it("renders the suggestion state with escaped values", () => {
     const html = render("index", {
       user,
-      mastodon: true,
       suggested: true,
       note: "Hello <b>world</b>",
       title: 'A "quoted" title',
@@ -130,9 +129,63 @@ describe("composer", () => {
     expect(html).toContain('value="apis ai"');
     expect(html).not.toContain('name="source"');
     expect(html).toContain("18 characters");
-    expect(html).toContain("data-mastodon");
     expect(html).not.toContain("autofocus");
     expect(html).toContain(">Publish</span>");
+  });
+
+  describe("network counters", () => {
+    const { noteCounters, MASTODON_LIMIT, BLUESKY_LIMIT } = require("../util/postLimits");
+    const compose = (note, networks) =>
+      render("index", {
+        user,
+        title: "",
+        tags: "",
+        note,
+        noteCounters: (text) => noteCounters(text, networks),
+      });
+
+    it("shows only the plain count with no network connected", () => {
+      const html = compose("Hello", []);
+      expect(html).toContain("5 characters");
+      expect(html).not.toContain("data-counter");
+      expect(html).not.toContain("Mastodon");
+      expect(html).not.toContain("Bluesky");
+    });
+
+    it("shows only the plain count when the page has no counters (reconnect)", () => {
+      const html = render("index", { user, title: "", tags: "", note: "Hello" });
+      expect(html).toContain("5 characters");
+      expect(html).not.toContain("data-counter");
+    });
+
+    it("shows a Mastodon counter with the server's limit", () => {
+      const html = compose("Hello", ["Mastodon"]);
+      expect(html).toContain("5 characters");
+      expect(html).toContain(`Mastodon 5 / ${MASTODON_LIMIT}`);
+      expect(html).toContain(`data-limit="${MASTODON_LIMIT}"`);
+      expect(html).toContain('data-unit="characters"');
+      expect(html).not.toContain("Bluesky");
+      expect(html).not.toContain("will be shortened");
+    });
+
+    it("shows both counters, counting emoji as one grapheme on Bluesky", () => {
+      const html = compose("👍🏽 ok", ["Mastodon", "Bluesky"]);
+      expect(html).toContain(`Mastodon 7 / ${MASTODON_LIMIT}`);
+      expect(html).toContain(`Bluesky 4 / ${BLUESKY_LIMIT}`);
+      expect(html).toContain(`data-limit="${BLUESKY_LIMIT}"`);
+      expect(html).toContain('data-unit="graphemes"');
+      expect(html).not.toContain("is-over");
+    });
+
+    it("warns on each network the note is over, without blocking publishing", () => {
+      const html = compose("a".repeat(BLUESKY_LIMIT + 1), ["Mastodon", "Bluesky"]);
+      expect(html).toContain(`Mastodon ${BLUESKY_LIMIT + 1} / ${MASTODON_LIMIT}</span>`);
+      expect(html).toContain(
+        `Bluesky ${BLUESKY_LIMIT + 1} / ${BLUESKY_LIMIT} · will be shortened</span>`,
+      );
+      expect(html.match(/is-over/g)).toHaveLength(1);
+      expect(html).not.toMatch(/data-submit[^>]*disabled/);
+    });
   });
 
   it("shows an error", () => {

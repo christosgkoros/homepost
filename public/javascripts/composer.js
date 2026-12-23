@@ -8,7 +8,7 @@
   const submit = form.querySelector("[data-submit]");
   const label = form.querySelector("[data-label]");
   const count = form.querySelector("[data-count]");
-  const mastodon = form.querySelector("[data-mastodon]");
+  const counters = form.querySelectorAll("[data-counter]");
   const chips = form.querySelector("[data-chips]");
 
   // The server suggests a title/tags when either is empty (if AI is available), and publishes
@@ -22,10 +22,37 @@
     label.textContent = willPublish() ? "Publish" : "Suggest title & tags";
   }
 
+  // Counted the way the server will count the submitted note (util/postLimits.js): forms send
+  // line breaks as CRLF, Mastodon counts UTF-16 code units and Bluesky graphemes of the trimmed
+  // note. The limits come from the page, not from this script.
+  const segmenter =
+    typeof Intl !== "undefined" && Intl.Segmenter
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null;
+  const counting = {
+    characters: function (text) {
+      return text.replace(/\r?\n/g, "\r\n").length;
+    },
+    graphemes: function (text) {
+      const trimmed = text.trim();
+      return segmenter ? Array.from(segmenter.segment(trimmed)).length : Array.from(trimmed).length;
+    },
+  };
+
+  function updateCounter(counter) {
+    const limit = Number(counter.dataset.limit);
+    const countOf = counting[counter.dataset.unit] || counting.characters;
+    const n = countOf(note.value);
+    const over = n > limit;
+    counter.classList.toggle("is-over", over);
+    counter.textContent =
+      counter.dataset.counter + " " + n + " / " + limit + (over ? " · will be shortened" : "");
+  }
+
   function updateCount() {
     const n = note.value.length;
     count.textContent = n === 1 ? "1 character" : n + " characters";
-    if (mastodon) mastodon.hidden = n <= 450;
+    counters.forEach(updateCounter);
   }
 
   function autosize() {

@@ -5,9 +5,10 @@
 //
 // Lexicons: app.bsky.feed.post, app.bsky.richtext.facet and app.bsky.embed.external.
 const { PostError } = require("../postError");
+const { BLUESKY_LIMIT } = require("../postLimits");
 
 // Bluesky counts graphemes, not characters or bytes
-const TEXT_LIMIT = 300;
+const TEXT_LIMIT = BLUESKY_LIMIT;
 const CARD_TITLE_LIMIT = 100;
 const CARD_DESCRIPTION_LIMIT = 200;
 const RECONNECT = "Reconnect Bluesky on Settings";

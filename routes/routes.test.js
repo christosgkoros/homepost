@@ -334,21 +334,61 @@ describe("POST / publishing", () => {
   });
 });
 
-describe("composer Mastodon hint", () => {
+describe("composer network counters", () => {
   afterEach(() => {
     app.locals.mastodonStore = noMastodon;
+    delete app.locals.blueskyStore;
+    delete app.locals.blueskyClientFor;
   });
 
-  it("shows the 447-character hint only to users who connected Mastodon", async () => {
-    app.locals.mastodonStore = {
-      getConnection: async (id) => (id === "hinted" ? { instance: "https://m.example" } : null),
+  const connectedTo = (ids) => ({
+    getConnection: async (id) => (ids.includes(id) ? { instance: "https://m.example" } : null),
+  });
+  const counters = (res) => [...res.text.matchAll(/data-counter="(\w+)"/g)].map((m) => m[1]);
+
+  it("shows a counter for each network the user connected", async () => {
+    app.locals.mastodonStore = connectedTo(["both", "mastodon"]);
+    app.locals.blueskyStore = connectedTo(["both", "bluesky"]);
+    app.locals.blueskyClientFor = async () => ({});
+
+    const get = (id) => request(app).get("/").set("x-test-user", id);
+    const [both, mastodon, bluesky, none] = await Promise.all(
+      ["both", "mastodon", "bluesky", "none"].map(get),
+    );
+
+    expect(counters(both)).toEqual(["Mastodon", "Bluesky"]);
+    expect(both.text).toContain("Mastodon 0 / 450");
+    expect(both.text).toContain("Bluesky 0 / 300");
+    expect(counters(mastodon)).toEqual(["Mastodon"]);
+    expect(counters(bluesky)).toEqual(["Bluesky"]);
+    expect(none.status).toBe(200);
+    expect(counters(none)).toEqual([]);
+    expect(none.text).toContain("0 characters");
+  });
+
+  it("shows no Bluesky counter without a Bluesky client, or when the lookup fails", async () => {
+    app.locals.blueskyStore = connectedTo(["someone"]);
+    const noClient = await request(app).get("/").set("x-test-user", "someone");
+    expect(counters(noClient)).toEqual([]);
+
+    app.locals.blueskyClientFor = async () => ({});
+    app.locals.blueskyStore = {
+      getConnection: async () => {
+        throw new Error("database down");
+      },
     };
+    const failed = await request(app).get("/").set("x-test-user", "someone");
+    expect(failed.status).toBe(200);
+    expect(counters(failed)).toEqual([]);
+  });
 
-    const connected = await request(app).get("/").set("x-test-user", "hinted");
-    const notConnected = await request(app).get("/").set("x-test-user", "plain");
-
-    expect(connected.text).toContain("Mastodon shows the first 447");
-    expect(notConnected.status).toBe(200);
-    expect(notConnected.text).not.toContain("Mastodon shows the first 447");
+  it("counts the note it renders back after a suggestion", async () => {
+    app.locals.mastodonStore = connectedTo(["writer"]);
+    const res = await request(app)
+      .post("/")
+      .set("x-test-user", "writer")
+      .type("form")
+      .send({ note: "x".repeat(451), title: "", tags: "" });
+    expect(res.text).toContain("Mastodon 451 / 450 · will be shortened");
   });
 });

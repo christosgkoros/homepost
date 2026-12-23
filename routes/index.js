@@ -18,6 +18,7 @@ const { limiters } = require("../util/rateLimit");
 const { installUrl } = require("../util/githubApp");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
+const { noteCounters } = require("../util/postLimits");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -56,8 +57,11 @@ async function hasRepo(req, res, next) {
     }
     // Nobody publishes into a folder they didn't pick
     if (!req.publishing.contentDir) return res.redirect("/setup/content");
-    // The composer's "Mastodon shows the first 447" hint, for users who have connected it
-    res.locals.mastodon = await hasMastodon(req);
+    // The composer shows a counter for each network the user has connected
+    const networks = [];
+    if (await hasMastodon(req)) networks.push("Mastodon");
+    if (await hasBluesky(req)) networks.push("Bluesky");
+    res.locals.noteCounters = (note) => noteCounters(note, networks);
     next();
   } catch (err) {
     next(err);
@@ -81,6 +85,18 @@ async function hasMastodon(req) {
     return Boolean(await req.app.locals.mastodonStore.getConnection(req.user.id));
   } catch (err) {
     console.error(`Mastodon lookup failed: ${err.message}`);
+    return false;
+  }
+}
+
+// Without BLUESKY_OAUTH_PRIVATE_KEY there is no client, so nothing is posted to Bluesky
+async function hasBluesky(req) {
+  const { blueskyClientFor, blueskyStore } = req.app.locals;
+  if (!blueskyClientFor) return false;
+  try {
+    return Boolean(await blueskyStore.getConnection(req.user.id));
+  } catch (err) {
+    console.error(`Bluesky lookup failed: ${err.message}`);
     return false;
   }
 }

@@ -1,0 +1,100 @@
+// Runs the browser script against a small stand-in for the composer's DOM
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { describe, expect, it } from "vitest";
+
+const source = readFileSync(path.join(import.meta.dirname, "composer.js"), "utf8");
+
+function element(extra = {}) {
+  const listeners = {};
+  const classes = new Set();
+  return {
+    value: "",
+    textContent: "",
+    style: {},
+    dataset: {},
+    scrollHeight: 0,
+    listeners,
+    addEventListener: (type, fn) => (listeners[type] = fn),
+    replaceChildren: () => {},
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+      contains: (c) => classes.has(c),
+    },
+    ...extra,
+  };
+}
+
+function composer(counterData) {
+  const els = {
+    "#note": element(),
+    "#title": element(),
+    "#tags": element(),
+    "[data-submit]": element(),
+    "[data-label]": element(),
+    "[data-count]": element(),
+    "[data-chips]": element(),
+  };
+  const counters = counterData.map((dataset) => element({ dataset }));
+  const form = element({
+    dataset: { ai: "off" },
+    querySelector: (selector) => els[selector] || null,
+    querySelectorAll: (selector) => (selector === "[data-counter]" ? counters : []),
+  });
+  const document = {
+    querySelector: (selector) => (selector === "[data-composer]" ? form : null),
+    createElement: () => element(),
+  };
+  vm.runInNewContext(source, { document, window: element(), Intl });
+  const type = (text) => {
+    els["#note"].value = text;
+    els["#note"].listeners.input();
+  };
+  return { type, count: els["[data-count]"], counters };
+}
+
+// The data attributes views/index.pug renders from util/postLimits.js
+const MASTODON = { counter: "Mastodon", limit: "450", unit: "characters" };
+const BLUESKY = { counter: "Bluesky", limit: "300", unit: "graphemes" };
+
+describe("composer counters", () => {
+  it("updates the plain count alone when no network is connected", () => {
+    const { type, count, counters } = composer([]);
+    type("Hello");
+    expect(count.textContent).toBe("5 characters");
+    expect(counters).toEqual([]);
+  });
+
+  it("counts each network as the user types, an emoji as one Bluesky grapheme", () => {
+    const { type, counters } = composer([MASTODON, BLUESKY]);
+    type("👍🏽🇬🇷 hello");
+    const [mastodon, bluesky] = counters;
+    expect(mastodon.textContent).toBe("Mastodon 14 / 450");
+    expect(bluesky.textContent).toBe("Bluesky 8 / 300");
+    expect(bluesky.classList.contains("is-over")).toBe(false);
+  });
+
+  it("counts line breaks as the form submits them (CRLF) for Mastodon", () => {
+    const { type, counters } = composer([MASTODON, BLUESKY]);
+    type("a\nb");
+    expect(counters[0].textContent).toBe("Mastodon 4 / 450");
+    expect(counters[1].textContent).toBe("Bluesky 3 / 300");
+  });
+
+  it("warns past a limit and clears the warning when the note is short again", () => {
+    const { type, counters } = composer([MASTODON, BLUESKY]);
+    type("😀".repeat(301));
+    const [mastodon, bluesky] = counters;
+    expect(mastodon.textContent).toBe("Mastodon 602 / 450 · will be shortened");
+    expect(mastodon.classList.contains("is-over")).toBe(true);
+    expect(bluesky.textContent).toBe("Bluesky 301 / 300 · will be shortened");
+    expect(bluesky.classList.contains("is-over")).toBe(true);
+
+    type("😀".repeat(300));
+    expect(bluesky.textContent).toBe("Bluesky 300 / 300");
+    expect(bluesky.classList.contains("is-over")).toBe(false);
+  });
+});
