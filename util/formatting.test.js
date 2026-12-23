@@ -2,7 +2,39 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { formatTitle, createDatePath, formatTags } = require("./formatting");
+const { formatTitle, createDatePath, formatTags, timeSlug, noteSlug } = require("./formatting");
+
+describe("noteSlug", () => {
+  const date = new Date(2026, 0, 5, 9, 3, 7);
+
+  it("comes from the title when there is one, without the time", () => {
+    expect(noteSlug("Hello World", "Some note", date)).toBe("hello-world");
+  });
+
+  it("comes from up to 6 words of an untitled note, with the time appended", () => {
+    expect(noteSlug("", "  Coffee first, then code. Then more coffee!\nAnd lunch", date)).toBe(
+      "coffee-first-then-code-then-more-090307",
+    );
+    expect(noteSlug("", "Don't stop", date)).toBe("dont-stop-090307");
+    expect(noteSlug("   ", "Hi", date)).toBe("hi-090307");
+    expect(noteSlug(undefined, "Hi", date)).toBe("hi-090307");
+  });
+
+  it("is the time alone when the words give no slug", () => {
+    expect(noteSlug("", "🎉 🎉 !!!", date)).toBe("090307");
+    expect(noteSlug("", "", date)).toBe("090307");
+  });
+
+  it("differs for the same opening words a second later, so nothing is overwritten", () => {
+    const later = new Date(2026, 0, 5, 9, 3, 8);
+    expect(noteSlug("", "Good morning", later)).not.toBe(noteSlug("", "Good morning", date));
+  });
+
+  it("pads the time to HHmmss", () => {
+    expect(timeSlug(new Date(2026, 0, 5, 0, 0, 0))).toBe("000000");
+    expect(timeSlug(new Date(2026, 0, 5, 23, 59, 59))).toBe("235959");
+  });
+});
 
 describe("formatTitle", () => {
   it("lowercases and joins words with dashes", () => {

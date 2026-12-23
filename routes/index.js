@@ -164,24 +164,28 @@ router.get("/", limiters.pages, isAuthenticated, hasRepo, function (req, res) {
 
 // Route to handle form submission
 router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, async (req, res) => {
-  let date = new Date();
-
-  let data = {
-    title: req.body.title,
-    note: req.body.note,
-    date: date,
-    tags: req.body.tags,
+  const text = (name) => (typeof req.body[name] === "string" ? req.body[name] : "");
+  const data = {
+    // A blank title is no title: the note is untitled
+    title: text("title").trim() ? text("title") : "",
+    note: text("note"),
+    date: new Date(),
+    tags: text("tags").trim() ? text("tags") : "",
   };
 
-  if (data.note === "" || data.note === undefined) {
+  // Two buttons: Suggest (only with AI) fills the empty fields, anything else publishes what is
+  // there. Title and tags are optional either way.
+  if (data.note === "") {
     res.render("index", data);
-  } else if (!data.title || !data.tags) {
-    // Without AI nothing is sent anywhere: the user fills both in
+  } else if (req.body.action === "suggest") {
+    // Without AI nothing is sent anywhere
     if (!res.locals.aiEnabled) {
-      return res.render("index", { ...data, error: "Enter a title and tags" });
+      return res.render("index", {
+        ...data,
+        error: "Connect OpenRouter in Settings to get suggestions",
+      });
     }
-    data.title = data.title || "";
-    data.tags = data.tags || "";
+    if (data.title && data.tags) return res.render("index", data);
     try {
       const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
       const { aiModel: model, blogDescription } = req.publishing;
@@ -217,7 +221,9 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     }
     await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
     // Drafts aren't on the site yet, so they get no link anywhere
-    const link = settings.draft ? "" : postUrl(settings.urlTemplate, data.date, data.title);
+    const link = settings.draft
+      ? ""
+      : postUrl(settings.urlTemplate, data.date, data.title, data.note);
     const posts = await shareNote(req, data, link);
     res.render("success", {
       pageTitle: "Published",

@@ -50,8 +50,24 @@ function buildApp() {
   return app;
 }
 
-function suggest() {
-  return request(buildApp()).post("/").type("form").send({ note: "A note", title: "", tags: "" });
+function suggest(fields = {}) {
+  return request(buildApp())
+    .post("/")
+    .type("form")
+    .send({ note: "A note", title: "", tags: "", action: "suggest", ...fields });
+}
+
+// Publishing with a stubbed installation token and commit; resolves to { res, commit }
+async function publish(fields) {
+  const github = require("../util/github");
+  const commit = vi.spyOn(github, "commitFile").mockResolvedValue({});
+  const app = buildApp();
+  app.locals.githubApp = { repoToken: async () => "ghs_token" };
+  const res = await request(app)
+    .post("/")
+    .type("form")
+    .send({ action: "publish", ...fields });
+  return { res, commit };
 }
 
 function fakeSuggestion() {
@@ -61,20 +77,47 @@ function fakeSuggestion() {
 }
 
 describe("composer without AI", () => {
-  it("requires a title and tags and offers Publish", async () => {
+  it("offers only Publish, with the title and tags optional", async () => {
     const res = await request(buildApp()).get("/");
     expect(res.status).toBe(200);
     expect(res.text).toContain('data-ai="off"');
-    expect(res.text).toContain("Add a title and tags, then publish.");
-    expect(res.text).toMatch(/name="title" value=""[^>]*required/);
+    expect(res.text).toContain("Title and tags are optional.");
+    expect(res.text).not.toMatch(/name="title"[^>]*required/);
+    expect(res.text).not.toContain("data-suggest");
     expect(res.text).toContain(">Publish</span>");
   });
 
-  it("re-renders with 'Enter a title and tags', calls no model and decrypts no key", async () => {
+  it("publishes an untitled note without tags, with its slug from the first words", async () => {
+    const spy = fakeSuggestion();
+    const { res, commit } = await publish({ note: "Coffee first, then code", title: "", tags: "" });
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).not.toContain("done-title");
+    expect(spy).not.toHaveBeenCalled();
+    const [path, content, message] = commit.mock.calls[0];
+    expect(path).toMatch(/^content\/notes\/\d{4}\/\d{2}\/\d{2}\/coffee-first-then-code-\d{6}\.md$/);
+    expect(content).not.toContain("title");
+    expect(content).toContain("tags = []");
+    expect(message).toBe("Add an untitled note");
+  });
+
+  it("treats a blank title as no title", async () => {
+    const { commit } = await publish({ note: "Hi", title: "   ", tags: "a" });
+    expect(commit.mock.calls[0][0]).toMatch(/\/hi-\d{6}\.md$/);
+    expect(commit.mock.calls[0][1]).not.toContain("title");
+  });
+
+  it("publishes when no action is sent (an older page)", async () => {
+    const { res, commit } = await publish({ action: undefined, note: "Hi", title: "T", tags: "" });
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(commit.mock.calls[0][0]).toMatch(/\/t\.md$/);
+  });
+
+  it("asks to connect OpenRouter on Suggest, calls no model and decrypts no key", async () => {
     const spy = fakeSuggestion();
     const res = await suggest();
     expect(res.status).toBe(200);
-    expect(res.text).toContain("Enter a title and tags");
+    expect(res.text).toContain("Connect OpenRouter in Settings to get suggestions");
     expect(res.text).toContain("A note</textarea>");
     expect(spy).not.toHaveBeenCalled();
     expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
@@ -120,6 +163,41 @@ describe("composer with AI", () => {
       model: "anthropic/claude-x",
       blogDescription: "bees",
     });
+  });
+
+  it("Suggest fills only the empty field", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    // The real populateWithAI keeps what the user typed; the stub mirrors it
+    vi.spyOn(ai, "populateWithAI").mockImplementation(async (data) => ({
+      ...data,
+      tags: data.tags || "ai",
+    }));
+    const res = await suggest({ title: "Mine" });
+    expect(res.text).toContain('value="Mine"');
+    expect(res.text).toContain('value="ai"');
+    expect(ai.populateWithAI.mock.calls[0][0]).toMatchObject({ title: "Mine", tags: "" });
+  });
+
+  it("Suggest with both fields filled in calls no model and publishes nothing", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    const spy = fakeSuggestion();
+    const res = await suggest({ title: "Mine", tags: "a" });
+    expect(res.text).toContain('value="Mine"');
+    expect(res.text).not.toContain("Published");
+    expect(spy).not.toHaveBeenCalled();
+    expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
+  });
+
+  it("Publish with AI connected publishes an untitled note without asking for suggestions", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    const spy = fakeSuggestion();
+    const { res, commit } = await publish({ note: "🎉🎉", title: "", tags: "" });
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(spy).not.toHaveBeenCalled();
+    expect(settings.getOpenRouterKey).not.toHaveBeenCalled();
+    // Only emoji: the slug is the time
+    expect(commit.mock.calls[0][0]).toMatch(/\/\d{2}\/\d{6}\.md$/);
   });
 
   it("records when the user's key was last used, and a failure there doesn't fail the suggestion", async () => {

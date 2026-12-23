@@ -68,6 +68,18 @@ A note
   });
 });
 
+describe("formatOutput of an untitled note", () => {
+  it("has no title in its TOML front matter", () => {
+    expect(formatOutput({ ...note, title: "" }, false)).toBe(`+++
+  date = "2026-01-05T09:03:00.000Z"
+  tags = ["hugo","notes"]
+  draft = false
++++
+A note
+`);
+  });
+});
+
 describe("formatOutput as YAML", () => {
   it("writes the same fields between --- fences", () => {
     expect(formatOutput(note, true, "yaml")).toBe(`---
@@ -97,6 +109,16 @@ A note
     // Only printable ASCII is left, and it reads back as the original title
     expect(expected).toMatch(/^[\x20-\x7e]+$/);
     expect(JSON.parse(expected)).toBe(title);
+  });
+
+  it("leaves the title out of an untitled note", () => {
+    expect(formatOutput({ ...note, title: "", tags: "" }, false, "yaml")).toBe(`---
+date: "2026-01-05T09:03:00.000Z"
+tags: []
+draft: false
+---
+A note
+`);
   });
 
   it("escapes tags the same way", () => {
@@ -137,6 +159,18 @@ describe("publishNote", () => {
     const [path, content] = commitFile.mock.calls[0];
     expect(path).toBe("blog/posts/2026/01/05/hello-world.md");
     expect(content).toBe(formatOutput(data, true, "yaml"));
+  });
+
+  it("names an untitled note from its first words and the time", async () => {
+    const commitFile = vi.spyOn(github, "commitFile").mockResolvedValue({});
+    const data = { ...note, title: "", note: "Rain again today", date: new Date(2026, 0, 5, 9, 3) };
+
+    await publishNote(data, {}, toml);
+
+    const [path, content, message] = commitFile.mock.calls[0];
+    expect(path).toBe("content/notes/2026/01/05/rain-again-today-090300.md");
+    expect(content).not.toContain("title");
+    expect(message).toBe("Add an untitled note");
   });
 
   it("names the file with the user's layout", async () => {

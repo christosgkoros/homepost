@@ -8,7 +8,8 @@ block content
       h1 Saved as a draft
     else
       h1 Published
-    p.done-title= published.title
+    if published.title
+      p.done-title= published.title
     ul.done-list
       li Committed to the blog repository
       each result in posts || []

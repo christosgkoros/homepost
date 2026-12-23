@@ -103,6 +103,14 @@ describe("notePath", () => {
     }
   });
 
+  it("names an untitled note from its first words and the time", () => {
+    const at = new Date(2026, 0, 5, 14, 30, 5);
+    expect(p.notePath("c", null, at, "", "Good morning, world")).toBe(
+      "c/2026/01/05/good-morning-world-143005.md",
+    );
+    expect(p.notePath("c", "{slug}/index.md", at, "", "🌧️")).toBe("c/143005/index.md");
+  });
+
   it("lists every preset with an example path", () => {
     expect(p.pathLayouts("blog", date).map((layout) => layout.example)).toEqual([
       "blog/2026/01/05/my-note.md",
@@ -130,6 +138,14 @@ describe("postUrl", () => {
       "https://b.example/posts/hi.html?d=05",
     );
     expect(p.postUrl("https://b.example/{title}/{slug}", date, "Hi")).toBe("https://b.example//hi");
+  });
+
+  it("uses an untitled note's slug, the same one as its file", () => {
+    const at = new Date(2026, 0, 5, 14, 30, 5);
+    const template = p.defaultUrlTemplate("https://blog.example");
+    expect(p.postUrl(template, at, "", "Good morning, world")).toBe(
+      "https://blog.example/notes/2026/01/05/good-morning-world-143005/",
+    );
   });
 
   it("returns no link without a template", () => {

@@ -28,33 +28,110 @@ function element(extra = {}) {
   };
 }
 
-function composer(counterData) {
+// A submit button with its own label, as views/index.pug renders them
+function button(text) {
+  const label = element({ textContent: text });
+  return element({ disabled: false, label, querySelector: () => label });
+}
+
+function composer(counterData = [], { ai = false } = {}) {
   const els = {
     "#note": element(),
     "#title": element(),
     "#tags": element(),
-    "[data-submit]": element(),
-    "[data-label]": element(),
+    "[data-publish]": button("Publish"),
     "[data-count]": element(),
     "[data-chips]": element(),
   };
+  if (ai) els["[data-suggest]"] = button("Suggest title & tags");
   const counters = counterData.map((dataset) => element({ dataset }));
+  const submitted = [];
   const form = element({
-    dataset: { ai: "off" },
+    dataset: { ai: ai ? "on" : "off" },
     querySelector: (selector) => els[selector] || null,
     querySelectorAll: (selector) => (selector === "[data-counter]" ? counters : []),
+    requestSubmit: (submitter) => submitted.push(submitter),
   });
   const document = {
     querySelector: (selector) => (selector === "[data-composer]" ? form : null),
     createElement: () => element(),
   };
-  vm.runInNewContext(source, { document, window: element(), Intl });
+  const window = element();
+  vm.runInNewContext(source, { document, window, Intl });
   const type = (text) => {
     els["#note"].value = text;
     els["#note"].listeners.input();
   };
-  return { type, count: els["[data-count]"], counters };
+  const fill = (field, text) => {
+    els[field].value = text;
+    els[field].listeners.input();
+  };
+  // Returns whether the submit was stopped
+  const submit = (submitter) => {
+    let stopped = false;
+    form.listeners.submit({ submitter, preventDefault: () => (stopped = true) });
+    return stopped;
+  };
+  return {
+    type,
+    fill,
+    submit,
+    submitted,
+    form,
+    window,
+    publish: els["[data-publish]"],
+    suggest: els["[data-suggest]"],
+    count: els["[data-count]"],
+    counters,
+  };
 }
+
+describe("composer actions", () => {
+  it("without AI has only Publish, which publishes with an empty title and tags", () => {
+    const c = composer();
+    expect(c.suggest).toBeUndefined();
+    expect(c.submit(c.publish)).toBe(false);
+    expect(c.publish.label.textContent).toBe("Publishing…");
+    expect(c.publish.classList.contains("is-busy")).toBe(true);
+    // A disabled button's action isn't sent, so the pressed button stays enabled
+    expect(c.publish.disabled).toBe(false);
+  });
+
+  it("with AI offers Suggest until both fields are filled in, and never relabels Publish", () => {
+    const c = composer([], { ai: true });
+    expect(c.suggest.disabled).toBe(false);
+    c.fill("#title", "A title");
+    expect(c.suggest.disabled).toBe(false);
+    c.fill("#tags", "a b");
+    expect(c.suggest.disabled).toBe(true);
+    c.fill("#title", " ");
+    expect(c.suggest.disabled).toBe(false);
+    expect(c.publish.label.textContent).toBe("Publish");
+    expect(c.suggest.label.textContent).toBe("Suggest title & tags");
+  });
+
+  it("shows which action is running and stops a second submit", () => {
+    const c = composer([], { ai: true });
+    expect(c.submit(c.suggest)).toBe(false);
+    expect(c.suggest.label.textContent).toBe("Thinking…");
+    expect(c.suggest.classList.contains("is-busy")).toBe(true);
+    expect(c.publish.label.textContent).toBe("Publish");
+    expect(c.submit(c.publish)).toBe(true);
+
+    // Back from the bfcache, both buttons work again
+    c.window.listeners.pageshow();
+    expect(c.suggest.label.textContent).toBe("Suggest title & tags");
+    expect(c.suggest.classList.contains("is-busy")).toBe(false);
+    expect(c.submit(c.publish)).toBe(false);
+    expect(c.publish.label.textContent).toBe("Publishing…");
+  });
+
+  it("publishes with ⌘↵", () => {
+    const c = composer([], { ai: true });
+    c.form.listeners.keydown({ key: "Enter", metaKey: true });
+    expect(c.submitted).toEqual([c.publish]);
+  });
+});
 
 // The data attributes views/index.pug renders from util/postLimits.js
 const MASTODON = { counter: "Mastodon", limit: "450", unit: "characters" };
