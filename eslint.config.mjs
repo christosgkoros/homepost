@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import globals from "globals";
 
 export default defineConfig([
-  globalIgnores(["node_modules/**", "coverage/**"]),
+  globalIgnores(["node_modules/**", "coverage/**", ".agent/**"]),
   js.configs.recommended,
   {
     // The Express app is CommonJS running on Node
