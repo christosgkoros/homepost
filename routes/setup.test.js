@@ -72,11 +72,23 @@ function buildApp({
 }
 
 describe("setup", () => {
-  it("sends a user with no installation from / to the App's install page", async () => {
-    const { app } = buildApp({ settings: memorySettings() });
+  it("shows a user with no installation what the App can do before its install page", async () => {
+    const { app, githubApp } = buildApp({ settings: memorySettings() });
     expect((await request(app).get("/")).headers.location).toBe("/setup");
     const res = await request(app).get("/setup");
-    expect(res.headers.location).toBe("https://github.com/apps/notes/installations/new");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(
+      "Homepost will be able to write files to the one repository you pick, and nothing else.",
+    );
+    expect(res.text).toContain("No GitHub token is stored.");
+    expect(res.text).toContain(
+      'href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md"',
+    );
+    expect(res.text).toMatch(
+      /<a class="button button-primary" href="https:\/\/github\.com\/apps\/notes\/installations\/new">Continue<\/a>/,
+    );
+    expect(res.text).toMatch(/<form action="\/auth\/logout" method="POST">.*Cancel and sign out/);
+    expect(githubApp.listRepos).not.toHaveBeenCalled();
   });
 
   it("records the installation from the setup callback and picks the only repo", async () => {

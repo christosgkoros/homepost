@@ -22,10 +22,6 @@ const config = {
   //private ES256 JWK (JSON, with a kid) for Bluesky OAuth; Bluesky stays hidden without it
   bluesky_oauth_private_key: process.env.BLUESKY_OAUTH_PRIVATE_KEY || "",
   hugo_host: process.env.HUGO_HOST, //default post URL template: <HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/
-  openai_token: process.env.OPENAI_TOKEN,
-  ai_gateway_url: process.env.AI_GATEWAY_URL, //e.g. https://<team>.dp.fabricgateway.ai/openai/v1
-  ai_gateway_key: process.env.AI_GATEWAY_KEY, //sent on the fg-api-key header
-  openai_model: "gpt-6-luna",
   commit_sha: process.env.COMMIT_SHA || "", //the deployed commit, shown in the footer
 };
 

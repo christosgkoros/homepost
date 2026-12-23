@@ -90,6 +90,31 @@ block content
             | .
       else
         p Connected
+      form(action="/settings/openrouter/ai" method="POST")
+        input(type="hidden" name="_csrf" value=csrfToken)
+        .field
+          label(for="ai_model") Model
+          select#ai_model(name="ai_model")
+            if openrouter.models
+              if !openrouter.models.some((m) => m.id === openrouter.model)
+                option(value=openrouter.model selected)= openrouter.model
+              each m in openrouter.models
+                option(value=m.id selected=m.id === openrouter.model)= m.name
+            else
+              option(value=openrouter.model selected)= openrouter.model
+          .field-meta
+            if openrouter.models
+              span Models on OpenRouter that support structured outputs.
+            else
+              span(role="alert") Couldn't load OpenRouter's models, so only the current one is shown. Try again in a moment.
+        .field
+          label(for="blog_description") What your blog is about
+            span.optional optional
+          textarea#blog_description(name="blog_description" maxlength=blogDescriptionMax rows="3" placeholder="gardening and bees")= openrouter.blogDescription
+          .field-meta
+            span Up to #{blogDescriptionMax} characters. Sent with your note to help the model suggest a title and tags.
+        .composer-actions
+          button.button.button-primary(type="submit") Save AI settings
       form(action="/settings/openrouter/disconnect" method="POST")
         input(type="hidden" name="_csrf" value=csrfToken)
         .field-meta
@@ -101,10 +126,8 @@ block content
         .composer-actions
           button.button(type="submit") Disconnect
     else
-      form(action="/settings/openrouter/connect" method="POST")
-        input(type="hidden" name="_csrf" value=csrfToken)
-        .composer-actions
-          button.button.button-primary(type="submit") Connect OpenRouter
+      .composer-actions
+        a.button.button-primary(href="/settings/openrouter/connect") Connect OpenRouter
 
   section.composer#mastodon(aria-labelledby="mastodon-title")
     .composer-head
@@ -125,8 +148,8 @@ block content
         .composer-actions
           button.button(type="submit") Disconnect
     else
-      form(action="/settings/mastodon/connect" method="POST")
-        input(type="hidden" name="_csrf" value=csrfToken)
+      //- GET: the next page says what connecting grants, and its Continue is the POST
+      form(action="/settings/mastodon/connect" method="GET")
         .field
           label(for="instance") Instance
           input#instance(type="text" name="instance" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="mastodon.social")

@@ -417,6 +417,11 @@ textarea:focus {
   flex: 1 1 auto;
 }
 
+/* A one-button form in the row (connect screens) lays out like a link */
+.composer-actions form {
+  display: contents;
+}
+
 .hint {
   display: none;
   font-size: 0.8125rem;

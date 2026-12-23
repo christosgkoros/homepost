@@ -1,0 +1,32 @@
+extends layout
+
+//- What a connect step grants, shown before it starts. Continue is either a link (continueHref)
+//- or the step's CSRF-protected POST (continueAction, with fields sent as hidden inputs).
+//- Cancel is a link (cancelHref), or a POST (cancelAction) where there is nowhere to go back to.
+block content
+  section.composer(aria-labelledby="connect-title")
+    .composer-head
+      h1#connect-title= heading
+    ul.done-list
+      each point in points
+        li= point
+    p.muted
+      | How Homepost stores and protects what you connect is in
+      |
+      a(href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md" rel="noopener noreferrer" target="_blank") SECURITY.md
+      | .
+    .composer-actions
+      if continueAction
+        form(action=continueAction method="POST")
+          input(type="hidden" name="_csrf" value=csrfToken)
+          each value, name in (fields || {})
+            input(type="hidden" name=name value=value)
+          button.button.button-primary(type="submit") Continue
+      else
+        a.button.button-primary(href=continueHref) Continue
+      if cancelAction
+        form(action=cancelAction method="POST")
+          input(type="hidden" name="_csrf" value=csrfToken)
+          button.button(type="submit")= cancelLabel || "Cancel"
+      else
+        a.button(href=cancelHref) Cancel
