@@ -1,5 +1,6 @@
 extends layout
 include mixins/github-button
+include mixins/landing-hero-art
 
 //- The public page at / for signed-out visitors (routes/index.js). Each "What it can access" line
 //- matches what the code asks for: util/mastodon.js, util/bluesky/client.js, util/openrouter.js
@@ -21,12 +22,14 @@ block head
 block content
   .landing
     section.landing-hero
-      img.login-mark(src="/android-chrome-192x192.png" alt="" width="72" height="72")
-      h1 Homepost
-      p.lede Post from your phone to your own Hugo site, then to Mastodon and Bluesky.
-      +githubButton
-      p
-        a(href="#how-it-works") How it works
+      .hero-copy
+        h1 Post from your phone to your own Hugo site, then to Mastodon and Bluesky.
+        p.lede Write a short note, and Homepost commits it to your site's repository and shares it with a link back.
+        .hero-actions
+          +githubButton
+          a.hero-secondary(href="#how-it-works") How it works
+        p.hero-fineprint Free and open source. No app to install.
+      +landingHeroArt
 
     section#how-it-works.landing-section
       h2 How it works

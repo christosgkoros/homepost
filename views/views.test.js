@@ -78,7 +78,7 @@ describe("landing", () => {
       securityUrl: `${sourceUrl}/blob/main/SECURITY.md`,
     });
     const order = [
-      "<h1>Homepost</h1>",
+      "<h1>Post from your phone to your own Hugo site, then to Mastodon and Bluesky.</h1>",
       "<h2>How it works</h2>",
       "<h2>Why Homepost</h2>",
       "<h2>What it can access</h2>",
@@ -91,6 +91,40 @@ describe("landing", () => {
     expect(html).toContain(`<a href="${sourceUrl}">Source on GitHub</a> · `);
     expect(html).toContain(`<a href="${sourceUrl}#readme">README</a>`);
     expect(html).not.toContain("<script");
+  });
+
+  const html = render("landing", { bodyClass: "landing-page" });
+
+  it("has a top bar with the Homepost mark and a Sign in link", () => {
+    const topbar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf("</header>"));
+    expect(topbar).toContain('<a class="brand" href="/"><img src="/favicon-32x32.png"');
+    expect(topbar).toContain("<span>Homepost</span>");
+    expect(topbar).toContain('<a class="link-button" href="/login">Sign in</a>');
+    expect(topbar).not.toContain("Sign out");
+  });
+
+  it("leads the hero with the GitHub button, a How it works link and the fine print", () => {
+    const hero = html.slice(
+      html.indexOf('<section class="landing-hero">'),
+      html.indexOf("</section>"),
+    );
+    expect(hero).toMatch(/href="\/auth\/github".*href="#how-it-works">How it works<\/a>/s);
+    expect(hero).toContain("Free and open source. No app to install.");
+  });
+
+  it("hides the hero picture from screen readers and draws it without images", () => {
+    expect(html).toContain('<div class="hero-art" aria-hidden="true">');
+    const art = html.slice(html.indexOf('class="hero-art"'), html.indexOf("</section>"));
+    expect(art).toContain("yourname.example");
+    expect(art).toContain("Mastodon");
+    expect(art).toContain("Bluesky");
+    expect(art).not.toContain("<img");
+    expect(art).not.toContain("@");
+  });
+
+  it("shows the signed-out top bar on the landing page only", () => {
+    expect(render("privacy", {})).not.toContain("topbar");
+    expect(render("login", { bodyClass: "login-page" })).not.toContain("topbar");
   });
 });
 
