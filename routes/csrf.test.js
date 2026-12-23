@@ -111,7 +111,7 @@ describe("CSRF across the app", () => {
     const token = await tokenFrom(agent);
     const res = await request(agent).post("/").type("form").send({ _csrf: token, note: "" });
     expect(res.status).toBe(200); //the empty composer: no AI call or commit
-    expect(res.text).toContain("New note");
+    expect(res.text).toContain("<h1>Write</h1>");
   });
 
   it("accepts POST /setup with the token", async () => {

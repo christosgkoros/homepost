@@ -9,7 +9,6 @@ const { publishNote, formatOutput } = require("./hugo");
 const note = {
   title: "Hello world",
   note: "A note",
-  source: "https://example.com/source",
   tags: "hugo notes",
   date: new Date("2026-01-05T09:03:00.000Z"),
 };
@@ -38,14 +37,12 @@ describe("formatOutput", () => {
   draft = false
 +++
 A note
-
-https://example.com/source
 `;
     expect(formatOutput(note, false)).toBe(expected);
     expect(formatOutput(note, false, "toml")).toBe(expected);
   });
 
-  it("writes title, date, tags and draft as front matter, then the note and source", () => {
+  it("writes title, date, tags and draft as front matter, then only the note", () => {
     const { fields, body } = frontMatter(formatOutput(note, false));
 
     expect(fields).toEqual({
@@ -54,7 +51,7 @@ https://example.com/source
       tags: '["hugo","notes"]',
       draft: "false",
     });
-    expect(body).toBe("A note\n\nhttps://example.com/source\n");
+    expect(body).toBe("A note\n");
   });
 
   it("sets the draft flag", () => {
@@ -80,8 +77,6 @@ tags: ["hugo", "notes"]
 draft: true
 ---
 A note
-
-https://example.com/source
 `);
   });
 

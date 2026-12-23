@@ -51,10 +51,7 @@ function buildApp() {
 }
 
 function suggest() {
-  return request(buildApp())
-    .post("/")
-    .type("form")
-    .send({ note: "A note", title: "", tags: "", source: "" });
+  return request(buildApp()).post("/").type("form").send({ note: "A note", title: "", tags: "" });
 }
 
 function fakeSuggestion() {

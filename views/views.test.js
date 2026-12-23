@@ -30,9 +30,7 @@ describe("footer", () => {
 
   it("always links SECURITY.md, signed in or not", () => {
     expect(render("login", {})).toContain(securityLink);
-    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).toContain(
-      securityLink,
-    );
+    expect(render("index", { user, note: "", title: "", tags: "" })).toContain(securityLink);
     expect(render("login", { commit: commitInfo(sha) })).toContain(
       `<footer class="site-footer">${securityLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
     );
@@ -40,9 +38,7 @@ describe("footer", () => {
 
   it("shows no commit link without a SHA", () => {
     expect(render("login", { commit: commitInfo("") })).not.toContain("/commit/");
-    expect(render("index", { user, note: "", title: "", tags: "", source: "" })).not.toContain(
-      "/commit/",
-    );
+    expect(render("index", { user, note: "", title: "", tags: "" })).not.toContain("/commit/");
   });
 
   it("shows no commit link for a bad value", () => {
@@ -57,7 +53,7 @@ describe("layout", () => {
     const signedOut = render("login", {});
     expect(signedOut).not.toContain("topbar");
 
-    const signedIn = render("index", { user, note: "", title: "", tags: "", source: "" });
+    const signedIn = render("index", { user, note: "", title: "", tags: "" });
     expect(signedIn).toContain('<header class="topbar">');
     expect(signedIn).toContain('<span class="account-email">octocat</span>');
     expect(signedIn).toContain('src="https://example.com/me.png"');
@@ -94,7 +90,7 @@ describe("login", () => {
 
 describe("composer", () => {
   it("renders an empty composer with AI available", () => {
-    const empty = { title: "", note: "", tags: "", source: "" };
+    const empty = { title: "", note: "", tags: "" };
     const html = render("index", { user, aiEnabled: true, ...empty });
     expect(html).toContain("Leave the title or tags empty");
     expect(html).toContain('data-ai="on"');
@@ -108,7 +104,7 @@ describe("composer", () => {
   });
 
   it("requires a title and tags and offers Publish when no AI is available", () => {
-    const html = render("index", { user, title: "", note: "", tags: "", source: "" });
+    const html = render("index", { user, title: "", note: "", tags: "" });
     expect(html).toContain("Add a title and tags, then publish.");
     expect(html).toContain('data-ai="off"');
     expect(html).toMatch(/name="title" value=""[^>]*required/);
@@ -126,14 +122,13 @@ describe("composer", () => {
       note: "Hello <b>world</b>",
       title: 'A "quoted" title',
       tags: "apis ai",
-      source: "https://example.com/a?b=1&c=2",
     });
     expect(html).toContain("Review the suggestions");
     expect(html.match(/class="badge"/g)).toHaveLength(2);
     expect(html).toContain("Hello &lt;b&gt;world&lt;/b&gt;</textarea>");
     expect(html).toContain('value="A &quot;quoted&quot; title"');
     expect(html).toContain('value="apis ai"');
-    expect(html).toContain('value="https://example.com/a?b=1&amp;c=2"');
+    expect(html).not.toContain('name="source"');
     expect(html).toContain("18 characters");
     expect(html).toContain("data-mastodon");
     expect(html).not.toContain("autofocus");
@@ -146,7 +141,6 @@ describe("composer", () => {
       note: "n",
       title: "",
       tags: "",
-      source: "",
       error: "Could not publish",
     });
     expect(html).toContain('<div class="alert" role="alert">Could not publish</div>');
