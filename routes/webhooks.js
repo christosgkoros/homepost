@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const express = require("express");
+const { limiters } = require("../util/rateLimit");
 
 // True when signature is "sha256=<hex HMAC of body>" under secret. Constant-time comparison.
 function verifySignature(secret, body, signature) {
@@ -13,11 +14,13 @@ function verifySignature(secret, body, signature) {
 
 // GitHub App webhooks: forget an installation or repo when the user takes the App's access away.
 // Must be mounted before any body parser, so the signature is checked against the raw body.
-function createWebhookRouter({ secret, settings }) {
+// The limiter runs before express.raw, so a rate-limited request's body is never read.
+function createWebhookRouter({ secret, settings, limiter = limiters.webhooks }) {
   const router = express.Router();
 
   router.post(
     "/github",
+    limiter,
     express.raw({ type: () => true, limit: "1mb" }),
     async (req, res, next) => {
       if (!verifySignature(secret, req.body, req.get("X-Hub-Signature-256"))) {
