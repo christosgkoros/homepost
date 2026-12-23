@@ -8,6 +8,7 @@ const request = require("supertest");
 const config = require("../config");
 const ai = require("../util/ai");
 const indexRouter = require("./index");
+const { multipartForm } = require("../util/multipart");
 
 let row;
 let settings;
@@ -46,6 +47,7 @@ function buildApp() {
     req.isAuthenticated = () => true;
     next();
   });
+  app.post("/", multipartForm);
   app.use("/", indexRouter);
   return app;
 }
@@ -339,5 +341,120 @@ describe("composer with AI", () => {
     expect(res.text).toContain("Could not generate title/tags: Incorrect API key provided");
     expect(log).toHaveBeenCalledWith("AI suggestion failed: Incorrect API key provided");
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret response body");
+  });
+});
+
+describe("photos", () => {
+  const seg = (marker, payload) => {
+    const body = Buffer.from(payload);
+    return Buffer.concat([Buffer.from([0xff, marker, 0, body.length + 2]), body]);
+  };
+  // A JPEG with an EXIF block that holds a location, and a PNG
+  const JPEG = Buffer.concat([
+    Buffer.from([0xff, 0xd8]),
+    seg(0xe1, "Exif\0\0GPS 37.97N 23.72E"),
+    seg(0xda, [1, 1, 0, 0, 63, 0]),
+    Buffer.from([0x12, 0xff, 0xd9]),
+  ]);
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
+  // A multipart composer post; photos is [[slot, buffer, alt]]
+  function send(app, fields, photos = []) {
+    const req = request(app).post("/");
+    for (const [name, value] of Object.entries(fields)) req.field(name, value);
+    for (const [slot, buffer, alt] of photos) {
+      req.attach(`photo_${slot}`, buffer, "IMG_0001.HEIC");
+      req.field(`alt_${slot}`, alt);
+    }
+    return req;
+  }
+
+  async function publishPhotos(photos, fields = {}) {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const app = buildApp();
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const all = { action: "publish", note: "Beach day", title: "Beach", ...fields };
+    const res = await send(app, all, photos);
+    return { res, commit };
+  }
+
+  const TWO = [
+    [1, JPEG, "Waves at [sunset]"],
+    [3, PNG, ""],
+  ];
+
+  it("commits the note and two photos in one commit, by date under static/images", async () => {
+    const { res, commit } = await publishPhotos(TWO);
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("with 2 photos");
+    expect(res.text).toContain("1 photo has no alt text");
+    expect(commit).toHaveBeenCalledTimes(1);
+    const [files, message] = commit.mock.calls[0];
+    expect(message).toBe("Beach");
+    const [note, jpeg, png] = files;
+    const day = note.path.match(/^content\/notes\/(\d{4}\/\d{2}\/\d{2})\/beach\.md$/)[1];
+    expect(jpeg.path).toBe(`static/images/${day}/beach-1.jpg`);
+    expect(png.path).toBe(`static/images/${day}/beach-2.png`);
+    expect(note.content).toContain(
+      `Beach day\n\n![Waves at \\[sunset\\]](/images/${day}/beach-1.jpg)\n\n![](/images/${day}/beach-2.png)\n`,
+    );
+    // EXIF and its location are gone; the PNG is as uploaded
+    expect(jpeg.content.includes("GPS")).toBe(false);
+    expect(jpeg.content.subarray(0, 2).equals(Buffer.from([0xff, 0xd8]))).toBe(true);
+    expect(png.content.equals(PNG)).toBe(true);
+  });
+
+  it("puts the photos next to index.md in a page bundle", async () => {
+    row = { ...row, pathTemplate: "{slug}/index.md" };
+    const { commit } = await publishPhotos(TWO);
+    const [note, jpeg, png] = commit.mock.calls[0][0];
+    expect(note.path).toBe("content/notes/beach/index.md");
+    expect(jpeg.path).toBe("content/notes/beach/beach-1.jpg");
+    expect(png.path).toBe("content/notes/beach/beach-2.png");
+    expect(note.content).toContain("![Waves at \\[sunset\\]](beach-1.jpg)\n\n![](beach-2.png)\n");
+  });
+
+  it("refuses a file that isn't a photo, whatever it is called, and commits nothing", async () => {
+    const pdf = Buffer.from("%PDF-1.7 renamed");
+    const { res, commit } = await publishPhotos([[1, pdf, "A receipt"]]);
+    expect(commit).not.toHaveBeenCalled();
+    expect(res.text).toContain(
+      "Could not publish note: Photos must be JPEG, PNG, WebP or GIF files.",
+    );
+    expect(res.text).toContain("Beach day</textarea>");
+    expect(res.text).toContain("Add it again before you publish");
+    expect(res.text).toContain('value="A receipt"');
+  });
+
+  it("says on a suggestion re-render that the photos must be added again, keeping the alt texts", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    fakeSuggestion();
+    const res = await send(buildApp(), { action: "suggest", note: "Beach day" }, TWO);
+    expect(res.text).toContain('value="Suggested"');
+    expect(res.text).toContain("Your 2 photos weren't kept. Add them again before you publish.");
+    expect(res.text).toContain('name="alt_1" value="Waves at [sunset]"');
+  });
+
+  it("publishes a multipart note without photos exactly as a urlencoded one", async () => {
+    vi.useFakeTimers({ now: new Date("2026-03-04T05:06:07Z"), toFake: ["Date"] });
+    try {
+      const fields = { note: "Coffee\r\nfirst", title: "Morning", tags: "a b" };
+      const plain = await publish(fields);
+      const { commit } = await publishPhotos([], fields);
+      expect(commit.mock.calls.at(-1)[0]).toEqual(plain.commit.mock.calls[0][0]);
+      expect(commit.mock.calls.at(-1)[0]).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the photo slots and no photo notice on the plain composer", async () => {
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toContain('enctype="multipart/form-data"');
+    expect(page.text).toContain('name="photo_4"');
+    expect(page.text).not.toContain('name="photo_5"');
+    expect(page.text).not.toContain("kept. Add");
   });
 });

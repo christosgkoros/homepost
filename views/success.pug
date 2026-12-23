@@ -12,6 +12,10 @@ block content
       p.done-title= published.title
     ul.done-list
       li Committed to the blog repository
+        if photos
+          |  with #{photos === 1 ? "1 photo" : photos + " photos"}
+      if photosWithoutAlt
+        li #{photosWithoutAlt === 1 ? "1 photo has" : photosWithoutAlt + " photos have"} no alt text. You can add it in the note's Markdown.
       each result in posts || []
         if result.ok
           li

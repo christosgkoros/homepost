@@ -114,6 +114,49 @@ describe("CSRF across the app", () => {
     expect(res.text).toContain("<h1>Write</h1>");
   });
 
+  describe("the composer's multipart form", () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    const post = (agent, fields) => {
+      const req = request(agent).post("/");
+      for (const [name, value] of Object.entries(fields)) req.field(name, value);
+      return req.attach("photo_1", PNG, "photo.png");
+    };
+
+    it("is refused without the session's token, or with a forged one", async () => {
+      const agent = signedIn();
+      await tokenFrom(agent);
+      expect((await post(agent, { note: "" })).status).toBe(403);
+      const forged = await post(agent, { _csrf: "a".repeat(43), note: "" });
+      expect(forged.status).toBe(403);
+      expect(forged.text).toContain("Reload the page");
+    });
+
+    it("is refused signed out, token or not", async () => {
+      expect((await post(app, { note: "" })).status).toBe(403);
+      expect((await post(app, { _csrf: "forged", note: "" })).status).toBe(403);
+    });
+
+    it("is accepted with the token", async () => {
+      const agent = signedIn();
+      const token = await tokenFrom(agent);
+      const res = await post(agent, { _csrf: token, note: "" });
+      expect(res.status).toBe(200); //the empty composer: no AI call or commit
+      expect(res.text).toContain("<h1>Write</h1>");
+      expect(res.text).toContain("Your photo wasn't kept");
+    });
+
+    it("refuses a fifth photo before reading the form further", async () => {
+      const agent = signedIn();
+      const req = request(agent)
+        .post("/")
+        .field("_csrf", await tokenFrom(agent));
+      for (let n = 1; n <= 5; n++) req.attach(`photo_${n}`, PNG, "photo.png");
+      const res = await req;
+      expect(res.status).toBe(413);
+      expect(res.text).toContain("Attach at most 4 photos.");
+    });
+  });
+
   it("accepts POST /setup with the token", async () => {
     const agent = signedIn();
     const token = await tokenFrom(agent);

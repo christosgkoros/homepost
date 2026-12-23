@@ -257,6 +257,26 @@ legend {
   gap: 8px 20px;
 }
 
+.photo {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.photo input[type="file"] {
+  padding: 8px 10px;
+  font-size: 0.875rem;
+}
+
+.photo-warning {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.photo-warning[hidden] {
+  display: none;
+}
+
 .optional {
   font-weight: 400;
   color: var(--muted);

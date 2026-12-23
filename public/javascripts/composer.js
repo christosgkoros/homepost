@@ -72,6 +72,20 @@
     );
   }
 
+  // A chosen photo without alt text gets a gentle warning; it still publishes
+  const photos = form.querySelectorAll("[data-photo]");
+  photos.forEach(function (photo) {
+    const file = photo.querySelector("[data-photo-file]");
+    const alt = photo.querySelector("[data-photo-alt]");
+    const warning = photo.querySelector("[data-alt-warning]");
+    function updateWarning() {
+      const chosen = Boolean(file.files && file.files.length);
+      warning.hidden = !chosen || alt.value.trim() !== "";
+    }
+    file.addEventListener("change", updateWarning);
+    alt.addEventListener("input", updateWarning);
+  });
+
   note.addEventListener("input", function () {
     updateCount();
     autosize();

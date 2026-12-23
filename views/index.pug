@@ -1,7 +1,7 @@
 extends layout
 
 block content
-  form.composer(action="/" method="POST" data-composer data-ai=aiEnabled ? "on" : "off")
+  form.composer(action="/" method="POST" enctype="multipart/form-data" data-composer data-ai=aiEnabled ? "on" : "off")
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Write
@@ -54,6 +54,20 @@ block content
             span.badge AI
         input#tags(type="text" name="tags" value=tags placeholder="Optional, separated by spaces" autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
+
+    fieldset.field.photos
+      legend Photos
+      if photosLost
+        .alert(role="alert")
+          | Your #{photosLost === 1 ? "photo wasn't" : photosLost + " photos weren't"} kept. Add #{photosLost === 1 ? "it" : "them"} again before you publish.
+      - const alts = photoAlts || []
+      each n in [1, 2, 3, 4]
+        .photo(data-photo)
+          input(type="file" name=`photo_${n}` accept="image/jpeg,image/png,image/webp,image/gif" aria-label=`Photo ${n}` data-photo-file)
+          input(type="text" name=`alt_${n}` value=alts[n - 1] placeholder="Describe the photo (alt text)" aria-label=`Alt text for photo ${n}` autocomplete="off" data-photo-alt)
+          span.photo-warning(data-alt-warning hidden) No alt text yet: people who can't see the photo won't know what it shows.
+      .field-meta
+        span Up to 4 JPEG, PNG, WebP or GIF photos, 10 MB each. Camera and location data are removed from JPEGs.
 
     if networks && networks.length
       fieldset.field
