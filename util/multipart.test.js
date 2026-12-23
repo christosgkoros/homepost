@@ -11,6 +11,7 @@ const {
   MAX_FIELDS,
   MAX_BODY_BYTES,
 } = require("./multipart");
+const { rateLimit } = require("express-rate-limit");
 const { createLimiters, LIMITS } = require("./rateLimit");
 const { MAX_IMAGES, MAX_IMAGE_BYTES } = require("./images");
 
@@ -98,6 +99,8 @@ describe("parseMultipart", () => {
 describe("multipartForm", () => {
   function app(signedIn, form = multipartForm, handler) {
     const a = express();
+    // Generous, so it never bites; the upload limit under test is the one passed in form
+    a.use(rateLimit({ windowMs: 60_000, limit: 10_000 }));
     a.use((req, res, next) => {
       req.isAuthenticated = () => signedIn;
       if (signedIn) req.user = { id: 7 };

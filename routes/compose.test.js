@@ -8,6 +8,7 @@ const request = require("supertest");
 const config = require("../config");
 const ai = require("../util/ai");
 const indexRouter = require("./index");
+const { rateLimit } = require("express-rate-limit");
 const { multipartForm } = require("../util/multipart");
 
 let row;
@@ -40,6 +41,8 @@ function buildApp() {
   app.set("view engine", "pug");
   app.locals.settings = settings;
   app.locals.mastodonStore = { getConnection: async () => null };
+  // Generous, so it never bites; the app's real limits are in util/rateLimit.js
+  app.use(rateLimit({ windowMs: 60_000, limit: 10_000 }));
   app.use(express.urlencoded({ extended: false }));
   const id = `compose-${userCount++}`;
   app.use((req, res, next) => {
