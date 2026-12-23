@@ -38,6 +38,7 @@ const { createAccount } = require("./db/account");
 const { createBlueskyStore } = require("./db/bluesky");
 const { parsePrivateKey, loadKey, createClientFactory } = require("./util/bluesky/oauth");
 const { createBlueskyOAuthRouter } = require("./routes/blueskyOAuth");
+const blueskyRouter = require("./routes/bluesky");
 
 const users = createUsers(getPool(config.database_url));
 configurePassport(passport, users);
@@ -63,11 +64,10 @@ app.locals.openrouterClient = createOpenRouterClient(); //used by routes/openrou
 app.locals.account = createAccount(getPool(config.database_url)); //used by routes/account.js
 // blueskyClientFor(req.user.id, origin) builds a client bound to that user's stores; null
 // without BLUESKY_OAUTH_PRIVATE_KEY, which hides the Bluesky features
+const blueskyStore = createBlueskyStore(getPool(config.database_url));
+app.locals.blueskyStore = blueskyStore; //used by routes/index.js and routes/bluesky.js
 app.locals.blueskyClientFor = blueskyKey
-  ? createClientFactory({
-      key: blueskyKey,
-      store: createBlueskyStore(getPool(config.database_url)),
-    })
+  ? createClientFactory({ key: blueskyKey, store: blueskyStore })
   : null;
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
 
@@ -108,6 +108,7 @@ app.use(csrfProtection); //after the body parsers, before every route (/webhooks
 
 app.use("/settings/mastodon", mastodonRouter);
 app.use("/settings/openrouter", openrouterRouter);
+app.use("/", blueskyRouter); //POST /settings/bluesky/connect and GET /oauth/bluesky/callback
 app.use("/account", accountRouter);
 app.use("/", indexRouter);
 app.use("/auth", createAuthRouter({ config, users }));
