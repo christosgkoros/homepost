@@ -359,7 +359,18 @@ describe("photos", () => {
     seg(0xda, [1, 1, 0, 0, 63, 0]),
     Buffer.from([0x12, 0xff, 0xd9]),
   ]);
-  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  // A well-formed PNG (signature, IHDR, IEND), as util/images.js walks its chunks; CRCs aren't
+  // checked there, so they are zero
+  const chunk = (type, data = []) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    return Buffer.concat([length, Buffer.from(type), Buffer.from(data), Buffer.alloc(4)]);
+  };
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]),
+    chunk("IEND"),
+  ]);
 
   // A multipart composer post; photos is [[slot, buffer, alt]]
   function send(app, fields, photos = []) {
