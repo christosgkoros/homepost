@@ -1,6 +1,6 @@
 const { formatTags } = require("./formatting");
 const { notePath } = require("./publishing");
-// Called through the module object so tests can replace commitFile
+// Called through the module object so tests can replace commitFiles
 const github = require("./github");
 
 // JSON strings are valid YAML double-quoted scalars once the characters YAML treats as
@@ -35,14 +35,18 @@ ${title}  date = ${JSON.stringify(data.date.toISOString())}
 ${body}`;
 }
 
-// target is { repo, token, author, branch }, see github.commitFile.
+// target is { repo, token, author, branch }, see github.commitFiles.
 // publishing is { contentDir, pathTemplate, frontMatter, draft }, see util/publishing.js
 // publishingSettings.
 async function publishNote(data, target, publishing) {
   const { contentDir, pathTemplate, frontMatter, draft } = publishing;
-  return github.commitFile(
-    notePath(contentDir, pathTemplate, data.date, data.title, data.note),
-    formatOutput(data, draft, frontMatter),
+  return github.commitFiles(
+    [
+      {
+        path: notePath(contentDir, pathTemplate, data.date, data.title, data.note),
+        content: formatOutput(data, draft, frontMatter),
+      },
+    ],
     data.title || "Add an untitled note",
     target,
   );
