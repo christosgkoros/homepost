@@ -48,6 +48,41 @@ describe("footer", () => {
   });
 });
 
+describe("login", () => {
+  it("leads with the blog, not AI", () => {
+    const html = render("login", {});
+    expect(html).toContain(
+      '<p class="lede">Post from your phone to your own Hugo site, then to Mastodon and Bluesky.</p>',
+    );
+    expect(html).not.toContain("AI");
+    expect(html).toContain('href="/auth/github"');
+  });
+});
+
+describe("landing", () => {
+  it("has its sections in order and the source link in the footer", () => {
+    const sourceUrl = "https://github.com/christosgkoros/homepost";
+    const html = render("landing", {
+      sourceUrl,
+      securityUrl: `${sourceUrl}/blob/main/SECURITY.md`,
+    });
+    const order = [
+      "<h1>Homepost</h1>",
+      "<h2>How it works</h2>",
+      "<h2>Why Homepost</h2>",
+      "<h2>What it can access</h2>",
+      "<h2>What you need</h2>",
+      "<h2>FAQ</h2>",
+      '<footer class="site-footer">',
+    ].map((marker) => html.indexOf(marker));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain(`<a href="${sourceUrl}">Source on GitHub</a> · `);
+    expect(html).toContain(`<a href="${sourceUrl}#readme">README</a>`);
+    expect(html).not.toContain("<script");
+  });
+});
+
 describe("layout", () => {
   it("shows the account bar only when signed in", () => {
     const signedOut = render("login", {});

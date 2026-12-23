@@ -502,3 +502,55 @@ describe("composer network counters", () => {
     expect(res.text).toContain("Mastodon 451 / 450 · will be shortened");
   });
 });
+
+describe("GET /", () => {
+  const config = require("../config");
+  const realPublicUrl = config.public_url;
+  afterEach(() => {
+    config.public_url = realPublicUrl;
+  });
+
+  const LEDE = "Post from your phone to your own Hugo site, then to Mastodon and Bluesky.";
+
+  it("shows signed-out visitors the landing page", async () => {
+    const res = await request(app).get("/");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h1>Homepost</h1>");
+    expect(res.text).toContain(LEDE);
+    expect(res.text).toContain('href="/auth/github"');
+    expect(res.text).toContain('href="#how-it-works"');
+    expect(res.text).toContain('href="https://github.com/christosgkoros/homepost"');
+    expect(res.text).not.toContain('name="note"');
+  });
+
+  it("still shows signed-in users the composer", async () => {
+    const res = await request(app).get("/").set("x-test-user", "u1");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('name="note"');
+    expect(res.text).not.toContain("How it works");
+  });
+
+  it("still sends signed-out visitors of other pages to /login", async () => {
+    const res = await request(app).get("/settings");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login");
+  });
+
+  it("renders the meta tags, with og:url only when PUBLIC_URL is set", async () => {
+    config.public_url = "";
+    const without = (await request(app).get("/")).text;
+    expect(without).toContain("<title>Homepost</title>");
+    expect(without).toContain(`<meta name="description" content="${LEDE}">`);
+    expect(without).toContain('<meta property="og:title" content="Homepost">');
+    expect(without).toContain(`<meta property="og:description" content="${LEDE}">`);
+    expect(without).toContain('<meta property="og:type" content="website">');
+    expect(without).toContain('<meta name="twitter:card" content="summary">');
+    expect(without).not.toContain("og:url");
+    expect(without).not.toContain('rel="canonical"');
+
+    config.public_url = "https://homepost.site";
+    const withUrl = (await request(app).get("/")).text;
+    expect(withUrl).toContain('<meta property="og:url" content="https://homepost.site/">');
+    expect(withUrl).toContain('<link rel="canonical" href="https://homepost.site/">');
+  });
+});

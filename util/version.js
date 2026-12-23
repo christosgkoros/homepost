@@ -12,4 +12,4 @@ function commitInfo(sha) {
   };
 }
 
-module.exports = { commitInfo };
+module.exports = { commitInfo, REPO_URL };
