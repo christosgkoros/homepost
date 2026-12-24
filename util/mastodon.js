@@ -32,8 +32,12 @@ const HOSTNAME =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
 class MastodonError extends Error {
-  constructor(message, { status } = {}) {
-    super(message);
+  /**
+   * @param {string} message
+   * @param {{ status?: number, cause?: unknown }} [options]
+   */
+  constructor(message, { status, cause } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = "MastodonError";
     if (status !== undefined) this.status = status;
   }
@@ -81,6 +85,19 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
   // Sends a request and returns the parsed JSON body; throws without including the body
   // values is an object or a list of [name, value] pairs; form is a FormData, sent as multipart.
   // Resolves to the parsed body, or to { status, data } with withStatus.
+  /**
+   * @param {string} instance
+   * @param {string} path
+   * @param {object} options
+   * @param {string} [options.method]
+   * @param {string} [options.token]
+   * @param {Record<string, string> | [string, string][]} [options.values]
+   * @param {FormData} [options.form]
+   * @param {string} options.action what the request does, for error messages
+   * @param {number} [options.timeoutMs]
+   * @param {boolean} [options.withStatus]
+   * @returns {Promise<any>}
+   */
   async function request(
     instance,
     path,
@@ -235,6 +252,8 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
   /**
    * The instance's limits for photos, from GET /api/v2/instance, with Mastodon's defaults for
    * anything it doesn't say or when it can't be read.
+   * @param {string} instance
+   * @param {{ timeoutMs?: number }} [options]
    * @returns {Promise<{ imageSizeLimit: number, maxAttachments: number }>}
    */
   async function mediaLimits(instance, { timeoutMs } = {}) {
@@ -265,6 +284,8 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
    * Uploads one photo with POST /api/v2/media, its alt text as the description, then waits while
    * the instance processes it (GET /api/v1/media/:id answers 202), until the deadline. Needs
    * write:media.
+   * @param {string} instance
+   * @param {string} token
    * @param {{ bytes: Buffer, type: string, alt?: string }} photo
    * @param {{ deadline: number, signal?: AbortSignal }} options deadline is a Date.now() time
    * @returns {Promise<string>} the media attachment's id
@@ -315,7 +336,10 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
       method: "POST",
       token,
       action,
-      values: [["status", status], ...mediaIds.map((id) => ["media_ids[]", id])],
+      values: [
+        ["status", status],
+        ...mediaIds.map((id) => /** @type {[string, string]} */ (["media_ids[]", id])),
+      ],
     });
     return { id: requireString(String(data.id ?? ""), "status id", action), url: data.url };
   }

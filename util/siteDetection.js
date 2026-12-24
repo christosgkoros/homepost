@@ -69,6 +69,7 @@ const hexoConfigValues = (text) => configValues(text, ["url", "root", "permalink
 
 // What a _config.yml's baseurl and url pre-fill, each only if the existing validators accept it:
 // { imageUrl, urlTemplate }, either left out. A baseurl that fails drops the url as well.
+/** @param {{ baseurl?: string, url?: string }} [values] */
 function jekyllSuggestions({ baseurl, url } = {}) {
   const base = trimTrailingSlashes(baseurl ?? "");
   if (base && imageUrlError(`${base}${JEKYLL_IMAGES}`)) return {};
@@ -91,6 +92,7 @@ const HEXO_TOKENS = { year: "{yyyy}", month: "{mm}", day: "{dd}", title: "{slug}
 // isn't https, the permalink has another token, a path has other than plain characters or the
 // result fails urlTemplateError. Hexo links a post at url's origin + root + its permalink; a root
 // of / (or none) keeps url's own path, the subdirectory Hexo's docs put in both.
+/** @param {{ url?: string, root?: string, permalink?: string }} [values] */
 function hexoSuggestions({ url, root, permalink } = {}) {
   const site = /^(https:\/\/[^/?#{}\s]+)(\/[\w.~/-]*)?$/.exec(trimTrailingSlashes(url ?? ""));
   if (!site) return {};

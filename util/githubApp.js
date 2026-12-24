@@ -26,6 +26,11 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
 
   // Errors carry the status only, never the response body
   // signal, when given, can end the call before the timeout does
+  /**
+   * @param {string} path
+   * @param {{ method?: string, token?: string, body?: object, signal?: AbortSignal }} [options]
+   * @returns {Promise<any>} the parsed JSON body
+   */
   async function api(path, { method = "GET", token, body, signal } = {}) {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const res = await fetch(`${API}${path}`, {
@@ -42,14 +47,15 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!res.ok) {
-      const err = new Error(`GitHub ${method} ${path.split("?")[0]} failed: ${res.status}`);
-      err.status = res.status;
-      throw err;
+      throw Object.assign(
+        new Error(`GitHub ${method} ${path.split("?")[0]} failed: ${res.status}`),
+        { status: res.status },
+      );
     }
     return res.json();
   }
 
-  async function mint(installationId, body, signal) {
+  async function mint(installationId, body, signal = undefined) {
     const id = encodeURIComponent(installationId);
     const { token, expires_at } = await api(`/app/installations/${id}/access_tokens`, {
       method: "POST",
@@ -94,6 +100,10 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
 
     // Read-only access to the top of one repo, for guessing the site type at setup, with a
     // contents:read token for that repo only: { listRoot, readFile }. Nothing read is kept.
+    /**
+     * @param {{ installationId: string|number, repoId: string|number, repoFullName: string }} repo
+     * @param {{ signal?: AbortSignal }} [options]
+     */
     async repoReader({ installationId, repoId, repoFullName }, { signal } = {}) {
       const { token } = await mint(
         installationId,

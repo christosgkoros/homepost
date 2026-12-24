@@ -24,6 +24,10 @@ const SCHEMA = {
 
 // A client and model for the user's OpenRouter key, or null (no AI) without one.
 // `fetch` is for tests.
+/**
+ * @param {{ apiKey?: string, model?: string }} [user]
+ * @param {{ fetch?: typeof globalThis.fetch }} [deps]
+ */
 function createClient({ apiKey, model } = {}, { fetch } = {}) {
   if (!apiKey) return null;
   const options = fetch ? { ...CLIENT_OPTIONS, fetch } : CLIENT_OPTIONS;

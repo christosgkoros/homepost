@@ -57,18 +57,19 @@ The production key is generated and stored in Secret Manager by the owner, not i
 
 ## Scripts
 
-| Command              | What it does                                                 |
-| -------------------- | ------------------------------------------------------------ |
-| `npm start`          | Dev server with reload (http://localhost:3000)               |
-| `npm run check`      | Formatting check, lint, knip, tests and audit (run this one) |
-| `npm run knip`       | Fail on unused files, exports and dependencies               |
-| `npm test`           | Tests with Vitest, with a coverage floor                     |
-| `npm run audit`      | Fail on high or critical production advisories               |
-| `npm run test:watch` | Tests in watch mode                                          |
-| `npm run lint`       | ESLint                                                       |
-| `npm run format`     | Format everything with Prettier                              |
-| `npm run db:up`      | Start the local Postgres from `docker-compose.yml`           |
-| `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database      |
+| Command              | What it does                                                             |
+| -------------------- | ------------------------------------------------------------------------ |
+| `npm start`          | Dev server with reload (http://localhost:3000)                           |
+| `npm run check`      | Formatting check, lint, type check, knip, tests and audit (run this one) |
+| `npm run typecheck`  | Type check `util/` and `db/` with `tsc` (no output files)                |
+| `npm run knip`       | Fail on unused files, exports and dependencies                           |
+| `npm test`           | Tests with Vitest, with a coverage floor                                 |
+| `npm run audit`      | Fail on high or critical production advisories                           |
+| `npm run test:watch` | Tests in watch mode                                                      |
+| `npm run lint`       | ESLint                                                                   |
+| `npm run format`     | Format everything with Prettier                                          |
+| `npm run db:up`      | Start the local Postgres from `docker-compose.yml`                       |
+| `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database                  |
 
 To include the database tests:
 
@@ -87,5 +88,8 @@ Raise those numbers when coverage goes up; never lower them.
 3. When the date passes, fix the advisory or review it again and move the date.
 
 `npm run knip` ([knip](https://knip.dev), configured in [`knip.jsonc`](../knip.jsonc)) fails on files nothing imports, exports nothing reads and dependencies nothing requires. Delete what it finds. If a finding is wrong, ignore it in `knip.jsonc` with a comment saying why. Knip can't see `ns.name` after `const ns = require("./x")`, so a few files have their export check turned off there. To clear one of those entries, destructure at the places that read it.
+
+`npm run typecheck` type checks the JavaScript in `util/` and `db/` (not their tests) with `tsc` and `checkJs`, so new code there must pass it; add JSDoc types where inference falls short, and never `// @ts-ignore` without a comment saying why.
+To check more of the app, add its folder to `include` in [`tsconfig.json`](../tsconfig.json) and fix what `npm run typecheck` finds.
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.

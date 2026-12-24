@@ -38,7 +38,11 @@ function bareTooManyRequests(req, res) {
 }
 
 function createLimiters(limits = LIMITS) {
-  const common = { standardHeaders: "draft-8", legacyHeaders: false, handler: tooManyRequests };
+  const common = {
+    standardHeaders: /** @type {const} */ ("draft-8"),
+    legacyHeaders: false,
+    handler: tooManyRequests,
+  };
   return {
     signIn: rateLimit({ ...common, ...limits.signIn }),
     pages: rateLimit({ ...common, ...limits.pages }),

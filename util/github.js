@@ -27,7 +27,8 @@ async function commitFiles(files, message, target, fetch = globalThis.fetch) {
     "User-Agent": "homepost",
   };
 
-  async function call(label, path, method = "GET", body) {
+  /** @returns {Promise<any>} the parsed JSON body */
+  async function call(label, path, method = "GET", body = undefined) {
     const response = await fetch(`${base}${path}`, {
       method,
       headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
@@ -36,9 +37,9 @@ async function commitFiles(files, message, target, fetch = globalThis.fetch) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) {
-      const error = new Error(`GitHub ${label} failed: ${response.status}`);
-      error.status = response.status;
-      throw error;
+      throw Object.assign(new Error(`GitHub ${label} failed: ${response.status}`), {
+        status: response.status,
+      });
     }
     return response.json();
   }
