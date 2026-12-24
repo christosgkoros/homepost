@@ -1,0 +1,8 @@
+[
+  {
+    "ghsa": "GHSA-mrhx-c7xc-m3w5",
+    "package": "zod",
+    "reason": "zod 3 comes in through the @atproto OAuth libraries, which have no zod 4 release; responses are capped at 1 MB by util/safeFetch.js. Tracked in https://github.com/christosgkoros/homepost/issues/82",
+    "reviewBy": "2027-02-22"
+  }
+]
