@@ -136,6 +136,7 @@ describe("/settings", () => {
         false,
         "date",
         "tags",
+        null,
       ],
     ]);
 
@@ -162,6 +163,7 @@ describe("/settings", () => {
         false,
         "date",
         "tags",
+        null,
       ],
     ]);
   });
@@ -180,7 +182,36 @@ describe("/settings", () => {
 
     res = await save({ ...VALID, date_key: "pubDatetime", tags_key: "categories" });
     expect(res.status).toBe(302);
-    expect(updates[0].slice(12)).toEqual(["pubDatetime", "categories"]);
+    expect(updates[0].slice(12)).toEqual(["pubDatetime", "categories", null]);
+  });
+
+  it("offers the description key, none by default, and saves it", async () => {
+    let res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('<select id="description_key" name="description_key">');
+    expect(res.text).toContain('<option value="none" selected>none</option>');
+    expect(res.text).toContain('<option value="summary">summary</option>');
+    expect(res.text).toMatch(/Taken from the note(&#39;|')s first sentence/);
+    settingsRow.description_key = "excerpt";
+    res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('<option value="excerpt" selected>excerpt</option>');
+    expect(res.text).toContain('<option value="none">none</option>');
+
+    res = await save({ ...VALID, description_key: "description" });
+    expect(res.status).toBe(302);
+    res = await save({ ...VALID, description_key: "none" });
+    expect(res.status).toBe(302);
+    expect(updates.map((params) => params[14])).toEqual(["description", null]);
+  });
+
+  it("refuses an unknown description key and extra front matter that repeats it", async () => {
+    let res = await save({ ...VALID, description_key: "blurb" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Choose a description key");
+    res = await save({ ...VALID, description_key: "summary", extra_front_matter: "summary: x" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Homepost writes summary itself");
+    expect(res.text).toContain('<option value="summary" selected>summary</option>');
+    expect(updates).toEqual([]);
   });
 
   it("refuses an unknown key name and extra front matter that repeats the chosen one", async () => {

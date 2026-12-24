@@ -32,6 +32,10 @@ const PATH_PRESETS = [
 // Astro's blog template uses pubDate, AstroPaper pubDatetime; none writes no tags at all
 const DATE_KEYS = ["date", "pubDate", "publishDate", "pubDatetime"];
 const TAGS_KEYS = ["tags", "categories", "keywords", "none"];
+// The key names offered for a description taken from the note's first sentence (formatting.js
+// noteExcerpt), which Astro's blog template requires. None (NULL) writes no description line.
+const DESCRIPTION_KEYS = ["description", "summary", "excerpt"];
+const descriptionKeyOrNull = (key) => (DESCRIPTION_KEYS.includes(key) ? key : null);
 
 // Each generator's defaults: what a NULL saved value means and what switching generator on
 // /settings fills in. Extra front matter is the exception for NULL: clearing it saves NULL, so a
@@ -131,6 +135,7 @@ function publishingSettings(row, config) {
     extraFrontMatter: Array.isArray(row?.extraFrontMatter) ? row.extraFrontMatter : [],
     dateKey: DATE_KEYS.includes(row?.dateKey) ? row.dateKey : defaults.dateKey,
     tagsKey: TAGS_KEYS.includes(row?.tagsKey) ? row.tagsKey : defaults.tagsKey,
+    descriptionKey: descriptionKeyOrNull(row?.descriptionKey),
   };
 }
 
@@ -267,13 +272,16 @@ function branchError(branch) {
 // layout: post. Stored as [{ key, value }] (jsonb keeps an array's order, not an object's), where
 // value is a string, a boolean or a list of strings. util/hugo.js formatOutput escapes them.
 const FIELD_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-// Homepost's own keys: the title, the draft keys, and the chosen date and tags keys (see
-// reservedKeys). A date or tags name that isn't chosen, such as date when pubDate is, is free.
+// Homepost's own keys: the title, the draft keys, and the chosen date, tags and description keys
+// (see reservedKeys). A name that isn't chosen, such as date when pubDate is, is free.
 const RESERVED_KEYS = ["title", "draft", "published"];
-function reservedKeys({ dateKey = "date", tagsKey = "tags" } = {}) {
-  return [...RESERVED_KEYS, dateKey, ...(tagsKey === "none" ? [] : [tagsKey])].map((key) =>
-    key.toLowerCase(),
-  );
+function reservedKeys({ dateKey = "date", tagsKey = "tags", descriptionKey = null } = {}) {
+  return [
+    ...RESERVED_KEYS,
+    dateKey,
+    ...(tagsKey === "none" ? [] : [tagsKey]),
+    ...(descriptionKey ? [descriptionKey] : []),
+  ].map((key) => key.toLowerCase());
 }
 const MAX_FIELDS = 20;
 const MAX_FIELD_VALUE = 200;
@@ -288,7 +296,7 @@ function unquote(text) {
 
 // One `key: value` per line, blank lines skipped. true and false are booleans, [a, b] is a list
 // of strings, anything else a string with surrounding quotes trimmed: { fields, errors }. keys are
-// the chosen { dateKey, tagsKey }, which an extra key can't repeat.
+// the chosen { dateKey, tagsKey, descriptionKey }, which an extra key can't repeat.
 function parseFrontMatterFields(text, keys = {}) {
   if (typeof text !== "string" || !text.trim()) return { fields: [], errors: [] };
   if (text.length > MAX_FIELDS_TEXT)
@@ -485,8 +493,15 @@ function parseSettingsForm(body, from) {
   const keyDefaults = defaultsFor(isGenerator(from) ? from : generator);
   const dateKey = text("date_key") || keyDefaults.dateKey;
   const tagsKey = text("tags_key") || keyDefaults.tagsKey;
+  // Empty or "none" means no description line
+  const typedDescriptionKey = text("description_key");
+  const descriptionKey = typedDescriptionKey === "none" ? "" : typedDescriptionKey;
   const extraText = typeof body?.extra_front_matter === "string" ? body.extra_front_matter : "";
-  const extra = parseFrontMatterFields(extraText, { dateKey, tagsKey });
+  const extra = parseFrontMatterFields(extraText, {
+    dateKey,
+    tagsKey,
+    descriptionKey: descriptionKeyOrNull(descriptionKey),
+  });
   // The box is offered for Eleventy only; the draft default needs it ticked in the same form
   const siteSkipsDrafts = generator === "eleventy" && body?.site_skips_drafts === "on";
   const values = {
@@ -505,6 +520,7 @@ function parseSettingsForm(body, from) {
     extraFrontMatterText: extraText,
     dateKey,
     tagsKey,
+    descriptionKey: descriptionKey || null,
   };
   // Typed extra front matter with errors is shown again as it was, not replaced
   const changed = extra.errors.length ? [] : switchGenerator(values, from);
@@ -519,6 +535,9 @@ function parseSettingsForm(body, from) {
     !offersToml(generator) && values.frontMatter === "toml" ? TOML_REFUSED[generator] : null,
     DATE_KEYS.includes(values.dateKey) ? null : `Choose a date key: ${DATE_KEYS.join(", ")}.`,
     TAGS_KEYS.includes(values.tagsKey) ? null : `Choose a tags key: ${TAGS_KEYS.join(", ")}.`,
+    values.descriptionKey === null || DESCRIPTION_KEYS.includes(values.descriptionKey)
+      ? null
+      : `Choose a description key: none, ${DESCRIPTION_KEYS.join(", ")}.`,
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
     imageDirError(values.imageDir),
@@ -533,6 +552,7 @@ module.exports = {
   GENERATOR_DEFAULTS,
   DATE_KEYS,
   TAGS_KEYS,
+  DESCRIPTION_KEYS,
   defaultsFor,
   offersPageBundle,
   offersToml,

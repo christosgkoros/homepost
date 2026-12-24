@@ -52,6 +52,7 @@ describe("listMigrations", () => {
     expect(await listMigrations()).toContain("012_eleventy_generator.sql");
     expect(await listMigrations()).toContain("013_site_skips_drafts.sql");
     expect(await listMigrations()).toContain("014_front_matter_keys.sql");
+    expect(await listMigrations()).toContain("015_description_key.sql");
   });
 });
 
@@ -157,7 +158,19 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       draft: false,
       ai_model: null,
       blog_description: null,
+      description_key: null,
     });
+
+    // The description key is NULL (none) or one of the offered names
+    await expect(
+      pool.query("UPDATE settings SET description_key = 'blurb' WHERE user_id = $1", [user.id]),
+    ).rejects.toThrow(/check constraint/);
+    for (const key of ["description", "summary", "excerpt"]) {
+      await pool.query("UPDATE settings SET description_key = $2 WHERE user_id = $1", [
+        user.id,
+        key,
+      ]);
+    }
 
     await expect(
       pool.query("UPDATE settings SET front_matter = 'json' WHERE user_id = $1", [user.id]),

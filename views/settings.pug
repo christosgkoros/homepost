@@ -105,13 +105,21 @@ block content
           option(value=key selected=values.tagsKey === key)= key === 'none' ? 'none (no tags)' : key
       .field-meta
         span The front matter names your site's templates read the date and tags from, such as pubDate on an Astro blog; most sites use date and tags.
+    .field
+      label(for="description_key") Description
+      select#description_key(name="description_key")
+        option(value="none" selected=!values.descriptionKey) none
+        each key in descriptionKeys
+          option(value=key selected=values.descriptionKey === key)= key
+      .field-meta
+        span Taken from the note's first sentence, as plain text, for sites that need one, such as an Astro blog.
 
     .field
       label(for="extra_front_matter") Extra front matter
         span.optional optional
       textarea#extra_front_matter(name="extra_front_matter" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="layout: post")= values.extraFrontMatterText
       .field-meta
-        span One key: value per line, added to every note, such as layout: post or categories: [notes]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, the date and tags keys, draft and published are written by Homepost.
+        span One key: value per line, added to every note, such as layout: post or categories: [notes]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, the date, tags and description keys, draft and published are written by Homepost.
 
     .field
       label(for="url_template") Post URL

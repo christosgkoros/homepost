@@ -22,6 +22,7 @@ describe("publishingSettings", () => {
       extraFrontMatter: [],
       dateKey: "date",
       tagsKey: "tags",
+      descriptionKey: null,
     });
     const nulls = {
       contentDir: null,
@@ -56,6 +57,7 @@ describe("publishingSettings", () => {
       extraFrontMatter: [],
       dateKey: "date",
       tagsKey: "tags",
+      descriptionKey: null,
     });
   });
 
@@ -74,8 +76,18 @@ describe("publishingSettings", () => {
       extraFrontMatter: [{ key: "layout", value: "post" }],
       dateKey: "pubDate",
       tagsKey: "none",
+      descriptionKey: "summary",
     };
     expect(p.publishingSettings(row, { hugo_host: "https://x.example" })).toEqual(row);
+  });
+
+  it("keeps an offered description key and has none for anything else", () => {
+    for (const descriptionKey of ["description", "summary", "excerpt"]) {
+      expect(p.publishingSettings({ descriptionKey }, {}).descriptionKey).toBe(descriptionKey);
+    }
+    for (const bad of [null, undefined, "", "none", "Summary", "title", "x: 1"]) {
+      expect(p.publishingSettings({ descriptionKey: bad }, {}).descriptionKey).toBeNull();
+    }
   });
 
   it("has no extra front matter for NULL or anything but an array", () => {
@@ -515,6 +527,7 @@ describe("settings validation", () => {
       extraFrontMatterText: "",
       dateKey: "date",
       tagsKey: "tags",
+      descriptionKey: null,
     });
     expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(4);
   });
@@ -651,6 +664,51 @@ describe("settings validation", () => {
     const freed = parse({ date_key: "pubDate", tags_key: "none", extra_front_matter: "tags: [n]" });
     expect(freed.errors).toEqual([]);
     expect(freed.values.extraFrontMatter).toEqual([{ key: "tags", value: ["n"] }]);
+  });
+
+  it("reads the description key: none or empty is null, unknown ones are refused", () => {
+    const form = {
+      generator: "hugo",
+      content_dir: "c",
+      path_preset: "{slug}.md",
+      front_matter: "toml",
+    };
+    const parse = (fields) => p.parseSettingsForm({ ...form, ...fields });
+    for (const key of p.DESCRIPTION_KEYS) {
+      const { values, errors } = parse({ description_key: ` ${key} ` });
+      expect(errors).toEqual([]);
+      expect(values.descriptionKey).toBe(key);
+    }
+    for (const none of [undefined, "", "none", ["summary"]]) {
+      const { values, errors } = parse({ description_key: none });
+      expect(errors).toEqual([]);
+      expect(values.descriptionKey).toBeNull();
+    }
+    expect(parse({ description_key: "title" }).errors).toEqual([
+      "Choose a description key: none, description, summary, excerpt.",
+    ]);
+  });
+
+  it("refuses extra front matter that repeats the chosen description key", () => {
+    const form = {
+      generator: "hugo",
+      content_dir: "c",
+      path_preset: "{slug}.md",
+      front_matter: "toml",
+    };
+    const parse = (fields) => p.parseSettingsForm({ ...form, ...fields });
+    expect(parse({ description_key: "excerpt", extra_front_matter: "Excerpt: x" }).errors).toEqual([
+      "Homepost writes Excerpt itself, so it can't be an extra front matter key.",
+    ]);
+    // An unchosen one is free
+    const freed = parse({ description_key: "summary", extra_front_matter: "description: x" });
+    expect(freed.errors).toEqual([]);
+    expect(parse({ extra_front_matter: "summary: x" }).errors).toEqual([]);
+    // None of them can be the date or tags key
+    for (const key of p.DESCRIPTION_KEYS) {
+      expect(p.DATE_KEYS).not.toContain(key);
+      expect(p.TAGS_KEYS).not.toContain(key);
+    }
   });
 
   it("refuses Page bundle and TOML for Jekyll and allows them for Hugo and Other", () => {

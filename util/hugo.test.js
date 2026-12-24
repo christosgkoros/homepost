@@ -299,6 +299,67 @@ A note
   });
 });
 
+describe("formatOutput with a description key", () => {
+  const long = {
+    ...note,
+    note: 'Say "hi" to [Bob](https://bob.example)\\ today. Then **more**.\n\n![A](/images/a.jpg)',
+  };
+
+  it("writes no description line without a key, so output is unchanged", () => {
+    for (const format of ["toml", "yaml"]) {
+      const before = formatOutput(long, false, format);
+      expect(formatOutput(long, false, format, "hugo", [], { descriptionKey: null })).toBe(before);
+      expect(before).not.toMatch(/description|summary|excerpt/);
+    }
+  });
+
+  it.each(["description", "summary", "excerpt"])("writes the first sentence as %s", (key) => {
+    const options = { descriptionKey: key };
+    expect(formatOutput(long, false, "toml", "hugo", [], options)).toBe(`+++
+  title = "Hello world"
+  ${key} = "Say \\"hi\\" to Bob\\\\ today."
+  date = "2026-01-05T09:03:00.000Z"
+  tags = ["hugo","notes"]
+  draft = false
++++
+${long.note}
+`);
+    expect(formatOutput(long, false, "yaml", "hugo", [], options)).toBe(`---
+title: "Hello world"
+${key}: "Say \\"hi\\" to Bob\\\\ today."
+date: "2026-01-05T09:03:00.000Z"
+tags: ["hugo", "notes"]
+draft: false
+---
+${long.note}
+`);
+  });
+
+  it("escapes the description like the title in YAML", () => {
+    const odd = { ...note, note: "Line\u007fsep\u0085 here" };
+    const out = formatOutput(odd, false, "yaml", "hugo", [], { descriptionKey: "summary" });
+    expect(out).toContain('summary: "Line\\u007fsep\\u0085 here"\n');
+  });
+
+  it("writes an empty description for a photo-only note, and on an untitled one", () => {
+    const photos = { ...note, title: "", note: "![A](photo:1)" };
+    const options = { descriptionKey: "description" };
+    expect(formatOutput(photos, false, "toml", "hugo", [], options)).toMatch(
+      /^\+\+\+\n {2}description = ""\n {2}date = /,
+    );
+    expect(formatOutput(photos, false, "yaml", "hugo", [], options)).toMatch(
+      /^---\ndescription: ""\ndate: /,
+    );
+  });
+
+  it("writes no description for a key that isn't offered, should one reach it", () => {
+    const options = { descriptionKey: "x: 1\nevil" };
+    expect(formatOutput(long, false, "yaml", "hugo", [], options)).toBe(
+      formatOutput(long, false, "yaml"),
+    );
+  });
+});
+
 describe("formatOutput with extra front matter", () => {
   const extra = [
     { key: "layout", value: "post" },
@@ -518,6 +579,14 @@ describe("publishNote", () => {
     const [{ content }] = commitFile.mock.calls[0][0];
     expect(content).toContain('  pubDate = "2026-01-05T09:03:00.000Z"\n  draft = false\n');
     expect(content).not.toContain("tags");
+  });
+
+  it("writes the saved description key from the note's first sentence", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const first = { ...note, note: "First sentence. Second." };
+    await publishNote(first, {}, { ...toml, descriptionKey: "summary" });
+    const [{ content }] = commitFile.mock.calls[0][0];
+    expect(content).toContain('  title = "Hello world"\n  summary = "First sentence."\n  date = ');
   });
 });
 

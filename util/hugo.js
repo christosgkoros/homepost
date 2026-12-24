@@ -1,5 +1,11 @@
-const { formatTags, noteSlug } = require("./formatting");
-const { notePath, publishingSettings, DATE_KEYS, TAGS_KEYS } = require("./publishing");
+const { formatTags, noteSlug, noteExcerpt } = require("./formatting");
+const {
+  notePath,
+  publishingSettings,
+  DATE_KEYS,
+  TAGS_KEYS,
+  DESCRIPTION_KEYS,
+} = require("./publishing");
 const { prepareImages, withImages, detectImageType, IMAGE_TYPES } = require("./images");
 // Called through the module object so tests can replace commitFiles
 const github = require("./github");
@@ -59,14 +65,15 @@ function extraLines(fields, format) {
 // An untitled note has no title line. generator is "hugo" (the default), "jekyll", "eleventy" or
 // "other". extraFields are written after Homepost's own keys, see extraLines. options are
 // { siteSkipsDrafts, dateKey, tagsKey }: the Eleventy setting (see draftLine), and the key names
-// for the date and the tags (util/publishing.js DATE_KEYS, TAGS_KEYS), "none" writing no tags.
+// for the date and the tags (util/publishing.js DATE_KEYS, TAGS_KEYS), "none" writing no tags,
+// and descriptionKey (DESCRIPTION_KEYS), null writing no description (see noteExcerpt).
 function formatOutput(
   data,
   isDraft,
   format = "toml",
   generator = "hugo",
   extraFields = [],
-  { siteSkipsDrafts = false, dateKey = "date", tagsKey = "tags" } = {},
+  { siteSkipsDrafts = false, dateKey = "date", tagsKey = "tags", descriptionKey = null } = {},
 ) {
   const body = `${data.note}
 `;
@@ -76,20 +83,24 @@ function formatOutput(
   if (!DATE_KEYS.includes(dateKey)) dateKey = "date";
   if (!TAGS_KEYS.includes(tagsKey)) tagsKey = "tags";
   const hasTags = tagsKey !== "none";
+  // The description, after the title, is the note's first sentence in plain text
+  const description = DESCRIPTION_KEYS.includes(descriptionKey) ? noteExcerpt(data.note) : null;
   if (format === "yaml") {
     const title = data.title ? `title: ${yamlString(data.title)}\n` : "";
+    const desc = description === null ? "" : `${descriptionKey}: ${yamlString(description)}\n`;
     const tags = hasTags
       ? `${tagsKey}: [${formatTags(data.tags).map(yamlString).join(", ")}]\n`
       : "";
     return `---
-${title}${dateKey}: ${yamlString(data.date.toISOString())}
+${title}${desc}${dateKey}: ${yamlString(data.date.toISOString())}
 ${tags}${draft}${extra}---
 ${body}`;
   }
   const title = data.title ? `  title = ${JSON.stringify(data.title)}\n` : "";
+  const desc = description === null ? "" : `  ${descriptionKey} = ${JSON.stringify(description)}\n`;
   const tags = hasTags ? `  ${tagsKey} = ${JSON.stringify(formatTags(data.tags))}\n` : "";
   return `+++
-${title}  ${dateKey} = ${JSON.stringify(data.date.toISOString())}
+${title}${desc}  ${dateKey} = ${JSON.stringify(data.date.toISOString())}
 ${tags}${draft}${extra}+++
 ${body}`;
 }
@@ -99,7 +110,7 @@ class ImageError extends Error {}
 
 // target is { repo, token, author, branch }, see github.commitFiles.
 // publishing is { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl,
-// extraFrontMatter, siteSkipsDrafts, dateKey, tagsKey }, see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each
+// extraFrontMatter, siteSkipsDrafts, dateKey, tagsKey, descriptionKey }, see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each
 // is checked and stripped by util/images.js, linked at the end of the note, and committed with it
 // in the same commit. A refused photo throws an ImageError before anything is sent to GitHub.
 // Once committed, onPhotos gets the photos as committed (metadata stripped), for sharing:
@@ -123,6 +134,7 @@ async function publishNote(data, target, publishing, images = [], { onPhotos } =
           siteSkipsDrafts: publishing.siteSkipsDrafts,
           dateKey: publishing.dateKey,
           tagsKey: publishing.tagsKey,
+          descriptionKey: publishing.descriptionKey,
         }),
       },
       ...files.map((file) => ({ path: file.path, content: file.content })),

@@ -51,6 +51,7 @@ describe("createSettings", () => {
         site_skips_drafts: true,
         date_key: "pubDate",
         tags_key: "none",
+        description_key: "summary",
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -72,18 +73,20 @@ describe("createSettings", () => {
       siteSkipsDrafts: true,
       dateKey: "pubDate",
       tagsKey: "none",
+      descriptionKey: "summary",
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key\s+FROM settings/,
     );
     expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
-    // NULL means the generator's default key names
+    // NULL means the generator's default key names, and no description
     expect(await createSettings(fakePool([{}])).get("1")).toMatchObject({
       dateKey: null,
       tagsKey: null,
+      descriptionKey: null,
     });
     // NULL means the site may publish draft: true pages
     expect(
@@ -134,10 +137,11 @@ describe("createSettings", () => {
       imageUrl: "/assets/images",
       dateKey: "pubDatetime",
       tagsKey: "keywords",
+      descriptionKey: "description",
     });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(
-      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12, date_key = \$13, tags_key = \$14\s+WHERE user_id = \$1/,
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12, date_key = \$13, tags_key = \$14,\s+description_key = \$15\s+WHERE user_id = \$1/,
     );
     expect(pool.queries[0].params).toEqual([
       "1",
@@ -154,6 +158,7 @@ describe("createSettings", () => {
       false,
       null,
       null,
+      null,
     ]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
     expect(pool.queries[1].params[7]).toBeNull();
@@ -164,6 +169,7 @@ describe("createSettings", () => {
       false,
       "pubDatetime",
       "keywords",
+      "description",
     ]);
   });
 
