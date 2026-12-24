@@ -1,5 +1,6 @@
 const dotenv = require("dotenv");
-dotenv.config();
+//Vitest sets VITEST: the tests must not depend on the developer's own .env
+if (!process.env.VITEST) dotenv.config();
 
 const config = {
   github_app_id: process.env.GITHUB_APP_ID,
