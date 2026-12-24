@@ -183,4 +183,4 @@ function createBlueskyStore(pool, secrets = require("../util/secrets")) {
   };
 }
 
-module.exports = { createBlueskyStore, STATE_FIELD, SESSION_FIELD, LOCK_NAMESPACE };
+module.exports = { createBlueskyStore, LOCK_NAMESPACE };

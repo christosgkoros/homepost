@@ -118,8 +118,6 @@ function createClientFactory({ key, store, buildClient = defaultBuildClient }) {
 }
 
 module.exports = {
-  METADATA_PATH,
-  JWKS_PATH,
   CALLBACK_PATH,
   parsePrivateKey,
   loadKey,

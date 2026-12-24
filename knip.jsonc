@@ -1,0 +1,28 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // db/migrate.js and scripts/*.mjs are also found through the npm scripts; views/ is not code
+  "entry": [
+    "bin/www",
+    "app.js",
+    "scripts/*.mjs",
+    "public/javascripts/composer.js",
+    "**/*.test.{js,mjs}",
+    // Claude Code runs this hook itself; nothing imports it
+    ".claude/hooks/*.mjs",
+  ],
+  "project": ["**/*.{js,mjs}"],
+  // bin/www has no file extension, so knip doesn't parse it and misses its require("debug")
+  "ignoreDependencies": ["debug"],
+  // knip can't follow `const ns = require("./x")` then `ns.name` in CommonJS: it credits the
+  // module's default export, not `name`. These files have exports read only that way (listed in
+  // the PR that added knip). Burn down by destructuring at the call sites, then drop the entry.
+  "ignoreIssues": {
+    "auth/github.js": ["exports"], // routes/auth.js: github.authorizeUrl, exchangeCode, fetchProfile
+    "routes/index.js": ["exports"], // routes/setup.test.js: indexRouter.commitAuthor
+    "util/hugo.js": ["exports"], // routes/index.js: publishNote.ImageError
+    "util/social.js": ["exports"], // routes/index.js: social.blueskyTargets
+    "util/images.js": ["exports"], // util/images.test.js: img.*
+    "util/publishing.js": ["exports"], // util/publishing.test.js: p.*
+    "util/safeFetch.js": ["exports"], // util/safeFetch.test.js: safeFetch.isBlockedAddress, SafeFetchError
+  },
+}

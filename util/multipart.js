@@ -113,5 +113,4 @@ module.exports = {
   parseMultipart,
   MAX_FIELDS,
   MAX_BODY_BYTES,
-  MAX_BUFFERED_BYTES,
 };

@@ -57,17 +57,18 @@ The production key is generated and stored in Secret Manager by the owner, not i
 
 ## Scripts
 
-| Command              | What it does                                            |
-| -------------------- | ------------------------------------------------------- |
-| `npm start`          | Dev server with reload (http://localhost:3000)          |
-| `npm run check`      | Formatting check, lint, tests and audit (run this one)  |
-| `npm test`           | Tests with Vitest, with a coverage floor                |
-| `npm run audit`      | Fail on high or critical production advisories          |
-| `npm run test:watch` | Tests in watch mode                                     |
-| `npm run lint`       | ESLint                                                  |
-| `npm run format`     | Format everything with Prettier                         |
-| `npm run db:up`      | Start the local Postgres from `docker-compose.yml`      |
-| `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database |
+| Command              | What it does                                                 |
+| -------------------- | ------------------------------------------------------------ |
+| `npm start`          | Dev server with reload (http://localhost:3000)               |
+| `npm run check`      | Formatting check, lint, knip, tests and audit (run this one) |
+| `npm run knip`       | Fail on unused files, exports and dependencies               |
+| `npm test`           | Tests with Vitest, with a coverage floor                     |
+| `npm run audit`      | Fail on high or critical production advisories               |
+| `npm run test:watch` | Tests in watch mode                                          |
+| `npm run lint`       | ESLint                                                       |
+| `npm run format`     | Format everything with Prettier                              |
+| `npm run db:up`      | Start the local Postgres from `docker-compose.yml`           |
+| `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database      |
 
 To include the database tests:
 
@@ -84,5 +85,7 @@ Raise those numbers when coverage goes up; never lower them.
 1. Open a `task` issue that tracks the fix.
 2. Add `{ "ghsa": "GHSA-…", "package": "<name>", "reason": "<why, with the issue link>", "reviewBy": "<YYYY-MM-DD, at most 60 days out>" }` to `audit-allowlist.json`; the failing audit prints the GHSA id and package.
 3. When the date passes, fix the advisory or review it again and move the date.
+
+`npm run knip` ([knip](https://knip.dev), configured in [`knip.jsonc`](../knip.jsonc)) fails on files nothing imports, exports nothing reads and dependencies nothing requires. Delete what it finds. If a finding is wrong, ignore it in `knip.jsonc` with a comment saying why. Knip can't see `ns.name` after `const ns = require("./x")`, so a few files have their export check turned off there. To clear one of those entries, destructure at the places that read it.
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.

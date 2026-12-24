@@ -148,6 +148,5 @@ module.exports = {
   codeChallenge,
   authorizeUrl,
   OpenRouterError,
-  KEY_LABEL,
   MODELS_TTL_MS,
 };

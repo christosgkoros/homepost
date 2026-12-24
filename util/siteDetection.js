@@ -302,5 +302,4 @@ module.exports = {
   hexoSuggestions,
   hexoDeploysWithGit,
   zolaSuggestions,
-  JEKYLL_PERMALINK,
 };
