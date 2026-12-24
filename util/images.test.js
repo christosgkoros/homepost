@@ -336,6 +336,45 @@ describe("imageLocation", () => {
       });
     }
   });
+
+  it("gives the same location for the default settings as without any", () => {
+    const defaults = { imageDir: "static/images", imageUrl: "/images" };
+    const notePath = "content/posts/my-note.md";
+    expect(img.imageLocation(notePath, date, "my-note-1.png", defaults)).toEqual(
+      img.imageLocation(notePath, date, "my-note-1.png"),
+    );
+  });
+
+  it("uses a custom photo folder and URL prefix", () => {
+    const notePath = "_posts/2026-01-05-my-note.md";
+    expect(
+      img.imageLocation(notePath, date, "my-note-1.jpg", {
+        imageDir: "assets/images",
+        imageUrl: "/assets/images",
+      }),
+    ).toEqual({
+      path: "assets/images/2026/01/05/my-note-1.jpg",
+      src: "/assets/images/2026/01/05/my-note-1.jpg",
+    });
+    // A GitHub Pages project site, served under /<repo>/
+    expect(
+      img.imageLocation(notePath, date, "my-note-1.jpg", {
+        imageDir: "assets/images",
+        imageUrl: "/myrepo/assets/images",
+      }),
+    ).toEqual({
+      path: "assets/images/2026/01/05/my-note-1.jpg",
+      src: "/myrepo/assets/images/2026/01/05/my-note-1.jpg",
+    });
+  });
+
+  it("ignores the photo folder and URL prefix in a page bundle", () => {
+    const custom = { imageDir: "assets/images", imageUrl: "/myrepo/assets/images" };
+    expect(img.imageLocation("content/my-note/index.md", date, "my-note-1.jpg", custom)).toEqual({
+      path: "content/my-note/my-note-1.jpg",
+      src: "my-note-1.jpg",
+    });
+  });
 });
 
 describe("prepareImages", () => {
@@ -379,6 +418,20 @@ describe("prepareImages", () => {
           slot: 4,
         },
       ],
+    });
+  });
+
+  it("puts photos in the given folder, linked with the given prefix, outside a page bundle", () => {
+    const { files } = img.prepareImages([{ buffer: GIF }], {
+      notePath: "_posts/2026-01-05-my-note.md",
+      date,
+      slug: "my-note",
+      imageDir: "assets/images",
+      imageUrl: "/myrepo/assets/images",
+    });
+    expect(files[0]).toMatchObject({
+      path: "assets/images/2026/01/05/my-note-1.gif",
+      src: "/myrepo/assets/images/2026/01/05/my-note-1.gif",
     });
   });
 

@@ -36,6 +36,7 @@ beforeEach(() => {
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
     if (sql.includes("FROM mastodon_connections")) return { rows: [] };
     if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
+    if (sql.includes("UPDATE settings SET repo_last_used_at")) return { rows: [] };
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
       return { rows: [] };
@@ -67,6 +68,7 @@ async function tokenFrom(agent) {
 }
 
 const VALID = {
+  generator: "hugo",
   content_dir: "content/posts/",
   path_preset: "{slug}/index.md",
   path_template: "",
@@ -127,6 +129,10 @@ describe("/settings", () => {
         "live",
         true,
         "{slug}/index.md",
+        "hugo",
+        null,
+        null,
+        null,
       ],
     ]);
 
@@ -137,7 +143,286 @@ describe("/settings", () => {
   it("saves an empty branch as the default branch and an empty template as no links", async () => {
     const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
     expect(res.status).toBe(302);
-    expect(updates).toEqual([["1", "content/posts", "yaml", "", null, false, "{slug}/index.md"]]);
+    expect(updates).toEqual([
+      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo", null, null, null],
+    ]);
+  });
+
+  it("shows empty photo fields with the defaults and where today's photo would go", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain("Photo folder");
+    expect(res.text).toContain("Photo URL prefix");
+    expect(res.text).toMatch(/name="image_dir" value="" [^>]*placeholder="static\/images"/);
+    expect(res.text).toMatch(/name="image_url" value="" [^>]*placeholder="\/images"/);
+    expect(res.text).toMatch(
+      /<code>static\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code> and be linked as\s*<code>\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code>/,
+    );
+  });
+
+  it("shows the saved photo folder and prefix in the example", async () => {
+    settingsRow.image_dir = "assets/images";
+    settingsRow.image_url = "/myrepo/assets/images";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('name="image_dir" value="assets/images"');
+    expect(res.text).toContain('name="image_url" value="/myrepo/assets/images"');
+    expect(res.text).toMatch(/<code>assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code>/);
+    expect(res.text).toMatch(/<code>\/myrepo\/assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg/);
+  });
+
+  it("saves a photo folder and URL prefix", async () => {
+    const res = await save({ ...VALID, image_dir: "assets/images/", image_url: "/assets/images" });
+    expect(res.status).toBe(302);
+    expect(updates[0].slice(8, 10)).toEqual(["assets/images", "/assets/images"]);
+  });
+
+  it("saves extra front matter as JSON in order and shows it back as typed", async () => {
+    const res = await save({
+      ...VALID,
+      extra_front_matter: "layout: post\r\n\r\ncategories: [notes, 'diy']\ncomments: false\n",
+    });
+    expect(res.status).toBe(302);
+    const stored = updates[0][10];
+    expect(JSON.parse(stored)).toEqual([
+      { key: "layout", value: "post" },
+      { key: "categories", value: ["notes", "diy"] },
+      { key: "comments", value: false },
+    ]);
+
+    settingsRow.extra_front_matter = JSON.parse(stored); //pg parses jsonb
+    const page = await request(signedIn()).get("/settings");
+    expect(page.text).toContain("Extra front matter");
+    expect(page.text).toMatch(
+      /<textarea[^>]*name="extra_front_matter"[^>]*>layout: post\ncategories: \[notes, diy\]\ncomments: false<\/textarea>/,
+    );
+  });
+
+  it("commits the saved extra front matter in the next note", async () => {
+    await save({ ...VALID, extra_front_matter: 'layout: post\ncategories: [notes]\nx: "a\\"b"' });
+    settingsRow = {
+      ...settingsRow,
+      content_dir: "_posts",
+      front_matter: "yaml",
+      generator: "jekyll",
+      extra_front_matter: JSON.parse(updates[0][10]),
+    };
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const agent = signedIn();
+    const _csrf = await tokenFrom(agent);
+    const res = await request(agent)
+      .post("/")
+      .type("form")
+      .send({ _csrf, action: "publish", title: "Hi", note: "Hello." });
+    expect(res.text).toContain("<h1>Published</h1>");
+    const [{ content }] = commit.mock.calls[0][0];
+    expect(content).toMatch(
+      /^---\ntitle: "Hi"\ndate: "[^"]+"\ntags: \[\]\nlayout: "post"\ncategories: \["notes"\]\nx: "a\\\\\\"b"\n---\nHello\.\n$/,
+    );
+  });
+
+  it("shows an empty extra front matter field for NULL", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/<textarea[^>]*name="extra_front_matter"[^>]*><\/textarea>/);
+  });
+
+  it("rejects invalid extra front matter, keeping what was typed, and saves nothing", async () => {
+    const res = await save({ ...VALID, extra_front_matter: "title: Mine\nlayout: <post>" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Homepost writes title itself");
+    expect(res.text).toContain("title: Mine\nlayout: &lt;post&gt;</textarea>");
+    expect(updates).toEqual([]);
+  });
+
+  it("rejects an invalid photo folder or prefix, keeping what was typed, and saves nothing", async () => {
+    const res = await save({ ...VALID, image_dir: "/abs", image_url: "images" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("The photo folder must be relative (no leading /).");
+    expect(res.text).toContain(
+      "The photo URL prefix must start with /, such as /images or /assets/images.",
+    );
+    expect(res.text).toContain('name="image_dir" value="/abs"');
+    expect(res.text).not.toContain("Today&#39;s photo would go to");
+    expect(res.text).not.toContain("Today's photo would go to");
+    expect(updates).toEqual([]);
+  });
+
+  it("offers the site choice first, with Hugo checked for a NULL generator", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/name="generator" value="hugo" checked/);
+    expect(res.text).toMatch(/name="generator" value="jekyll">/);
+    expect(res.text).toMatch(/name="generator" value="other">/);
+    expect(res.text).toContain("Other Markdown site");
+    expect(res.text.indexOf('name="generator"')).toBeLessThan(
+      res.text.indexOf('name="content_dir"'),
+    );
+  });
+
+  it("hides the draft box on an Other site", async () => {
+    settingsRow.generator = "other";
+    settingsRow.draft = true;
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/name="generator" value="other" checked/);
+    expect(res.text).not.toContain('name="draft"');
+    expect(res.text).not.toContain("Save new notes as drafts by default");
+  });
+
+  it("shows the draft box on a Jekyll site, ticked from the setting", async () => {
+    settingsRow.generator = "jekyll";
+    settingsRow.draft = true;
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/name="generator" value="jekyll" checked/);
+    expect(res.text).toMatch(/<input[^>]*name="draft"[^>]* checked/);
+    expect(res.text).toContain("Save new notes as drafts by default");
+  });
+
+  it("saves Jekyll with its draft default", async () => {
+    const res = await save({ ...VALID, generator: "jekyll", path_preset: "{slug}.md" });
+    expect(res.status).toBe(302);
+    expect(updates[0][5]).toBe(true);
+    expect(updates[0][7]).toBe("jekyll");
+  });
+
+  // The form as GET /settings fills it for a fresh Hugo user
+  const FRESH = {
+    generator: "hugo",
+    content_dir: "content",
+    path_preset: "{yyyy}/{mm}/{dd}/{slug}.md",
+    front_matter: "toml",
+    image_dir: "",
+    image_url: "",
+    extra_front_matter: "",
+  };
+  // savePublishing's parameters: content_dir, front_matter, path_template, generator, image_dir,
+  // image_url, extra_front_matter
+  const saved = (params) => [
+    params[1],
+    params[2],
+    params[6],
+    params[7],
+    params[8],
+    params[9],
+    params[10],
+  ];
+
+  it("fills in Jekyll's defaults when Jekyll is picked from fresh Hugo defaults, and says so", async () => {
+    const res = await save({ ...FRESH, generator: "jekyll" });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(
+      "/settings?saved&changed=contentDir,pathTemplate,frontMatter,imageDir,imageUrl,extraFrontMatter",
+    );
+    expect(saved(updates[0])).toEqual([
+      "_posts",
+      "yaml",
+      "{yyyy}-{mm}-{dd}-{slug}.md",
+      "jekyll",
+      "assets/images",
+      "/assets/images",
+      '[{"key":"layout","value":"post"}]',
+    ]);
+    settingsRow.generator = "jekyll";
+    const page = await request(signedIn()).get(res.headers.location);
+    expect(page.text).toContain(
+      "Settings saved. Changed to Jekyll's defaults: content folder, file layout, front matter, photo folder, photo URL prefix, extra front matter.",
+    );
+  });
+
+  it("keeps the fields changed from Hugo's defaults when switching to Jekyll", async () => {
+    const res = await save({
+      ...FRESH,
+      generator: "jekyll",
+      content_dir: "blog/_posts",
+      image_url: "/img",
+      extra_front_matter: "comments: true",
+    });
+    expect(res.headers.location).toBe("/settings?saved&changed=pathTemplate,frontMatter,imageDir");
+    expect(saved(updates[0])).toEqual([
+      "blog/_posts",
+      "yaml",
+      "{yyyy}-{mm}-{dd}-{slug}.md",
+      "jekyll",
+      "assets/images",
+      "/img",
+      '[{"key":"comments","value":true}]',
+    ]);
+  });
+
+  it("goes back to Hugo's defaults when switching back from Jekyll's", async () => {
+    settingsRow.generator = "jekyll";
+    const res = await save({
+      generator: "hugo",
+      content_dir: "_posts",
+      path_preset: "{yyyy}-{mm}-{dd}-{slug}.md",
+      front_matter: "yaml",
+      image_dir: "assets/images",
+      image_url: "/assets/images",
+      extra_front_matter: "layout: post",
+    });
+    expect(res.status).toBe(302);
+    expect(saved(updates[0])).toEqual([
+      "content",
+      "toml",
+      "{yyyy}/{mm}/{dd}/{slug}.md",
+      "hugo",
+      "static/images",
+      "/images",
+      null,
+    ]);
+  });
+
+  it("says nothing more when the generator didn't change", async () => {
+    const res = await save(FRESH);
+    expect(res.headers.location).toBe("/settings?saved");
+    const page = await request(signedIn()).get("/settings?saved");
+    expect(page.text).toContain('<p class="muted" role="status">Settings saved.</p>');
+    // Only known field names from the query string are named
+    const crafted = await request(signedIn()).get("/settings?saved&changed=<b>,toString");
+    expect(crafted.text).toContain('<p class="muted" role="status">Settings saved.</p>');
+  });
+
+  it("refuses Page bundle and TOML for Jekyll when they weren't Hugo's defaults", async () => {
+    settingsRow.generator = "jekyll";
+    const res = await save({ ...FRESH, generator: "jekyll", path_preset: "{slug}/index.md" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("choose a layout other than Page bundle");
+    expect(res.text).toContain("Jekyll reads only YAML front matter");
+    expect(updates).toEqual([]);
+  });
+
+  it("offers Jekyll only its layouts and YAML, with its defaults and the title advice", async () => {
+    settingsRow.generator = "jekyll";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).not.toContain('value="{slug}/index.md"');
+    expect(res.text).not.toContain('value="toml"');
+    expect(res.text).toMatch(/value="yaml" checked/);
+    expect(res.text).toMatch(/value="\{yyyy\}-\{mm\}-\{dd\}-\{slug\}\.md" checked/);
+    expect(res.text).toContain("Date-prefixed (default):");
+    expect(res.text).toContain('placeholder="assets/images"');
+    expect(res.text).toContain("show an untitled note's file name as its title");
+    expect(res.text).not.toContain("photos sit next to index.md");
+  });
+
+  it("offers Hugo every layout and both formats, without the Jekyll title advice", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('value="{slug}/index.md"');
+    expect(res.text).toContain('value="toml"');
+    expect(res.text).toContain("By date (default):");
+    expect(res.text).toContain("Hugo or Jekyll site");
+    expect(res.text).not.toContain("untitled note");
+  });
+
+  it("saves Other, and never a draft default with it", async () => {
+    const res = await save({ ...VALID, generator: "other" });
+    expect(res.status).toBe(302);
+    expect(updates[0][5]).toBe(false);
+    expect(updates[0][7]).toBe("other");
+  });
+
+  it("rejects an unknown site generator and saves nothing", async () => {
+    const res = await save({ ...VALID, generator: "astro" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Choose Hugo, Jekyll or Other Markdown site.");
+    expect(updates).toEqual([]);
   });
 
   it("offers the file layouts with example paths, the default checked for a NULL layout", async () => {

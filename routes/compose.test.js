@@ -248,6 +248,87 @@ describe("saving one note as a draft", () => {
     expect(res.text).toContain("Could not publish note");
     expect(ticked(res.text)).toBe(true);
   });
+
+  it("names Hugo's draft key under the box", async () => {
+    const res = await request(buildApp()).get("/");
+    expect(res.text).toContain("Drafts get draft = true, no post link, and aren't shared.");
+  });
+
+  it("has a draft box on a Jekyll site that names published: false", async () => {
+    row = { ...row, generator: "jekyll", draft: true };
+    const res = await request(buildApp()).get("/");
+    expect(res.status).toBe(200);
+    expect(ticked(res.text)).toBe(true);
+    expect(res.text).toContain('name="draftChoice"');
+    expect(res.text).toContain("Drafts get published: false, no post link, and aren't shared.");
+    expect(res.text).not.toContain("draft = true");
+  });
+
+  it("saves a ticked note on a Jekyll site as published: false, and shares it nowhere", async () => {
+    row = { ...row, generator: "jekyll", contentDir: "_posts", frontMatter: "yaml" };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      draft: "on",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    const [{ path, content }] = commit.mock.calls[0][0];
+    // Drafts stay in the content folder, not _drafts/
+    expect(path).toMatch(/^_posts\//);
+    expect(content).toContain("\npublished: false\n");
+    expect(content).not.toContain("draft");
+    expect(res.text).toContain("Saved as a draft");
+    expect(res.text).not.toContain("View post");
+    expect(postStatus).not.toHaveBeenCalled();
+  });
+
+  it("publishes an unticked note on a Jekyll site with no published line, and shares it", async () => {
+    row = {
+      ...row,
+      generator: "jekyll",
+      draft: true,
+      frontMatter: "yaml",
+      urlTemplate: "https://blog.example/{slug}/",
+    };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    const content = commit.mock.calls[0][0][0].content;
+    expect(content).not.toContain("published");
+    expect(content).not.toContain("draft");
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("https://blog.example/hello/");
+    expect(postStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no draft box on an Other site", async () => {
+    row = { ...row, generator: "other", draft: true };
+    const res = await request(buildApp()).get("/");
+    expect(res.status).toBe(200);
+    expect(res.text).not.toMatch(box);
+    expect(res.text).not.toContain("Save as draft");
+    expect(res.text).not.toContain('name="draftChoice"');
+  });
+
+  it("publishes a note sent with draft=on on an Other site, with its link and sharing", async () => {
+    row = { ...row, generator: "other", draft: true, urlTemplate: "https://blog.example/{slug}/" };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      draft: "on",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    const content = commit.mock.calls[0][0][0].content;
+    expect(content).not.toContain("draft");
+    expect(content).not.toContain("published");
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).not.toContain("Saved as a draft");
+    expect(res.text).toContain("https://blog.example/hello/");
+    expect(postStatus).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(postStatus.mock.calls[0])).toContain("https://blog.example/hello/");
+  });
 });
 
 describe("composer with AI", () => {
@@ -269,6 +350,21 @@ describe("composer with AI", () => {
       model: "anthropic/claude-x",
       blogDescription: "bees",
     });
+  });
+
+  it("renders the hidden badges and alert spot the script fills in place", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toMatch(/<span class="badge" data-ai-badge="title" hidden>AI<\/span>/);
+    expect(page.text).toMatch(/<span class="badge" data-ai-badge="tags" hidden>AI<\/span>/);
+    expect(page.text).toMatch(/<div class="alert" role="alert" data-error hidden><\/div>/);
+    expect(page.text).toContain("data-hint");
+
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    fakeSuggestion();
+    const res = await suggest();
+    expect(res.text).toContain('<span class="badge" data-ai-badge="title">AI</span>');
+    expect(res.text).toContain("Review the suggestions, edit anything you like, then publish.");
   });
 
   it("Suggest fills only the empty field", async () => {
@@ -419,6 +515,28 @@ describe("photos", () => {
     expect(png.content.equals(PNG)).toBe(true);
   });
 
+  it("publishes a Jekyll note with Jekyll's defaults to _posts, its photo under assets/images", async () => {
+    // What picking Jekyll on /settings from fresh Hugo defaults saves (util/publishing.js)
+    const { GENERATOR_DEFAULTS } = require("../util/publishing");
+    row = { ...row, generator: "jekyll", ...GENERATOR_DEFAULTS.jekyll };
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 8, 30) });
+    try {
+      const { res, commit } = await publishPhotos([[1, JPEG, "Gate"]], {
+        title: "Squeaky gate fixed",
+        note: "Oiled it.",
+      });
+      expect(res.text).toContain("<h1>Published</h1>");
+      const [note, photo] = commit.mock.calls[0][0];
+      expect(note.path).toBe("_posts/2026-05-12-squeaky-gate-fixed.md");
+      expect(note.content).toMatch(/^---\ntitle: "Squeaky gate fixed"\n/);
+      expect(note.content).toContain('\nlayout: "post"\n---\n');
+      expect(photo.path).toBe("assets/images/2026/05/12/squeaky-gate-fixed-1.jpg");
+      expect(note.content).toContain("![Gate](/assets/images/2026/05/12/squeaky-gate-fixed-1.jpg)");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("commits each photo where the body references its slot, and posts the text without them", async () => {
     const github = require("../util/github");
     const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
@@ -446,6 +564,20 @@ describe("photos", () => {
     const [, , status] = postStatus.mock.calls[0];
     expect(status).toMatch(/^Beach day\.\n\nBye\.($|\n\n)/);
     expect(status).not.toContain("photo:");
+  });
+
+  it("commits the photos in the saved photo folder, linked with the saved prefix", async () => {
+    row = { ...row, imageDir: "assets/images", imageUrl: "/myrepo/assets/images" };
+    const { res, commit } = await publishPhotos(TWO);
+    expect(res.text).toContain("<h1>Published</h1>");
+    const [note, jpeg, png] = commit.mock.calls[0][0];
+    const day = note.path.match(/^content\/notes\/(\d{4}\/\d{2}\/\d{2})\/beach\.md$/)[1];
+    expect(jpeg.path).toBe(`assets/images/${day}/beach-1.jpg`);
+    expect(png.path).toBe(`assets/images/${day}/beach-2.png`);
+    expect(note.content).toContain(
+      `![Waves at \\[sunset\\]](/myrepo/assets/images/${day}/beach-1.jpg)\n\n` +
+        `![](/myrepo/assets/images/${day}/beach-2.png)\n`,
+    );
   });
 
   it("puts the photos next to index.md in a page bundle", async () => {

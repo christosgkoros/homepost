@@ -9,12 +9,16 @@ const date = new Date(2026, 0, 5, 9, 3);
 describe("publishingSettings", () => {
   it("fills in defaults, with the template from HUGO_HOST", () => {
     expect(p.publishingSettings(null, { hugo_host: "https://blog.example/" })).toEqual({
+      generator: "hugo",
       contentDir: "content",
       pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
       frontMatter: "toml",
       urlTemplate: "https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/",
       branch: "",
       draft: false,
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
     });
     const nulls = {
       contentDir: null,
@@ -22,28 +26,207 @@ describe("publishingSettings", () => {
       frontMatter: null,
       urlTemplate: null,
       branch: null,
+      imageDir: null,
+      imageUrl: null,
     };
     expect(p.publishingSettings(nulls, { hugo_host: "https://b.example" })).toMatchObject({
       urlTemplate: "https://b.example/notes/{yyyy}/{mm}/{dd}/{slug}/",
       pathTemplate: p.DEFAULT_PATH_TEMPLATE,
+      imageDir: p.DEFAULT_IMAGE_DIR,
+      imageUrl: p.DEFAULT_IMAGE_URL,
     });
     expect(p.publishingSettings({}, {}).urlTemplate).toBe("");
   });
 
   it("keeps saved values, including an empty template", () => {
     const row = {
+      generator: "hugo",
       contentDir: "posts",
       pathTemplate: "{slug}.md",
       frontMatter: "yaml",
       urlTemplate: "",
       branch: "live",
       draft: true,
+      imageDir: "assets/images",
+      imageUrl: "/myrepo/assets/images",
+      extraFrontMatter: [{ key: "layout", value: "post" }],
     };
     expect(p.publishingSettings(row, { hugo_host: "https://x.example" })).toEqual(row);
   });
 
+  it("has no extra front matter for NULL or anything but an array", () => {
+    for (const extraFrontMatter of [null, undefined, {}, "layout: post"]) {
+      expect(p.publishingSettings({ extraFrontMatter }, {}).extraFrontMatter).toEqual([]);
+    }
+  });
+
   it("falls back to TOML for an unknown format", () => {
     expect(p.publishingSettings({ frontMatter: "json" }, {}).frontMatter).toBe("toml");
+  });
+
+  it("treats a NULL or unknown generator as Hugo and keeps the known ones", () => {
+    for (const generator of [null, undefined, "", "astro", "HUGO"]) {
+      expect(p.publishingSettings({ generator }, {}).generator).toBe("hugo");
+    }
+    for (const generator of ["hugo", "jekyll", "other"]) {
+      expect(p.publishingSettings({ generator }, {}).generator).toBe(generator);
+    }
+  });
+
+  it("has drafts only on Hugo and Jekyll sites, whatever the saved draft setting", () => {
+    expect(p.publishingSettings({ draft: true }, {}).draft).toBe(true);
+    expect(p.publishingSettings({ generator: "hugo", draft: true }, {}).draft).toBe(true);
+    expect(p.publishingSettings({ generator: "jekyll", draft: true }, {}).draft).toBe(true);
+    expect(p.publishingSettings({ generator: "other", draft: true }, {}).draft).toBe(false);
+    expect(p.supportsDrafts("hugo")).toBe(true);
+    expect(p.supportsDrafts("jekyll")).toBe(true);
+    expect(p.supportsDrafts("other")).toBe(false);
+  });
+});
+
+describe("generator defaults", () => {
+  it("has Hugo's defaults for Hugo and Other, and Jekyll's conventions for Jekyll", () => {
+    const hugo = {
+      contentDir: "content",
+      pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
+      frontMatter: "toml",
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+    };
+    expect(p.GENERATOR_DEFAULTS).toEqual({
+      hugo,
+      jekyll: {
+        contentDir: "_posts",
+        pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+        frontMatter: "yaml",
+        imageDir: "assets/images",
+        imageUrl: "/assets/images",
+        extraFrontMatter: [{ key: "layout", value: "post" }],
+      },
+      other: hugo,
+    });
+    expect(p.defaultsFor("astro")).toBe(p.GENERATOR_DEFAULTS.hugo);
+  });
+
+  it("fills a Jekyll row's NULLs with Jekyll's defaults, but NULL extra front matter is none", () => {
+    expect(p.publishingSettings({ generator: "jekyll" }, {})).toMatchObject({
+      contentDir: "_posts",
+      pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "assets/images",
+      imageUrl: "/assets/images",
+      extraFrontMatter: [],
+    });
+  });
+
+  it("lists Jekyll's layouts without Page bundle, with its default marked", () => {
+    const jekyll = p.pathLayouts("_posts", date, "jekyll");
+    expect(jekyll.map((l) => l.label)).toEqual(["By date", "Flat", "Date-prefixed (default)"]);
+    expect(jekyll[2].example).toBe("_posts/2026-01-05-my-note.md");
+    expect(p.pathLayouts("content", date).map((l) => l.label)).toEqual([
+      "By date (default)",
+      "Flat",
+      "Page bundle",
+      "Date-prefixed",
+    ]);
+  });
+});
+
+describe("switching generator", () => {
+  // The form as /settings fills it for a fresh Hugo user
+  const fresh = {
+    content_dir: "content",
+    path_preset: "{yyyy}/{mm}/{dd}/{slug}.md",
+    front_matter: "toml",
+    image_dir: "",
+    image_url: "",
+    extra_front_matter: "",
+  };
+  const pick = ({
+    contentDir,
+    pathTemplate,
+    frontMatter,
+    imageDir,
+    imageUrl,
+    extraFrontMatter,
+  }) => ({
+    contentDir,
+    pathTemplate,
+    frontMatter,
+    imageDir,
+    imageUrl,
+    extraFrontMatter,
+  });
+
+  it("gives exactly Jekyll's defaults from fresh Hugo defaults", () => {
+    const { values, errors, changed } = p.parseSettingsForm(
+      { ...fresh, generator: "jekyll" },
+      "hugo",
+    );
+    expect(errors).toEqual([]);
+    expect(pick(values)).toEqual(p.GENERATOR_DEFAULTS.jekyll);
+    expect(values.extraFrontMatterText).toBe("layout: post");
+    expect(changed).toEqual([
+      "contentDir",
+      "pathTemplate",
+      "frontMatter",
+      "imageDir",
+      "imageUrl",
+      "extraFrontMatter",
+    ]);
+    expect(p.switchNotice("jekyll", changed)).toBe(
+      "Changed to Jekyll's defaults: content folder, file layout, front matter, photo folder, photo URL prefix, extra front matter.",
+    );
+  });
+
+  it("keeps the fields the user changed", () => {
+    const form = {
+      ...fresh,
+      generator: "jekyll",
+      content_dir: "site/_posts",
+      path_preset: "{slug}.md",
+    };
+    const { values, errors, changed } = p.parseSettingsForm(form, "hugo");
+    expect(errors).toEqual([]);
+    expect(values.contentDir).toBe("site/_posts");
+    expect(values.pathTemplate).toBe("{slug}.md");
+    expect(values.frontMatter).toBe("yaml");
+    expect(changed).not.toContain("contentDir");
+    expect(changed).not.toContain("pathTemplate");
+  });
+
+  it("goes back from Jekyll's defaults to Hugo's", () => {
+    const jekyll = {
+      generator: "hugo",
+      content_dir: "_posts",
+      path_preset: "{yyyy}-{mm}-{dd}-{slug}.md",
+      front_matter: "yaml",
+      image_dir: "assets/images",
+      image_url: "/assets/images",
+      extra_front_matter: "layout: post",
+    };
+    const { values, errors } = p.parseSettingsForm(jekyll, "jekyll");
+    expect(errors).toEqual([]);
+    expect(pick(values)).toEqual(p.GENERATOR_DEFAULTS.hugo);
+    expect(values.extraFrontMatterText).toBe("");
+  });
+
+  it("changes nothing without a switch, or between Hugo and Other", () => {
+    expect(p.parseSettingsForm({ ...fresh, generator: "hugo" }, "hugo").changed).toEqual([]);
+    expect(p.parseSettingsForm({ ...fresh, generator: "other" }, "hugo").changed).toEqual([]);
+    const { values, changed } = p.parseSettingsForm({ ...fresh, generator: "hugo" });
+    expect(changed).toEqual([]);
+    expect(values.contentDir).toBe("content");
+  });
+
+  it("names only known fields and generators in the notice", () => {
+    expect(p.switchNotice("jekyll", [])).toBe("");
+    expect(p.switchNotice("jekyll", ["toString", "<b>"])).toBe("");
+    expect(p.switchNotice("astro", ["contentDir"])).toBe("");
+    expect(p.switchNotice("hugo", ["imageUrl"])).toBe(
+      "Changed to Hugo's defaults: photo URL prefix.",
+    );
   });
 });
 
@@ -204,7 +387,7 @@ describe("settings validation", () => {
   });
 
   it("reads the file layout from the preset or the custom field", () => {
-    const base = { content_dir: "c", front_matter: "toml" };
+    const base = { generator: "hugo", content_dir: "c", front_matter: "toml" };
     const parse = (fields) => p.parseSettingsForm({ ...base, ...fields });
     expect(parse({ path_preset: "{slug}.md", path_template: "x" }).values.pathTemplate).toBe(
       "{slug}.md",
@@ -230,6 +413,7 @@ describe("settings validation", () => {
 
   it("trims the form, drops trailing slashes and reads the checkbox", () => {
     const { values, errors } = p.parseSettingsForm({
+      generator: "hugo",
       content_dir: " content/notes/ ",
       path_preset: "{slug}/index.md",
       front_matter: "toml",
@@ -239,13 +423,271 @@ describe("settings validation", () => {
     });
     expect(errors).toEqual([]);
     expect(values).toEqual({
+      generator: "hugo",
       contentDir: "content/notes",
       pathTemplate: "{slug}/index.md",
       frontMatter: "toml",
       urlTemplate: "",
       branch: "main",
       draft: true,
+      imageDir: "",
+      imageUrl: "",
+      extraFrontMatter: [],
+      extraFrontMatterText: "",
     });
-    expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(3);
+    expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(4);
+  });
+
+  it("reads the photo folder and URL prefix, trimmed and without trailing slashes", () => {
+    const form = {
+      generator: "jekyll",
+      content_dir: "_posts",
+      path_preset: "{slug}.md",
+      front_matter: "yaml",
+    };
+    const parse = (fields) => p.parseSettingsForm({ ...form, ...fields });
+    const { values, errors } = parse({
+      image_dir: " assets/images/ ",
+      image_url: " /myrepo/assets/images// ",
+    });
+    expect(errors).toEqual([]);
+    expect(values).toMatchObject({ imageDir: "assets/images", imageUrl: "/myrepo/assets/images" });
+    // A lone / trims to empty, which means the default
+    expect(parse({ image_url: "/" }).values.imageUrl).toBe("");
+    expect(parse({ image_dir: "../x", image_url: "images" }).errors).toEqual([
+      "The photo folder can't contain . or .. segments.",
+      "The photo URL prefix must start with /, such as /images or /assets/images.",
+    ]);
+  });
+
+  it("accepts empty or relative photo folders, with the content folder's rules", () => {
+    for (const ok of ["", "static/images", "assets/images", "a.b/c_d-2"]) {
+      expect(p.imageDirError(ok)).toBeNull();
+    }
+    expect(p.imageDirError("/static")).toBe("The photo folder must be relative (no leading /).");
+    expect(p.imageDirError("a/./b")).toBe("The photo folder can't contain . or .. segments.");
+    expect(p.imageDirError(`${"a".repeat(201)}`)).toMatch(/Enter a photo folder/);
+    for (const bad of ["a//b", "a b", "a\\b", "%2e%2e"]) {
+      expect(p.imageDirError(bad)).toMatch(/letters, digits/);
+    }
+    // The content folder's messages are unchanged
+    expect(p.contentDirError("")).toBe("Enter a content folder, such as content or content/posts.");
+    expect(p.contentDirError("/c")).toBe("The content folder must be relative (no leading /).");
+  });
+
+  it("accepts empty or plain site-path photo URL prefixes", () => {
+    for (const ok of ["", "/images", "/assets/images", "/myrepo/assets/images", "/a.b_c-d"]) {
+      expect(p.imageUrlError(ok)).toBeNull();
+    }
+  });
+
+  it.each([
+    ["images", /must start with \//],
+    ["https://cdn.example/images", /must start with \//],
+    ["//cdn.example/images", /letters, digits/],
+    ["/images/", /can't end with \//],
+    ["/", /can't end with \//],
+    ["/../images", /\. or \.\. segments/],
+    ["/a/./b", /\. or \.\. segments/],
+    ["/a//b", /letters, digits/],
+    ["/a b", /letters, digits/],
+    ["/a?b", /letters, digits/],
+    ["/a%20b", /letters, digits/],
+    ["/a\\b", /letters, digits/],
+    [`/${"a".repeat(200)}`, /too long/],
+  ])("rejects the photo URL prefix %j", (prefix, message) => {
+    expect(p.imageUrlError(prefix)).toMatch(message);
+  });
+
+  it("reads the extra front matter field, keeping the typed text", () => {
+    const form = { generator: "jekyll", content_dir: "_posts", path_preset: "{slug}.md" };
+    const text = "layout: post\n";
+    const { values, errors } = p.parseSettingsForm({
+      ...form,
+      front_matter: "yaml",
+      extra_front_matter: text,
+    });
+    expect(errors).toEqual([]);
+    expect(values.extraFrontMatter).toEqual([{ key: "layout", value: "post" }]);
+    expect(values.extraFrontMatterText).toBe(text);
+    const bad = p.parseSettingsForm({
+      ...form,
+      front_matter: "yaml",
+      extra_front_matter: "date: x",
+    });
+    expect(bad.errors).toEqual([
+      "Homepost writes date itself, so it can't be an extra front matter key.",
+    ]);
+    expect(bad.values.extraFrontMatterText).toBe("date: x");
+    expect(p.parseSettingsForm({ ...form, extra_front_matter: ["a: b"] }).values).toMatchObject({
+      extraFrontMatter: [],
+      extraFrontMatterText: "",
+    });
+  });
+
+  it("refuses Page bundle and TOML for Jekyll and allows them for Hugo and Other", () => {
+    const form = { content_dir: "_posts", path_preset: "{slug}/index.md", front_matter: "toml" };
+    expect(p.parseSettingsForm({ ...form, generator: "jekyll" }).errors).toEqual([
+      "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle.",
+      "Jekyll reads only YAML front matter, so choose YAML.",
+    ]);
+    const custom = { ...form, path_preset: "custom", path_template: "{yyyy}/{slug}/index.md" };
+    expect(p.parseSettingsForm({ ...custom, generator: "jekyll" }).errors[0]).toMatch(
+      /Page bundle/,
+    );
+    for (const generator of ["hugo", "other"]) {
+      expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([]);
+    }
+    expect(p.offersPageBundle("jekyll")).toBe(false);
+    expect(p.offersToml("hugo")).toBe(true);
+  });
+
+  it("accepts the three site generators and rejects anything else", () => {
+    const form = {
+      content_dir: "content",
+      path_preset: "{slug}.md",
+      front_matter: "yaml",
+      draft: "on",
+    };
+    for (const generator of ["hugo", "jekyll", "other"]) {
+      const { values, errors } = p.parseSettingsForm({ ...form, generator });
+      expect(errors).toEqual([]);
+      expect(values.generator).toBe(generator);
+      // Hugo and Jekyll keep a ticked draft box (a crafted form on an Other site can't save one)
+      expect(values.draft).toBe(generator !== "other");
+    }
+    for (const generator of [undefined, "", "astro", ["hugo"]]) {
+      expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
+        "Choose Hugo, Jekyll or Other Markdown site.",
+      ]);
+    }
+  });
+});
+
+describe("parseFrontMatterFields", () => {
+  const parse = p.parseFrontMatterFields;
+  const ok = (text) => {
+    const { fields, errors } = parse(text);
+    expect(errors).toEqual([]);
+    return fields;
+  };
+
+  it("reads nothing from an empty, blank or missing field", () => {
+    for (const text of ["", "  \n\n \r\n", undefined, null, ["layout: post"]]) {
+      expect(parse(text)).toEqual({ fields: [], errors: [] });
+    }
+  });
+
+  it("reads each value type, in order, skipping blank lines", () => {
+    const text = "layout: post\n\n  comments: true \r\nmath: false\r\ncategories: [notes, diy]\n";
+    expect(ok(text)).toEqual([
+      { key: "layout", value: "post" },
+      { key: "comments", value: true },
+      { key: "math", value: false },
+      { key: "categories", value: ["notes", "diy"] },
+    ]);
+  });
+
+  it("trims one pair of surrounding quotes, leaving quoted booleans and lists as strings", () => {
+    expect(ok(`a: "true"\nb: 'false'\nc: "[x, y]"\nd: ""\ne: "a "b" c"\nf: "x'\ng: "`)).toEqual([
+      { key: "a", value: "true" },
+      { key: "b", value: "false" },
+      { key: "c", value: "[x, y]" },
+      { key: "d", value: "" },
+      { key: "e", value: 'a "b" c' },
+      { key: "f", value: `"x'` },
+      { key: "g", value: '"' },
+    ]);
+  });
+
+  it("keeps everything after the first colon, and # and backslashes, as the value", () => {
+    expect(ok("note: a: b # not a comment \\n")).toEqual([
+      { key: "note", value: "a: b # not a comment \\n" },
+    ]);
+  });
+
+  it("reads lists with quoted, spaced and empty items", () => {
+    expect(ok(`a: []\nb: [ x ,"y z", 'w' ]\nc: [true]\nd: [one]`)).toEqual([
+      { key: "a", value: [] },
+      { key: "b", value: ["x", "y z", "w"] },
+      { key: "c", value: ["true"] },
+      { key: "d", value: ["one"] },
+    ]);
+  });
+
+  it("accepts keys with letters, digits, _ and -", () => {
+    expect(ok("_a: 1\nB-2_c: 2").map((f) => f.key)).toEqual(["_a", "B-2_c"]);
+  });
+
+  it.each([
+    ["layout post", /key: value, one per line/],
+    [": post", /key \(empty\) must start/],
+    ["1layout: post", /key 1layout must start with a letter or _/],
+    ["-x: post", /key -x must start/],
+    ["lay out: post", /key lay out must start/],
+    ["lay.out: post", /key lay\.out must start/],
+    ["layout: ", /Give the front matter key layout a value/],
+    ["title: Mine", /Homepost writes title itself/],
+    ["date: today", /Homepost writes date itself/],
+    ["tags: [a]", /Homepost writes tags itself/],
+    ["draft: true", /Homepost writes draft itself/],
+    ["published: false", /Homepost writes published itself/],
+    ["Title: Mine", /Homepost writes Title itself/],
+    ["layout: a\nlayout: b", /key layout is there more than once/],
+    ["layout: a\nLayout: b", /key Layout is there more than once/],
+    [`layout: ${"a".repeat(201)}`, /value for layout to 200 characters/],
+    [`layout: "${"a".repeat(201)}"`, /value for layout to 200 characters/],
+    [`tags_x: [${"a".repeat(201)}]`, /each item for tags_x to 200 characters/],
+    [`list: [${Array(21).fill("a").join(", ")}]`, /at most 20 items/],
+    [
+      Array.from({ length: 21 }, (_, i) => `k${i}: v`).join("\n"),
+      /at most 20 extra front matter keys/,
+    ],
+    [`a: ${"b".repeat(10000)}`, /too long/],
+  ])("refuses %j", (text, message) => {
+    const { fields, errors } = parse(text);
+    expect(fields).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(message);
+  });
+
+  it("allows exactly 20 keys, 20 items and 200 characters", () => {
+    const keys = Array.from({ length: 20 }, (_, i) => `k${i}: v`).join("\n\n");
+    expect(ok(keys)).toHaveLength(20);
+    expect(ok(`l: [${Array(20).fill("a").join(",")}]`)[0].value).toHaveLength(20);
+    expect(ok(`s: ${"a".repeat(200)}`)[0].value).toHaveLength(200);
+  });
+
+  it("reports every bad line and saves none", () => {
+    const { fields, errors } = parse("layout: post\ntitle: x\nbad line\n");
+    expect(fields).toEqual([]);
+    expect(errors).toHaveLength(2);
+  });
+
+  it("shows saved fields in the form they are typed in, and reads them back the same", () => {
+    const fields = [
+      { key: "layout", value: "post" },
+      { key: "comments", value: false },
+      { key: "categories", value: ["notes", " spaced ", "'q", ""] },
+      { key: "a", value: "true" },
+      { key: "b", value: "[x]" },
+      { key: "c", value: "" },
+      { key: "d", value: ' "quoted" ' },
+      { key: "e", value: "a: b # c" },
+    ];
+    const text = p.formatFrontMatterFields(fields);
+    expect(text.split("\n")).toEqual([
+      "layout: post",
+      "comments: false",
+      `categories: [notes, " spaced ", "'q", ""]`,
+      'a: "true"',
+      'b: "[x]"',
+      'c: ""',
+      `d: " "quoted" "`,
+      "e: a: b # c",
+    ]);
+    expect(ok(text)).toEqual(fields);
+    expect(p.formatFrontMatterFields(null)).toBe("");
+    expect(p.formatFrontMatterFields([])).toBe("");
   });
 });

@@ -64,10 +64,20 @@ describe("login", () => {
   it("leads with the blog, not AI", () => {
     const html = render("login", {});
     expect(html).toContain(
-      '<p class="lede">Post from your phone to your own Hugo site, then to Mastodon and Bluesky.</p>',
+      '<p class="lede">Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.</p>',
     );
+    expect(html).toContain("one repository only: the blog you publish notes to.");
     expect(html).not.toContain("AI");
     expect(html).toContain('href="/auth/github"');
+  });
+});
+
+describe("setup-content", () => {
+  it("names Hugo's content and Jekyll's _posts", () => {
+    const html = render("setup-content", { repoFullName: "mona/blog", value: "content" });
+    expect(html).toContain("content for a Hugo site, _posts for a Jekyll one");
+    expect(html).toContain("Hugo keeps pages in content");
+    expect(html).toContain("Jekyll keeps posts in _posts.");
   });
 });
 
@@ -79,7 +89,7 @@ describe("landing", () => {
       securityUrl: `${sourceUrl}/blob/main/SECURITY.md`,
     });
     const order = [
-      "<h1>Post from your phone to your own Hugo site, then to Mastodon and Bluesky.</h1>",
+      "<h1>Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.</h1>",
       "<h2>How it works</h2>",
       "<h2>It's just a Markdown file</h2>",
       "<h2>Why Homepost</h2>",
@@ -138,7 +148,7 @@ describe("landing", () => {
       expect(steps).toContain(`<h3>${title}</h3>`);
     }
     expect(steps).toContain(
-      "<p>Install the GitHub App on the one repository that holds your Hugo site.</p>",
+      "<p>Install the GitHub App on the one repository that holds your blog.</p>",
     );
     expect(steps).toContain("<p>A short note, from any browser, your phone included.</p>");
     expect(steps).toContain("shared on Mastodon and Bluesky with a link back.</p>");
@@ -203,7 +213,9 @@ describe("landing", () => {
 
   it("shows what you need in a callout with host badges", () => {
     const callout = between(html, '<div class="callout">', "</section>");
-    expect(callout).toContain("A Hugo site in a GitHub repository that already rebuilds on push");
+    expect(callout).toContain(
+      "A Hugo or Jekyll site in a GitHub repository that already rebuilds on push",
+    );
     expect(callout).toContain(
       '<ul class="badges" aria-hidden="true"><li>Netlify</li><li>Cloudflare Pages</li><li>GitHub Pages</li></ul>',
     );
@@ -214,6 +226,15 @@ describe("landing", () => {
     expect(faq.match(/<details><summary><span>/g)).toHaveLength(4);
     expect(faq).toContain("<span>Does it work with my theme?</span>");
     expect(faq).toContain("<p>Nothing.</p>");
+    expect(faq).toContain("standard Hugo or Jekyll front matter");
+  });
+
+  it("keeps the Hugo sample file and names Jekyll in the meta description", () => {
+    const page = render("landing", { sample: sampleNoteFile() });
+    expect(page).toContain(
+      '<meta name="description" content="Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.">',
+    );
+    expect(page).toContain("+++");
   });
 
   it("hides every icon from screen readers", () => {
@@ -316,7 +337,10 @@ describe("composer", () => {
     expect(html).toMatch(/value="publish" data-publish>.*value="suggest" data-suggest>/s);
     expect(html).toContain("Suggest title &amp; tags");
     expect(html).toContain(">Publish</span>");
-    expect(html).not.toContain("badge");
+    // The AI badges are there for composer.js to show, but hidden until it suggests
+    expect(html.match(/class="badge" data-ai-badge="(title|tags)" hidden>/g)).toHaveLength(2);
+    expect(html).not.toMatch(/class="badge"[^>]*data-ai-badge="[a-z]+">/);
+    expect(html).toContain('<div class="alert" role="alert" data-error hidden></div>');
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).toContain('src="/javascripts/composer.js"');
@@ -352,6 +376,7 @@ describe("composer", () => {
     const html = render("index", { user, title: "", note: "", tags: "" });
     expect(html).toContain("Title and tags are optional.");
     expect(html).toContain('data-ai="off"');
+    expect(html).not.toContain("badge");
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).not.toContain("data-suggest");
@@ -449,7 +474,7 @@ describe("composer", () => {
       tags: "",
       error: "Could not publish",
     });
-    expect(html).toContain('<div class="alert" role="alert">Could not publish</div>');
+    expect(html).toContain('<div class="alert" role="alert" data-error>Could not publish</div>');
   });
 });
 

@@ -44,6 +44,10 @@ describe("createSettings", () => {
         draft: true,
         ai_model: "anthropic/claude-x",
         blog_description: null,
+        generator: "jekyll",
+        image_dir: "assets/images",
+        image_url: null,
+        extra_front_matter: [{ key: "layout", value: "post" }],
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -58,10 +62,18 @@ describe("createSettings", () => {
       draft: true,
       aiModel: "anthropic/claude-x",
       blogDescription: null,
+      generator: "jekyll",
+      imageDir: "assets/images",
+      imageUrl: null,
+      extraFrontMatter: [{ key: "layout", value: "post" }],
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
+    expect(pool.queries[0].sql).toMatch(
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter\s+FROM settings/,
+    );
+    expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 
@@ -99,19 +111,85 @@ describe("createSettings", () => {
   it("saves publishing settings, storing an empty branch and path template as NULL", async () => {
     const pool = fakePool();
     const values = { contentDir: "posts", frontMatter: "yaml", urlTemplate: "", branch: "" };
-    await createSettings(pool).savePublishing("1", { ...values, draft: true });
-    await createSettings(pool).savePublishing("1", { ...values, pathTemplate: "{slug}.md" });
+    await createSettings(pool).savePublishing("1", { ...values, draft: true, generator: "hugo" });
+    await createSettings(pool).savePublishing("1", {
+      ...values,
+      pathTemplate: "{slug}.md",
+      imageDir: "assets/images",
+      imageUrl: "/assets/images",
+    });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
-    expect(pool.queries[0].sql).toMatch(/path_template = \$7 WHERE user_id = \$1/);
-    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true, null]);
+    expect(pool.queries[0].sql).toMatch(
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb\s+WHERE user_id = \$1/,
+    );
+    expect(pool.queries[0].params).toEqual([
+      "1",
+      "posts",
+      "yaml",
+      "",
+      null,
+      true,
+      null,
+      "hugo",
+      null,
+      null,
+      null,
+    ]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
+    expect(pool.queries[1].params[7]).toBeNull();
+    expect(pool.queries[1].params.slice(8)).toEqual(["assets/images", "/assets/images", null]);
   });
 
-  it("saves the content folder picked on /setup/content", async () => {
+  it("saves extra front matter as a JSON array in order, and none as NULL", async () => {
     const pool = fakePool();
-    await createSettings(pool).saveContentDir("1", "content/posts");
-    expect(pool.queries[0].sql).toBe("UPDATE settings SET content_dir = $2 WHERE user_id = $1");
-    expect(pool.queries[0].params).toEqual(["1", "content/posts"]);
+    const extraFrontMatter = [
+      { key: "layout", value: "post" },
+      { key: "categories", value: ["a", "b"] },
+      { key: "comments", value: false },
+    ];
+    await createSettings(pool).savePublishing("1", { contentDir: "c", extraFrontMatter });
+    await createSettings(pool).savePublishing("1", { contentDir: "c", extraFrontMatter: [] });
+    expect(JSON.parse(pool.queries[0].params[10])).toEqual(extraFrontMatter);
+    expect(pool.queries[1].params[10]).toBeNull();
+  });
+
+  it("saves the site type, folder and defaults picked on /setup/content", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.saveSetup("1", {
+      generator: "jekyll",
+      contentDir: "_posts",
+      pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "assets/images",
+      imageUrl: "/blog/assets/images",
+      extraFrontMatter: [{ key: "layout", value: "post" }],
+      urlTemplate: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+    });
+    await settings.saveSetup("1", {
+      generator: "hugo",
+      contentDir: "content",
+      pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
+      frontMatter: "toml",
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+      urlTemplate: null,
+    });
+    expect(pool.queries[0].sql).toMatch(/url_template = COALESCE\(\$9, url_template\)/);
+    expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1$/);
+    expect(pool.queries[0].params).toEqual([
+      "1",
+      "jekyll",
+      "_posts",
+      "{yyyy}-{mm}-{dd}-{slug}.md",
+      "yaml",
+      "assets/images",
+      "/blog/assets/images",
+      '[{"key":"layout","value":"post"}]',
+      "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+    ]);
+    expect(pool.queries[1].params.slice(7)).toEqual([null, null]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {

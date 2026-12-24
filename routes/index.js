@@ -7,11 +7,18 @@ const social = require("../util/social");
 const ai = require("../util/ai");
 const {
   DEFAULT_CONTENT_DIR,
+  GENERATORS,
+  defaultsFor,
+  switchNotice,
   publishingSettings,
   parseSettingsForm,
+  formatFrontMatterFields,
+  supportsDrafts,
   pathLayouts,
   postUrl,
   suggestedContentDir,
+  imageDirError,
+  imageUrlError,
 } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
@@ -20,7 +27,7 @@ const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
 const { REPO_URL } = require("../util/version");
-const { MAX_IMAGES } = require("../util/images");
+const { MAX_IMAGES, imageLocation } = require("../util/images");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -47,8 +54,13 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
-    // Every render of the composer, re-renders included, keeps this note's draft choice
-    res.locals.draft = chosenDraft(req, Boolean(req.publishing.draft));
+    // Every render of the composer, re-renders included, keeps this note's draft choice. Sites
+    // that can't have drafts (supportsDrafts) get no box, and a posted draft=on is ignored.
+    const { generator, draft } = publishingSettings(req.publishing, config);
+    res.locals.drafts = supportsDrafts(generator);
+    // The help text under the box names the key that keeps a draft off this site
+    res.locals.draftKey = generator === "jekyll" ? "published: false" : "draft = true";
+    res.locals.draft = res.locals.drafts && chosenDraft(req, draft);
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
       const { title = "", note = "", tags = "" } = req.body || {};
@@ -189,6 +201,37 @@ function chosenPhotos(req, text) {
   });
 }
 
+// Fills whichever of data's title and tags is empty with the user's OpenRouter key (hasRepo has
+// set res.locals.aiEnabled). Resolves to { data, suggested } or, with a writer-facing message,
+// { status, error }. Only the error's message is logged or returned, never the response.
+async function suggestTitleAndTags(req, res, data) {
+  // Without AI nothing is sent anywhere
+  if (!res.locals.aiEnabled) {
+    return { status: 409, error: "Connect OpenRouter in Settings to get suggestions" };
+  }
+  if (data.title && data.tags) return { data, suggested: false };
+  try {
+    const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
+    const { aiModel: model, blogDescription } = req.publishing;
+    const filled = await ai.populateWithAI(data, { apiKey, model, blogDescription });
+    if (apiKey) {
+      await recordUse("OpenRouter", () => req.app.locals.settings.markOpenRouterUsed(req.user.id));
+    }
+    return { data: filled, suggested: true };
+  } catch (error) {
+    const message = ai.errorMessage(error);
+    console.error(`AI suggestion failed: ${message}`);
+    return { status: 502, error: `Could not generate title/tags: ${message}` };
+  }
+}
+
+// The composer's script asks here so the page, and the photos in it, stay as they are. It takes
+// JSON or a urlencoded form; a multipart body (photos) is refused unread, before hasRepo.
+function noMultipart(req, res, next) {
+  if (!req.is("multipart/form-data")) return next();
+  res.status(415).json({ error: "Send the body, title and tags without photos." });
+}
+
 router.get("/login", limiters.signIn, function (req, res) {
   if (req.isAuthenticated()) {
     return res.redirect("/");
@@ -250,29 +293,9 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   if (data.note === "") {
     res.render("index", data);
   } else if (req.body.action === "suggest") {
-    // Without AI nothing is sent anywhere
-    if (!res.locals.aiEnabled) {
-      return res.render("index", {
-        ...data,
-        error: "Connect OpenRouter in Settings to get suggestions",
-      });
-    }
-    if (data.title && data.tags) return res.render("index", data);
-    try {
-      const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
-      const { aiModel: model, blogDescription } = req.publishing;
-      const autoFilledData = await ai.populateWithAI(data, { apiKey, model, blogDescription });
-      if (apiKey) {
-        await recordUse("OpenRouter", () =>
-          req.app.locals.settings.markOpenRouterUsed(req.user.id),
-        );
-      }
-      res.render("index", { ...autoFilledData, suggested: true });
-    } catch (error) {
-      const message = ai.errorMessage(error);
-      console.error(`AI suggestion failed: ${message}`);
-      res.render("index", { ...data, error: `Could not generate title/tags: ${message}` });
-    }
+    // Without JavaScript: the page is rendered again, so chosen photos are lost (photosLost)
+    const { data: filled, error, suggested } = await suggestTitleAndTags(req, res, data);
+    res.render("index", error ? { ...data, error } : { ...filled, suggested });
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
     const draft = res.locals.draft;
@@ -308,6 +331,28 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     });
   }
 });
+
+// Suggest from the composer's script: { note, title, tags } in, { title, tags } or { error } out
+router.post(
+  "/suggest",
+  limiters.pages,
+  isAuthenticated,
+  limiters.publish,
+  noMultipart,
+  hasRepo,
+  async (req, res) => {
+    const text = (name) => (typeof req.body?.[name] === "string" ? req.body[name] : "");
+    const data = {
+      title: text("title").trim() ? text("title") : "",
+      note: text("note"),
+      tags: text("tags").trim() ? text("tags") : "",
+    };
+    if (data.note === "") return res.status(400).json({ error: "Write the body first." });
+    const { data: filled, status, error } = await suggestTitleAndTags(req, res, data);
+    if (error) return res.status(status).json({ error });
+    res.json({ title: filled.title, tags: filled.tags });
+  },
+);
 
 // Settings need the row /setup creates, but not a repo: they can be edited while reconnecting
 async function hasSettings(req, res, next) {
@@ -372,14 +417,31 @@ const BLUESKY_NOTICES = {
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
+// Where today's first photo of a note called "My note" would go and how it would be linked,
+// outside a page bundle; undefined while either field is invalid. Empty fields mean the
+// generator's defaults.
+function photoExample({ imageDir, imageUrl }, defaults, date = new Date()) {
+  if (imageDirError(imageDir) || imageUrlError(imageUrl)) return undefined;
+  const options = {
+    imageDir: imageDir || defaults.imageDir,
+    imageUrl: imageUrl || defaults.imageUrl,
+  };
+  return imageLocation("note.md", date, "my-note-1.jpg", options);
+}
+
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
+  const defaults = defaultsFor(values.generator);
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
-    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
+    generators: GENERATORS,
+    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR, new Date(), values.generator),
+    photoExample: photoExample(values, defaults),
+    defaultImageDir: defaults.imageDir,
+    defaultImageUrl: defaults.imageUrl,
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
@@ -396,23 +458,40 @@ async function renderSettings(req, res, values, extra = {}) {
   });
 }
 
-// A NULL folder isn't shown as saved: the choice suggests Hugo's content root
+// A NULL folder isn't shown as saved: the choice suggests Hugo's content root. NULL photo
+// settings are shown empty, with the defaults as placeholders. Extra front matter is shown in
+// the form it is typed in.
 router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
-    const values = { ...publishingSettings(req.publishing, config), contentDir: undefined };
-    await renderSettings(req, res, values, { saved: "saved" in req.query });
+    const publishing = publishingSettings(req.publishing, config);
+    const values = {
+      ...publishing,
+      contentDir: undefined,
+      imageDir: req.publishing.imageDir || "",
+      imageUrl: req.publishing.imageUrl || "",
+      extraFrontMatterText: formatFrontMatterFields(publishing.extraFrontMatter),
+    };
+    const changed = typeof req.query.changed === "string" ? req.query.changed.split(",") : [];
+    await renderSettings(req, res, values, {
+      saved: "saved" in req.query,
+      switched: switchNotice(publishing.generator, changed),
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// Invalid input re-renders what was typed, with the errors, and saves nothing
+// Invalid input re-renders what was typed, with the errors, and saves nothing. A new generator
+// fills in its defaults (util/publishing.js switchGenerator), and the notice names them.
 router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
-    const { values, errors } = parseSettingsForm(req.body);
+    const from = publishingSettings(req.publishing, config).generator;
+    const { values, errors, changed } = parseSettingsForm(req.body, from);
     if (errors.length) return await renderSettings(req, res.status(400), values, { errors });
     await req.app.locals.settings.savePublishing(req.user.id, values);
-    res.redirect("/settings?saved");
+    res.redirect(
+      changed.length ? `/settings?saved&changed=${changed.join(",")}` : "/settings?saved",
+    );
   } catch (err) {
     next(err);
   }

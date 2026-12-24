@@ -110,6 +110,77 @@ describe("createGitHubApp", () => {
     });
   });
 
+  it("reads the repo root and small files with a contents:read token for that repo", async () => {
+    const small = Buffer.from("baseurl: /blog\n").toString("base64");
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith("/access_tokens")) {
+        return Response.json({ token: "ghs_read", expires_at: new Date().toISOString() });
+      }
+      const base = "https://api.github.com/repos/mona/blog/contents/";
+      if (url === base) {
+        return Response.json([
+          { name: "_config.yml", type: "file", size: 15, sha: "x", download_url: "u" },
+          { name: "_posts", type: "dir", size: 0 },
+        ]);
+      }
+      if (url === `${base}_config.yml`) {
+        return Response.json({ type: "file", size: 15, encoding: "base64", content: small });
+      }
+      if (url === `${base}big.yml`) {
+        const content = Buffer.alloc(64 * 1024 + 1).toString("base64");
+        return Response.json({ type: "file", size: 64 * 1024 + 1, encoding: "base64", content });
+      }
+      if (url === `${base}_posts`) return Response.json([]);
+      return new Response("nope", { status: 404 });
+    });
+    const app = createGitHubApp({ appId: 1, privateKey, fetch });
+    const signal = new AbortController().signal;
+    const repo = await app.repoReader(
+      { installationId: "99", repoId: "7", repoFullName: "mona/blog" },
+      { signal },
+    );
+
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      repository_ids: [7],
+      permissions: { contents: "read" },
+    });
+    expect(await repo.listRoot()).toEqual([
+      { name: "_config.yml", type: "file", size: 15 },
+      { name: "_posts", type: "dir", size: 0 },
+    ]);
+    const [, options] = fetch.mock.calls[1];
+    expect(options.method).toBe("GET");
+    expect(options.headers.Authorization).toBe("Bearer ghs_read");
+    expect(options.redirect).toBe("error");
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(await repo.readFile("_config.yml")).toBe("baseurl: /blog\n");
+    expect(await repo.readFile("big.yml")).toBeNull();
+    expect(await repo.readFile("_posts")).toBeNull();
+    await expect(repo.readFile("missing")).rejects.toThrow(/failed: 404$/);
+    // The write token cache is untouched
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith("/access_tokens"))).toHaveLength(1);
+  });
+
+  it("stops reading when the caller's signal aborts", async () => {
+    const fetch = vi.fn(async (url, { signal }) => {
+      if (url.endsWith("/access_tokens")) {
+        return Response.json({ token: "ghs_read", expires_at: new Date().toISOString() });
+      }
+      return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    });
+    const app = createGitHubApp({ appId: 1, privateKey, fetch });
+    const controller = new AbortController();
+    const repo = await app.repoReader(
+      { installationId: "99", repoId: "7", repoFullName: "mona/blog" },
+      { signal: controller.signal },
+    );
+    const listing = repo.listRoot();
+    controller.abort(new Error("too slow"));
+    await expect(listing).rejects.toThrow("too slow");
+  });
+
   it("reports failures with the status only", async () => {
     const fetch = mockGitHub({ now: Date.now });
     const app = createGitHubApp({ appId: 1, privateKey, fetch });

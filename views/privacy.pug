@@ -8,7 +8,7 @@ extends layout
 block content
   .landing.privacy
     h1 Privacy
-    p.landing-note Last updated: 23 December 2026
+    p.landing-note Last updated: 24 December 2026
 
     p Homepost keeps as little about you as it can to post your notes. This page says what that is, who else sees it and how to delete it.
 
@@ -21,7 +21,7 @@ block content
           |  your GitHub user id and login, your name and the address of your avatar as GitHub shows them, and when you first signed in.
         li
           strong Your blog settings:
-          |  the repository you installed the app on (its id and name) and the installation's id, your folder and file-name settings, the front matter format, the branch, the link format for your site, whether notes start as drafts, and when you last published.
+          |  the repository you installed the app on (its id and name) and the installation's id, your site generator (Hugo, Jekyll or another Markdown site), your folder and file-name settings, the folder your photos go to and the URL prefix they are linked with, the front matter format and any extra front matter keys you add to every note, the branch, the link format for your site, whether notes start as drafts, and when you last published.
         li
           strong Your AI settings:
           |  the OpenRouter model you chose and the description of your blog you wrote for suggestions.
@@ -49,7 +49,7 @@ block content
           |  A note's text, title and tags go straight to your repository as a commit (and, when you share it, to the networks you pick). Homepost doesn't keep a copy. Drafts are committed to your repository too.
         li
           strong GitHub tokens.
-          |  Each publish asks GitHub for a short-lived token for your one repository and uses it for that commit only.
+          |  Each publish asks GitHub for a short-lived token for your one repository and uses it for that commit only. When you pick the folder for your notes, a short-lived read-only token lists the files at the top of your repository and reads _config.yml, Gemfile or an older Hugo config.* there, if they exist, to guess whether the site uses Hugo or Jekyll. Nothing it reads is kept, apart from the settings you then save.
 
     section.landing-section
       h2 How secrets are protected

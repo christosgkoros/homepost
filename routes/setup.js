@@ -2,7 +2,17 @@ const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { limiters } = require("../util/rateLimit");
 const { installUrl: appInstallUrl } = require("../util/githubApp");
-const { chosenContentDir, contentDirError, suggestedContentDir } = require("../util/publishing");
+const {
+  GENERATORS,
+  chosenContentDir,
+  defaultsFor,
+  parseSetupForm,
+  publishingSettings,
+} = require("../util/publishing");
+const { detectSite } = require("../util/siteDetection");
+
+// How long guessing the site type may hold up the folder step before it suggests Hugo
+const DETECT_TIMEOUT_MS = 5000;
 
 // Connecting the blog: install the GitHub App, pick the one repo notes are committed to, then
 // the folder inside it they go to
@@ -78,12 +88,28 @@ function createSetupRouter({ config, settings, githubApp }) {
     }
   });
 
+  // The site type the repo looks like (util/siteDetection.js), or Hugo, as before detection,
+  // when GitHub fails or is slow
+  async function suggestSite(current) {
+    try {
+      const { installationId, repoId, repoFullName } = current;
+      const reader = await githubApp.repoReader(
+        { installationId, repoId, repoFullName },
+        { signal: AbortSignal.timeout(DETECT_TIMEOUT_MS) },
+      );
+      return await detectSite(reader);
+    } catch {
+      return { generator: "hugo" };
+    }
+  }
+
   // "Where should notes go?": needs a repo, so anyone without one starts over at /setup
-  function renderContentStep(req, res, current, { value, errors } = {}) {
+  function renderContentStep(req, res, current, form, errors) {
     res.render("setup-content", {
       pageTitle: "Where should notes go?",
       repoFullName: current.repoFullName,
-      value: value ?? suggestedContentDir(current.contentDir),
+      generators: GENERATORS,
+      ...form,
       errors,
     });
   }
@@ -92,7 +118,16 @@ function createSetupRouter({ config, settings, githubApp }) {
     try {
       const current = await settings.get(req.user.id);
       if (!current?.repoId) return res.redirect("/setup");
-      renderContentStep(req, res, current);
+      const site = await suggestSite(current);
+      // A folder saved before (reconnecting) is kept while the site type stays the same
+      const saved = publishingSettings(current, config).generator === site.generator;
+      renderContentStep(req, res, current, {
+        generator: site.generator,
+        value:
+          saved && current.contentDir ? current.contentDir : defaultsFor(site.generator).contentDir,
+        imageUrl: site.imageUrl || "",
+        urlTemplate: site.urlTemplate || "",
+      });
     } catch (err) {
       next(err);
     }
@@ -102,13 +137,24 @@ function createSetupRouter({ config, settings, githubApp }) {
     try {
       const current = await settings.get(req.user.id);
       if (!current?.repoId) return res.redirect("/setup");
-      const contentDir = chosenContentDir(req.body);
-      const error = contentDirError(contentDir);
-      if (error) {
+      const { values, errors } = parseSetupForm(req.body);
+      if (errors.length) {
         res.status(400);
-        return renderContentStep(req, res, current, { value: contentDir, errors: [error] });
+        const text = (name) => (typeof req.body[name] === "string" ? req.body[name] : "");
+        return renderContentStep(
+          req,
+          res,
+          current,
+          {
+            generator: values.generator,
+            value: chosenContentDir(req.body),
+            imageUrl: text("image_url"),
+            urlTemplate: text("url_template"),
+          },
+          errors,
+        );
       }
-      await settings.saveContentDir(req.user.id, contentDir);
+      await settings.saveSetup(req.user.id, values);
       res.redirect("/");
     } catch (err) {
       next(err);

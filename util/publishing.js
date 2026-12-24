@@ -1,35 +1,97 @@
 const { createDatePath, noteSlug } = require("./formatting");
 
 const FRONT_MATTER = ["toml", "yaml"];
+// The site generators offered on /settings; a NULL or unknown saved value means hugo
+const GENERATORS = [
+  { value: "hugo", label: "Hugo" },
+  { value: "jekyll", label: "Jekyll" },
+  { value: "other", label: "Other Markdown site" },
+];
+const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
+// Where photos go when the note isn't a page bundle, and how notes link to them: Hugo's static
+// folder, which it serves from the site root. A NULL or empty saved value means these.
+const DEFAULT_IMAGE_DIR = "static/images";
+const DEFAULT_IMAGE_URL = "/images";
 const PLACEHOLDER = /\{(\w*)\}/g;
 const PLACEHOLDERS = ["yyyy", "mm", "dd", "slug"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_PATH_TEMPLATE = "{yyyy}/{mm}/{dd}/{slug}.md";
 // The file layouts offered on /settings; anything else is a custom template
 const PATH_PRESETS = [
-  { template: DEFAULT_PATH_TEMPLATE, label: "By date (default)" },
+  { template: DEFAULT_PATH_TEMPLATE, label: "By date" },
   { template: "{slug}.md", label: "Flat" },
   { template: "{slug}/index.md", label: "Page bundle" },
   { template: "{yyyy}-{mm}-{dd}-{slug}.md", label: "Date-prefixed" },
 ];
+
+// Each generator's defaults: what a NULL saved value means and what switching generator on
+// /settings fills in. Extra front matter is the exception for NULL: clearing it saves NULL, so a
+// NULL there always means none. Other Markdown sites get Hugo's.
+const HUGO_DEFAULTS = {
+  contentDir: DEFAULT_CONTENT_DIR,
+  pathTemplate: DEFAULT_PATH_TEMPLATE,
+  frontMatter: "toml",
+  imageDir: DEFAULT_IMAGE_DIR,
+  imageUrl: DEFAULT_IMAGE_URL,
+  extraFrontMatter: [],
+};
+const GENERATOR_DEFAULTS = {
+  hugo: HUGO_DEFAULTS,
+  jekyll: {
+    contentDir: "_posts",
+    pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+    frontMatter: "yaml",
+    imageDir: "assets/images",
+    imageUrl: "/assets/images",
+    extraFrontMatter: [{ key: "layout", value: "post" }],
+  },
+  other: HUGO_DEFAULTS,
+};
+const defaultsFor = (generator) => GENERATOR_DEFAULTS[isGenerator(generator) ? generator : "hugo"];
+// The fields a generator switch can change, named as in the "Settings saved" notice
+const DEFAULT_FIELDS = {
+  contentDir: "content folder",
+  pathTemplate: "file layout",
+  frontMatter: "front matter",
+  imageDir: "photo folder",
+  imageUrl: "photo URL prefix",
+  extraFrontMatter: "extra front matter",
+};
+
+// Jekyll can't keep images next to a post without a plugin, and reads only YAML front matter
+const isPageBundle = (template) => template.endsWith("/index.md");
+const offersPageBundle = (generator) => generator !== "jekyll";
+const offersToml = (generator) => generator !== "jekyll";
 
 // Without a saved template, links follow the HUGO_HOST pattern of the single-user setup
 function defaultUrlTemplate(host) {
   return host ? `${host.replace(/\/+$/, "")}/notes/{yyyy}/{mm}/{dd}/{slug}/` : "";
 }
 
+// Hugo keeps draft = true off the site and Jekyll published: false (see util/hugo.js draftLine).
+// Other sites would publish the file anyway, so they get no draft choice and every note is published.
+function supportsDrafts(generator) {
+  return generator === "hugo" || generator === "jekyll";
+}
+
 // The saved row (db/settings.js get) with defaults filled in. A NULL template means the
 // default; an empty one means no post links.
 function publishingSettings(row, config) {
+  const generator = isGenerator(row?.generator) ? row.generator : "hugo";
+  const defaults = defaultsFor(generator);
   return {
-    contentDir: row?.contentDir || DEFAULT_CONTENT_DIR,
-    pathTemplate: row?.pathTemplate || DEFAULT_PATH_TEMPLATE,
-    frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : "toml",
+    generator,
+    contentDir: row?.contentDir || defaults.contentDir,
+    pathTemplate: row?.pathTemplate || defaults.pathTemplate,
+    frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : defaults.frontMatter,
     urlTemplate: row?.urlTemplate ?? defaultUrlTemplate(config.hugo_host),
     branch: row?.branch || "",
-    draft: Boolean(row?.draft),
+    draft: supportsDrafts(generator) && Boolean(row?.draft),
+    imageDir: row?.imageDir || defaults.imageDir,
+    imageUrl: row?.imageUrl || defaults.imageUrl,
+    extraFrontMatter: Array.isArray(row?.extraFrontMatter) ? row.extraFrontMatter : [],
   };
 }
 
@@ -48,12 +110,17 @@ function notePath(contentDir, pathTemplate, date, title, note = "") {
   return `${contentDir}/${fillTemplate(template, date, title, note)}`;
 }
 
-// Each preset with the path a note titled "My note" would get today
-function pathLayouts(contentDir, date = new Date()) {
-  return PATH_PRESETS.map((preset) => ({
-    ...preset,
-    example: notePath(contentDir, preset.template, date, "My note"),
-  }));
+// The presets the generator can use, its default marked, each with the path a note titled
+// "My note" would get today
+function pathLayouts(contentDir, date = new Date(), generator = "hugo") {
+  const { pathTemplate } = defaultsFor(generator);
+  return PATH_PRESETS.filter((p) => offersPageBundle(generator) || !isPageBundle(p.template)).map(
+    (preset) => ({
+      ...preset,
+      label: preset.template === pathTemplate ? `${preset.label} (default)` : preset.label,
+      example: notePath(contentDir, preset.template, date, "My note"),
+    }),
+  );
 }
 
 function postUrl(template, date, title, note = "") {
@@ -82,16 +149,46 @@ function pathTemplateError(template) {
   return null;
 }
 
-// Relative, no leading /, no . or .. segments, plain characters only
-function contentDirError(dir) {
-  if (!dir || dir.length > 200) return "Enter a content folder, such as content or content/posts.";
-  if (dir.startsWith("/")) return "The content folder must be relative (no leading /).";
+// Relative, no leading /, no . or .. segments, plain characters only. name and example go in
+// the messages, such as "content folder" and "content or content/posts".
+function folderError(dir, name, example) {
+  if (!dir || dir.length > 200) return `Enter a ${name}, such as ${example}.`;
+  if (dir.startsWith("/")) return `The ${name} must be relative (no leading /).`;
   const segments = dir.split("/");
   if (segments.some((s) => s === "." || s === "..")) {
-    return "The content folder can't contain . or .. segments.";
+    return `The ${name} can't contain . or .. segments.`;
   }
   if (!segments.every((s) => SEGMENT.test(s))) {
     return "Use letters, digits, dots, dashes and underscores, separated by single slashes.";
+  }
+  return null;
+}
+
+function contentDirError(dir) {
+  return folderError(dir, "content folder", "content or content/posts");
+}
+
+// Empty means the default, static/images
+function imageDirError(dir) {
+  if (!dir) return null;
+  return folderError(dir, "photo folder", "static/images or assets/images");
+}
+
+// Empty means the default, /images. Otherwise a path on the site: a leading /, then plain
+// segments with no . or .. ones and no trailing slash. Full https:// prefixes aren't offered.
+function imageUrlError(prefix) {
+  if (!prefix) return null;
+  if (prefix.length > 200) return "The photo URL prefix is too long.";
+  if (!prefix.startsWith("/")) {
+    return "The photo URL prefix must start with /, such as /images or /assets/images.";
+  }
+  if (prefix.endsWith("/")) return "The photo URL prefix can't end with /.";
+  const segments = prefix.slice(1).split("/");
+  if (segments.some((s) => s === "." || s === "..")) {
+    return "The photo URL prefix can't contain . or .. segments.";
+  }
+  if (!segments.every((s) => SEGMENT.test(s))) {
+    return "Use letters, digits, dots, dashes and underscores in the photo URL prefix, separated by single slashes.";
   }
   return null;
 }
@@ -127,6 +224,117 @@ function branchError(branch) {
   return ok ? null : "That isn't a valid branch name.";
 }
 
+// Extra front matter: fixed keys written into every note after Homepost's own, such as Jekyll's
+// layout: post. Stored as [{ key, value }] (jsonb keeps an array's order, not an object's), where
+// value is a string, a boolean or a list of strings. util/hugo.js formatOutput escapes them.
+const FIELD_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const RESERVED_KEYS = ["title", "date", "tags", "draft", "published"];
+const MAX_FIELDS = 20;
+const MAX_FIELD_VALUE = 200;
+const MAX_LIST_ITEMS = 20;
+const MAX_FIELDS_TEXT = 10000;
+
+// Drops one pair of matching surrounding quotes; nothing is unescaped
+function unquote(text) {
+  const quoted = /^(["']).*\1$/s.test(text) && text.length >= 2;
+  return quoted ? text.slice(1, -1) : text;
+}
+
+// One `key: value` per line, blank lines skipped. true and false are booleans, [a, b] is a list
+// of strings, anything else a string with surrounding quotes trimmed: { fields, errors }
+function parseFrontMatterFields(text) {
+  if (typeof text !== "string" || !text.trim()) return { fields: [], errors: [] };
+  if (text.length > MAX_FIELDS_TEXT)
+    return { fields: [], errors: ["The extra front matter is too long."] };
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length > MAX_FIELDS) {
+    return { fields: [], errors: [`Add at most ${MAX_FIELDS} extra front matter keys.`] };
+  }
+  const fields = [];
+  const errors = [];
+  const seen = new Set();
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon === -1) {
+      errors.push(
+        `Write extra front matter as key: value, one per line (not ${line.slice(0, 50)}).`,
+      );
+      continue;
+    }
+    const key = line.slice(0, colon).trim();
+    const raw = line.slice(colon + 1).trim();
+    if (!FIELD_KEY.test(key)) {
+      errors.push(
+        `The front matter key ${key.slice(0, 50) || "(empty)"} must start with a letter or _ and use only letters, digits, _ and -.`,
+      );
+      continue;
+    }
+    const lower = key.toLowerCase();
+    if (RESERVED_KEYS.includes(lower)) {
+      errors.push(`Homepost writes ${key} itself, so it can't be an extra front matter key.`);
+      continue;
+    }
+    if (seen.has(lower)) {
+      errors.push(`The front matter key ${key} is there more than once.`);
+      continue;
+    }
+    seen.add(lower);
+    const { value, error } = parseFieldValue(key, raw);
+    if (error) errors.push(error);
+    else fields.push({ key, value });
+  }
+  return { fields: errors.length ? [] : fields, errors };
+}
+
+function parseFieldValue(key, raw) {
+  if (raw === "") return { error: `Give the front matter key ${key} a value.` };
+  if (raw === "true" || raw === "false") return { value: raw === "true" };
+  if (raw.startsWith("[") && raw.endsWith("]")) {
+    const inner = raw.slice(1, -1).trim();
+    const items = inner ? inner.split(",").map((item) => unquote(item.trim())) : [];
+    if (items.length > MAX_LIST_ITEMS) {
+      return { error: `The list for ${key} can have at most ${MAX_LIST_ITEMS} items.` };
+    }
+    if (items.some((item) => item.length > MAX_FIELD_VALUE)) {
+      return { error: `Keep each item for ${key} to ${MAX_FIELD_VALUE} characters or fewer.` };
+    }
+    return { value: items };
+  }
+  const value = unquote(raw);
+  if (value.length > MAX_FIELD_VALUE) {
+    return { error: `Keep the value for ${key} to ${MAX_FIELD_VALUE} characters or fewer.` };
+  }
+  return { value };
+}
+
+// A string that would read back as something else (a boolean, a list, a quoted or blank string,
+// one with spaces at either end or a comma in a list) is shown in double quotes
+function showString(text, inList = false) {
+  const ambiguous =
+    text === "" ||
+    text !== text.trim() ||
+    /^["']/.test(text) ||
+    /["']$/.test(text) ||
+    (!inList &&
+      (text === "true" || text === "false" || (text.startsWith("[") && text.endsWith("]"))));
+  return ambiguous ? `"${text}"` : text;
+}
+
+// The saved fields in the textarea's form, one `key: value` per line
+function formatFrontMatterFields(fields) {
+  return (Array.isArray(fields) ? fields : [])
+    .map(({ key, value }) => {
+      if (typeof value === "boolean") return `${key}: ${value}`;
+      if (Array.isArray(value))
+        return `${key}: [${value.map((v) => showString(v, true)).join(", ")}]`;
+      return `${key}: ${showString(String(value))}`;
+    })
+    .join("\n");
+}
+
 const formText = (body, name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
 
 // The content folder text field (views/mixins/content-dir.pug), trimmed, without trailing slashes
@@ -146,32 +354,132 @@ function suggestedContentDir(current) {
   return current || DEFAULT_CONTENT_DIR;
 }
 
-// The settings form body, trimmed and validated: { values, errors }
-function parseSettingsForm(body) {
+// The /setup/content form: the site type, its content folder, and for Jekyll the photo URL
+// prefix and post URL template read from its _config.yml (hidden fields, so validated again):
+// { values, errors }. values hold the generator's defaults for the rest, for db/settings.js
+// saveSetup; a null urlTemplate means keep the saved one. A folder that is some generator's
+// default follows the chosen generator, so switching site type moves content to _posts.
+function parseSetupForm(body) {
+  const generator = formText(body, "generator");
+  const defaults = defaultsFor(generator);
+  const typed = chosenContentDir(body);
+  const isDefault = GENERATORS.some((g) => defaultsFor(g.value).contentDir === typed);
+  const jekyll = generator === "jekyll";
+  const imageUrl = jekyll ? trimTrailingSlashes(formText(body, "image_url")) : "";
+  const urlTemplate = jekyll ? formText(body, "url_template") : "";
+  const values = {
+    generator,
+    contentDir: isDefault ? defaults.contentDir : typed,
+    pathTemplate: defaults.pathTemplate,
+    frontMatter: defaults.frontMatter,
+    imageDir: defaults.imageDir,
+    imageUrl: imageUrl || defaults.imageUrl,
+    extraFrontMatter: defaults.extraFrontMatter,
+    urlTemplate: urlTemplate || null,
+  };
+  const errors = [
+    isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
+    contentDirError(values.contentDir),
+    imageUrlError(imageUrl),
+    urlTemplateError(urlTemplate),
+  ].filter(Boolean);
+  return { values, errors };
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Picking a generator other than the saved one (from) replaces each field that still holds the
+// old generator's default with the new one's, and keeps the fields the user changed. An empty
+// photo field means the old default, and is filled in. Returns the fields whose value changed.
+function switchGenerator(values, from) {
+  const to = values.generator;
+  if (!isGenerator(to) || !isGenerator(from) || to === from) return [];
+  const [oldDefaults, newDefaults] = [defaultsFor(from), defaultsFor(to)];
+  const isOldDefault = (field) =>
+    same(values[field], oldDefaults[field]) ||
+    ((field === "imageDir" || field === "imageUrl") && values[field] === "");
+  const changed = Object.keys(DEFAULT_FIELDS).filter(
+    (field) =>
+      !same(oldDefaults[field], newDefaults[field]) &&
+      isOldDefault(field) &&
+      !same(values[field], newDefaults[field]),
+  );
+  for (const field of changed) values[field] = newDefaults[field];
+  if (changed.includes("extraFrontMatter")) {
+    values.extraFrontMatterText = formatFrontMatterFields(values.extraFrontMatter);
+  }
+  return changed;
+}
+
+// What the "Settings saved" notice adds for the fields switchGenerator changed ("" for none).
+// Unknown field names are skipped: they come from the query string.
+function switchNotice(generator, changed) {
+  const names = changed
+    .filter((f) => Object.hasOwn(DEFAULT_FIELDS, f))
+    .map((f) => DEFAULT_FIELDS[f]);
+  const site = GENERATORS.find((g) => g.value === generator);
+  if (!names.length || !site) return "";
+  return `Changed to ${site.label}'s defaults: ${names.join(", ")}.`;
+}
+
+// The settings form body, trimmed and validated: { values, errors, changed }. from is the saved
+// generator: picking another one fills in its defaults first (see switchGenerator).
+function parseSettingsForm(body, from) {
   const text = (name) => formText(body, name);
   const preset = text("path_preset");
   const custom = preset === "custom";
   const isPreset = PATH_PRESETS.some((p) => p.template === preset);
+  const generator = text("generator");
+  const extraText = typeof body?.extra_front_matter === "string" ? body.extra_front_matter : "";
+  const extra = parseFrontMatterFields(extraText);
   const values = {
+    generator,
     contentDir: chosenContentDir(body),
     pathTemplate: custom ? text("path_template") : preset,
     frontMatter: text("front_matter"),
     urlTemplate: text("url_template"),
     branch: text("branch"),
-    draft: body?.draft === "on",
+    draft: supportsDrafts(generator) && body?.draft === "on",
+    imageDir: trimTrailingSlashes(text("image_dir")),
+    imageUrl: trimTrailingSlashes(text("image_url")),
+    extraFrontMatter: extra.fields,
+    // What was typed, shown again when the form has errors
+    extraFrontMatterText: extraText,
   };
+  // Typed extra front matter with errors is shown again as it was, not replaced
+  const changed = extra.errors.length ? [] : switchGenerator(values, from);
   const errors = [
+    isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
     contentDirError(values.contentDir),
     custom ? pathTemplateError(values.pathTemplate) : isPreset ? null : "Choose a file layout.",
+    !offersPageBundle(generator) && isPageBundle(values.pathTemplate)
+      ? "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle."
+      : null,
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
+    !offersToml(generator) && values.frontMatter === "toml"
+      ? "Jekyll reads only YAML front matter, so choose YAML."
+      : null,
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
+    imageDirError(values.imageDir),
+    imageUrlError(values.imageUrl),
+    ...extra.errors,
   ].filter(Boolean);
-  return { values, errors };
+  return { values, errors, changed };
 }
 
 module.exports = {
+  GENERATORS,
+  GENERATOR_DEFAULTS,
+  defaultsFor,
+  offersPageBundle,
+  offersToml,
+  switchGenerator,
+  switchNotice,
+  supportsDrafts,
   DEFAULT_CONTENT_DIR,
+  DEFAULT_IMAGE_DIR,
+  DEFAULT_IMAGE_URL,
   chosenContentDir,
   suggestedContentDir,
   DEFAULT_PATH_TEMPLATE,
@@ -179,11 +487,17 @@ module.exports = {
   defaultUrlTemplate,
   publishingSettings,
   contentDirError,
+  imageDirError,
+  imageUrlError,
   pathTemplateError,
   pathLayouts,
   urlTemplateError,
   branchError,
   parseSettingsForm,
+  parseSetupForm,
+  trimTrailingSlashes,
+  parseFrontMatterFields,
+  formatFrontMatterFields,
   notePath,
   postUrl,
 };

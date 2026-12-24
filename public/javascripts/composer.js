@@ -365,6 +365,84 @@
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) form.requestSubmit(publish);
   });
 
+  function resetButtons() {
+    busy = false;
+    buttons.forEach(function (button) {
+      button.classList.remove("is-busy");
+      button.querySelector("[data-label]").textContent =
+        labels[button === suggest ? "suggest" : "publish"];
+    });
+    updateSuggest();
+  }
+
+  // Suggest asks POST /suggest and fills the page in place, so the chosen photos stay. Without
+  // fetch (or the page's CSRF token and alert spot) it submits the form as before.
+  const csrf = form.querySelector('input[name="_csrf"]');
+  const alertBox = form.querySelector("[data-error]");
+  const hint = form.querySelector("[data-hint]");
+  const badges = {
+    title: form.querySelector('[data-ai-badge="title"]'),
+    tags: form.querySelector('[data-ai-badge="tags"]'),
+  };
+  const suggestsInPlace = Boolean(suggest && csrf && alertBox && typeof fetch === "function");
+
+  function showError(message) {
+    alertBox.textContent = message;
+    alertBox.hidden = !message;
+  }
+
+  // The server's { title, tags } or { error }; anything else (a sign-in page, an expired form)
+  // becomes a message
+  function readSuggestion(res) {
+    const type = (res.headers && res.headers.get("content-type")) || "";
+    if (type.indexOf("application/json") === -1) {
+      return { error: "Couldn't get suggestions. Reload the page and try again." };
+    }
+    return res.json().then(function (body) {
+      if (res.ok && body && typeof body.title === "string" && typeof body.tags === "string") {
+        return body;
+      }
+      return { error: (body && body.error) || "Couldn't get suggestions. Try again in a moment." };
+    });
+  }
+
+  // Only a field that is still empty is filled: the writer may have typed while waiting
+  function fillSuggestion(result) {
+    [
+      ["title", title],
+      ["tags", tags],
+    ].forEach(function (pair) {
+      const field = pair[1];
+      if (field.value.trim() !== "" || !result[pair[0]]) return;
+      field.value = result[pair[0]];
+      if (badges[pair[0]]) badges[pair[0]].hidden = false;
+    });
+    updateChips();
+    if (hint) hint.textContent = "Review the suggestions, edit anything you like, then publish.";
+  }
+
+  function suggestInPlace() {
+    showError("");
+    return fetch("/suggest", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrf.value,
+      },
+      body: JSON.stringify({ note: note.value, title: title.value, tags: tags.value }),
+    })
+      .then(readSuggestion, function () {
+        return { error: "Couldn't reach Homepost. Check your connection and try again." };
+      })
+      .then(function (result) {
+        if (result.error) showError(result.error);
+        else fillSuggestion(result);
+      })
+      .then(resetButtons, resetButtons);
+  }
+
   // The pressed button isn't disabled while the form submits: a disabled button's action would
   // not be sent. A second submit is stopped instead.
   form.addEventListener("submit", function (e) {
@@ -374,18 +452,14 @@
     button.classList.add("is-busy");
     button.querySelector("[data-label]").textContent =
       button === suggest ? "Thinking…" : "Publishing…";
+    if (button === suggest && suggestsInPlace) {
+      e.preventDefault();
+      suggestInPlace();
+    }
   });
 
   // Reset the buttons when the page comes back from the bfcache
-  window.addEventListener("pageshow", function () {
-    busy = false;
-    buttons.forEach(function (button) {
-      button.classList.remove("is-busy");
-      button.querySelector("[data-label]").textContent =
-        labels[button === suggest ? "suggest" : "publish"];
-    });
-    updateSuggest();
-  });
+  window.addEventListener("pageshow", resetButtons);
 
   updateCount();
   updateChips();
