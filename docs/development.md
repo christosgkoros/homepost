@@ -61,7 +61,7 @@ The production key is generated and stored in Secret Manager by the owner, not i
 | -------------------- | ------------------------------------------------------- |
 | `npm start`          | Dev server with reload (http://localhost:3000)          |
 | `npm run check`      | Formatting check, lint and tests (run this one)         |
-| `npm test`           | Tests with Vitest                                       |
+| `npm test`           | Tests with Vitest, with a coverage floor                |
 | `npm run test:watch` | Tests in watch mode                                     |
 | `npm run lint`       | ESLint                                                  |
 | `npm run format`     | Format everything with Prettier                         |
@@ -74,5 +74,8 @@ To include the database tests:
 npm run db:up
 TEST_DATABASE_URL=postgres://notes:notes@localhost:5432/notes npm test
 ```
+
+`npm test` also enforces a coverage floor: it fails when line, branch, function or statement coverage drops below the `thresholds` in [`vitest.config.mjs`](../vitest.config.mjs).
+Raise those numbers when coverage goes up; never lower them.
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.

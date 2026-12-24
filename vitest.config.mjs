@@ -5,5 +5,28 @@ export default defineConfig({
     environment: "node",
     include: ["**/*.test.{js,mjs}"],
     exclude: ["node_modules/**", ".agent/**"],
+    coverage: {
+      enabled: true,
+      provider: "v8",
+      reporter: ["text-summary"],
+      include: [
+        "app.js",
+        "config.js",
+        "auth/**",
+        "db/**",
+        "routes/**",
+        "util/**",
+        "public/javascripts/**",
+      ],
+      exclude: ["**/*.test.{js,mjs}", "scripts/**", "bin/**", "migrations/**"],
+      // The floor: measured coverage rounded down, minus 2. Raise these when
+      // coverage goes up; never lower them (docs/development.md).
+      thresholds: {
+        lines: 82,
+        branches: 78,
+        functions: 79,
+        statements: 81,
+      },
+    },
   },
 });
