@@ -14,6 +14,50 @@ const { detectSite } = require("../util/siteDetection");
 // How long guessing the site type may hold up the folder step before it suggests Hugo
 const DETECT_TIMEOUT_MS = 5000;
 
+// What the folder step says about a detected site with no preset (util/siteDetection.js detected):
+// the Other Markdown site settings that work for it, or why Other mode probably breaks its build
+const DETECTED_SITES = {
+  hexo: {
+    label: "Hexo",
+    contentDir: "source/_posts",
+    settings: [
+      "content folder source/_posts",
+      "file layout {slug}.md",
+      "YAML front matter",
+      "photo folder source/images, linked as /images",
+    ],
+  },
+  eleventy: {
+    label: "Eleventy",
+    article: "an",
+    contentDir: "content/blog",
+    settings: ["content folder content/blog", "file layout {slug}.md", "YAML front matter"],
+  },
+  astro: {
+    label: "Astro",
+    article: "an",
+    reason:
+      "Astro checks each post against the site's schema, and the blog template needs pubDate and description, which Homepost doesn't write.",
+  },
+  zola: {
+    label: "Zola",
+    reason: "Zola needs tags under [taxonomies] in the front matter, not as a top-level list.",
+  },
+  nextjs: {
+    label: "Next.js",
+    reason: "Next.js blogs each read their own front matter fields, often from .mdx files.",
+  },
+  docusaurus: {
+    label: "Docusaurus",
+    reason: "Docusaurus reads .md files as MDX, so a < or { in a note can break the build.",
+  },
+  pelican: {
+    label: "Pelican",
+    reason: "Pelican uses its own metadata lines, not YAML or TOML front matter.",
+  },
+};
+const ISSUES_URL = "https://github.com/christosgkoros/homepost/issues";
+
 // Connecting the blog: install the GitHub App, pick the one repo notes are committed to, then
 // the folder inside it they go to
 function createSetupRouter({ config, settings, githubApp }) {
@@ -121,10 +165,15 @@ function createSetupRouter({ config, settings, githubApp }) {
       const site = await suggestSite(current);
       // A folder saved before (reconnecting) is kept while the site type stays the same
       const saved = publishingSettings(current, config).generator === site.generator;
+      const detectedSite = DETECTED_SITES[site.detected];
       renderContentStep(req, res, current, {
         generator: site.generator,
+        detectedSite,
+        issuesUrl: ISSUES_URL,
         value:
-          saved && current.contentDir ? current.contentDir : defaultsFor(site.generator).contentDir,
+          saved && current.contentDir
+            ? current.contentDir
+            : detectedSite?.contentDir || defaultsFor(site.generator).contentDir,
         imageUrl: site.imageUrl || "",
         urlTemplate: site.urlTemplate || "",
       });
