@@ -15,6 +15,13 @@ block content
     else if saved
       p.muted(role="status") Settings saved.
 
+    fieldset.field
+      legend Site
+      each generator in generators
+        label.choice
+          input(type="radio" name="generator" value=generator.value checked=values.generator === generator.value)
+          |  #{generator.label}
+
     +contentDirField(values.contentDir)
 
     - const isCustom = !pathLayouts.some((layout) => layout.template === values.pathTemplate)
@@ -55,10 +62,12 @@ block content
         span.optional optional
       input#branch(type="text" name="branch" value=values.branch autocomplete="off" autocapitalize="none" placeholder="The repository's default branch")
 
-    .field
-      label.choice
-        input(type="checkbox" name="draft" checked=values.draft)
-        |  Save new notes as drafts by default
+    //- Only Hugo honours draft = true for now (util/publishing.js supportsDrafts)
+    if values.generator === 'hugo'
+      .field
+        label.choice
+          input(type="checkbox" name="draft" checked=values.draft)
+          |  Save new notes as drafts by default
 
     .composer-actions
       button.button.button-primary(type="submit") Save settings

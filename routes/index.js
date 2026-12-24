@@ -7,8 +7,10 @@ const social = require("../util/social");
 const ai = require("../util/ai");
 const {
   DEFAULT_CONTENT_DIR,
+  GENERATORS,
   publishingSettings,
   parseSettingsForm,
+  supportsDrafts,
   pathLayouts,
   postUrl,
   suggestedContentDir,
@@ -47,8 +49,11 @@ async function hasRepo(req, res, next) {
   try {
     req.publishing = await req.app.locals.settings.get(req.user.id);
     if (!req.publishing) return res.redirect("/setup");
-    // Every render of the composer, re-renders included, keeps this note's draft choice
-    res.locals.draft = chosenDraft(req, Boolean(req.publishing.draft));
+    // Every render of the composer, re-renders included, keeps this note's draft choice. Sites
+    // that can't have drafts (supportsDrafts) get no box, and a posted draft=on is ignored.
+    const { generator, draft } = publishingSettings(req.publishing, config);
+    res.locals.drafts = supportsDrafts(generator);
+    res.locals.draft = res.locals.drafts && chosenDraft(req, draft);
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
       const { title = "", note = "", tags = "" } = req.body || {};
@@ -412,6 +417,7 @@ async function renderSettings(req, res, values, extra = {}) {
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
+    generators: GENERATORS,
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,

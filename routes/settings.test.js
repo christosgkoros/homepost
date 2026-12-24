@@ -67,6 +67,7 @@ async function tokenFrom(agent) {
 }
 
 const VALID = {
+  generator: "hugo",
   content_dir: "content/posts/",
   path_preset: "{slug}/index.md",
   path_template: "",
@@ -127,6 +128,7 @@ describe("/settings", () => {
         "live",
         true,
         "{slug}/index.md",
+        "hugo",
       ],
     ]);
 
@@ -137,7 +139,43 @@ describe("/settings", () => {
   it("saves an empty branch as the default branch and an empty template as no links", async () => {
     const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
     expect(res.status).toBe(302);
-    expect(updates).toEqual([["1", "content/posts", "yaml", "", null, false, "{slug}/index.md"]]);
+    expect(updates).toEqual([
+      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo"],
+    ]);
+  });
+
+  it("offers the site choice first, with Hugo checked for a NULL generator", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/name="generator" value="hugo" checked/);
+    expect(res.text).toMatch(/name="generator" value="jekyll">/);
+    expect(res.text).toMatch(/name="generator" value="other">/);
+    expect(res.text).toContain("Other Markdown site");
+    expect(res.text.indexOf('name="generator"')).toBeLessThan(
+      res.text.indexOf('name="content_dir"'),
+    );
+  });
+
+  it.each(["jekyll", "other"])("hides the draft box on a %s site", async (generator) => {
+    settingsRow.generator = generator;
+    settingsRow.draft = true;
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(new RegExp(`name="generator" value="${generator}" checked`));
+    expect(res.text).not.toContain('name="draft"');
+    expect(res.text).not.toContain("Save new notes as drafts by default");
+  });
+
+  it("saves Jekyll, and never a draft default with it", async () => {
+    const res = await save({ ...VALID, generator: "jekyll" });
+    expect(res.status).toBe(302);
+    expect(updates[0][5]).toBe(false);
+    expect(updates[0][7]).toBe("jekyll");
+  });
+
+  it("rejects an unknown site generator and saves nothing", async () => {
+    const res = await save({ ...VALID, generator: "astro" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Choose Hugo, Jekyll or Other Markdown site.");
+    expect(updates).toEqual([]);
   });
 
   it("offers the file layouts with example paths, the default checked for a NULL layout", async () => {

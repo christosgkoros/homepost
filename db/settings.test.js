@@ -44,6 +44,7 @@ describe("createSettings", () => {
         draft: true,
         ai_model: "anthropic/claude-x",
         blog_description: null,
+        generator: "jekyll",
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -58,10 +59,12 @@ describe("createSettings", () => {
       draft: true,
       aiModel: "anthropic/claude-x",
       blogDescription: null,
+      generator: "jekyll",
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
+    expect(pool.queries[0].sql).toMatch(/repo_last_used_at,\s+generator\s+FROM settings/);
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 
@@ -99,12 +102,13 @@ describe("createSettings", () => {
   it("saves publishing settings, storing an empty branch and path template as NULL", async () => {
     const pool = fakePool();
     const values = { contentDir: "posts", frontMatter: "yaml", urlTemplate: "", branch: "" };
-    await createSettings(pool).savePublishing("1", { ...values, draft: true });
+    await createSettings(pool).savePublishing("1", { ...values, draft: true, generator: "hugo" });
     await createSettings(pool).savePublishing("1", { ...values, pathTemplate: "{slug}.md" });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
-    expect(pool.queries[0].sql).toMatch(/path_template = \$7 WHERE user_id = \$1/);
-    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true, null]);
+    expect(pool.queries[0].sql).toMatch(/path_template = \$7, generator = \$8 WHERE user_id = \$1/);
+    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true, null, "hugo"]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
+    expect(pool.queries[1].params[7]).toBeNull();
   });
 
   it("saves the content folder picked on /setup/content", async () => {

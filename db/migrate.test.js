@@ -39,6 +39,10 @@ describe("listMigrations", () => {
   it("includes the initial migration", async () => {
     expect(await listMigrations()).toContain("001_initial.sql");
   });
+
+  it("includes the site generator migration", async () => {
+    expect(await listMigrations()).toContain("009_generator.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -136,6 +140,7 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     expect(settings).toMatchObject({
       content_dir: "content/notes",
       path_template: null,
+      generator: null,
       front_matter: "toml",
       draft: false,
       ai_model: null,
@@ -146,6 +151,10 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       pool.query("UPDATE settings SET front_matter = 'json' WHERE user_id = $1", [user.id]),
     ).rejects.toThrow(/check constraint/);
     await pool.query("UPDATE settings SET front_matter = 'yaml' WHERE user_id = $1", [user.id]);
+    await expect(
+      pool.query("UPDATE settings SET generator = 'astro' WHERE user_id = $1", [user.id]),
+    ).rejects.toThrow(/check constraint/);
+    await pool.query("UPDATE settings SET generator = 'jekyll' WHERE user_id = $1", [user.id]);
 
     await pool.query("DELETE FROM users WHERE id = $1", [user.id]);
     const { rowCount } = await pool.query("SELECT 1 FROM settings WHERE user_id = $1", [user.id]);

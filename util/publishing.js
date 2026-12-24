@@ -1,6 +1,13 @@
 const { createDatePath, noteSlug } = require("./formatting");
 
 const FRONT_MATTER = ["toml", "yaml"];
+// The site generators offered on /settings; a NULL or unknown saved value means hugo
+const GENERATORS = [
+  { value: "hugo", label: "Hugo" },
+  { value: "jekyll", label: "Jekyll" },
+  { value: "other", label: "Other Markdown site" },
+];
+const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
 const PLACEHOLDER = /\{(\w*)\}/g;
@@ -20,16 +27,24 @@ function defaultUrlTemplate(host) {
   return host ? `${host.replace(/\/+$/, "")}/notes/{yyyy}/{mm}/{dd}/{slug}/` : "";
 }
 
+// Only Hugo honours draft = true for now: Jekyll and other sites would publish the file anyway,
+// so they get no draft choice and every note is published
+function supportsDrafts(generator) {
+  return generator === "hugo";
+}
+
 // The saved row (db/settings.js get) with defaults filled in. A NULL template means the
 // default; an empty one means no post links.
 function publishingSettings(row, config) {
+  const generator = isGenerator(row?.generator) ? row.generator : "hugo";
   return {
+    generator,
     contentDir: row?.contentDir || DEFAULT_CONTENT_DIR,
     pathTemplate: row?.pathTemplate || DEFAULT_PATH_TEMPLATE,
     frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : "toml",
     urlTemplate: row?.urlTemplate ?? defaultUrlTemplate(config.hugo_host),
     branch: row?.branch || "",
-    draft: Boolean(row?.draft),
+    draft: supportsDrafts(generator) && Boolean(row?.draft),
   };
 }
 
@@ -152,15 +167,18 @@ function parseSettingsForm(body) {
   const preset = text("path_preset");
   const custom = preset === "custom";
   const isPreset = PATH_PRESETS.some((p) => p.template === preset);
+  const generator = text("generator");
   const values = {
+    generator,
     contentDir: chosenContentDir(body),
     pathTemplate: custom ? text("path_template") : preset,
     frontMatter: text("front_matter"),
     urlTemplate: text("url_template"),
     branch: text("branch"),
-    draft: body?.draft === "on",
+    draft: supportsDrafts(generator) && body?.draft === "on",
   };
   const errors = [
+    isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
     contentDirError(values.contentDir),
     custom ? pathTemplateError(values.pathTemplate) : isPreset ? null : "Choose a file layout.",
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
@@ -171,6 +189,8 @@ function parseSettingsForm(body) {
 }
 
 module.exports = {
+  GENERATORS,
+  supportsDrafts,
   DEFAULT_CONTENT_DIR,
   chosenContentDir,
   suggestedContentDir,

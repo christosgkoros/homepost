@@ -9,6 +9,7 @@ const date = new Date(2026, 0, 5, 9, 3);
 describe("publishingSettings", () => {
   it("fills in defaults, with the template from HUGO_HOST", () => {
     expect(p.publishingSettings(null, { hugo_host: "https://blog.example/" })).toEqual({
+      generator: "hugo",
       contentDir: "content",
       pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
       frontMatter: "toml",
@@ -32,6 +33,7 @@ describe("publishingSettings", () => {
 
   it("keeps saved values, including an empty template", () => {
     const row = {
+      generator: "hugo",
       contentDir: "posts",
       pathTemplate: "{slug}.md",
       frontMatter: "yaml",
@@ -44,6 +46,25 @@ describe("publishingSettings", () => {
 
   it("falls back to TOML for an unknown format", () => {
     expect(p.publishingSettings({ frontMatter: "json" }, {}).frontMatter).toBe("toml");
+  });
+
+  it("treats a NULL or unknown generator as Hugo and keeps the known ones", () => {
+    for (const generator of [null, undefined, "", "astro", "HUGO"]) {
+      expect(p.publishingSettings({ generator }, {}).generator).toBe("hugo");
+    }
+    for (const generator of ["hugo", "jekyll", "other"]) {
+      expect(p.publishingSettings({ generator }, {}).generator).toBe(generator);
+    }
+  });
+
+  it("has drafts only on Hugo sites, whatever the saved draft setting", () => {
+    expect(p.publishingSettings({ draft: true }, {}).draft).toBe(true);
+    expect(p.publishingSettings({ generator: "hugo", draft: true }, {}).draft).toBe(true);
+    expect(p.publishingSettings({ generator: "jekyll", draft: true }, {}).draft).toBe(false);
+    expect(p.publishingSettings({ generator: "other", draft: true }, {}).draft).toBe(false);
+    expect(p.supportsDrafts("hugo")).toBe(true);
+    expect(p.supportsDrafts("jekyll")).toBe(false);
+    expect(p.supportsDrafts("other")).toBe(false);
   });
 });
 
@@ -204,7 +225,7 @@ describe("settings validation", () => {
   });
 
   it("reads the file layout from the preset or the custom field", () => {
-    const base = { content_dir: "c", front_matter: "toml" };
+    const base = { generator: "hugo", content_dir: "c", front_matter: "toml" };
     const parse = (fields) => p.parseSettingsForm({ ...base, ...fields });
     expect(parse({ path_preset: "{slug}.md", path_template: "x" }).values.pathTemplate).toBe(
       "{slug}.md",
@@ -230,6 +251,7 @@ describe("settings validation", () => {
 
   it("trims the form, drops trailing slashes and reads the checkbox", () => {
     const { values, errors } = p.parseSettingsForm({
+      generator: "hugo",
       content_dir: " content/notes/ ",
       path_preset: "{slug}/index.md",
       front_matter: "toml",
@@ -239,6 +261,7 @@ describe("settings validation", () => {
     });
     expect(errors).toEqual([]);
     expect(values).toEqual({
+      generator: "hugo",
       contentDir: "content/notes",
       pathTemplate: "{slug}/index.md",
       frontMatter: "toml",
@@ -246,6 +269,27 @@ describe("settings validation", () => {
       branch: "main",
       draft: true,
     });
-    expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(3);
+    expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(4);
+  });
+
+  it("accepts the three site generators and rejects anything else", () => {
+    const form = {
+      content_dir: "content",
+      path_preset: "{slug}.md",
+      front_matter: "yaml",
+      draft: "on",
+    };
+    for (const generator of ["hugo", "jekyll", "other"]) {
+      const { values, errors } = p.parseSettingsForm({ ...form, generator });
+      expect(errors).toEqual([]);
+      expect(values.generator).toBe(generator);
+      // Only Hugo keeps a ticked draft box (a crafted form on a Jekyll site can't save one)
+      expect(values.draft).toBe(generator === "hugo");
+    }
+    for (const generator of [undefined, "", "astro", ["hugo"]]) {
+      expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
+        "Choose Hugo, Jekyll or Other Markdown site.",
+      ]);
+    }
   });
 });
