@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 300" width="560" height="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">
+  <title>A note written on a phone, published to yourname.example, then shared on Mastodon and Bluesky</title>
+  <style>
+    .bg { fill: #f6f4ef; } .surface { fill: #ffffff; } .field { fill: #fbfaf7; }
+    .edge { stroke: #e3e0d8; stroke-width: 1; } .ink { fill: #1d1f22; } .muted { fill: #6a6e74; }
+    .dot { fill: #e3e0d8; } .chip { fill: #f2b632; fill-opacity: 0.22; } .accent { fill: #f2b632; }
+    .primary { fill: #1d1f22; } .primary-ink { fill: #ffffff; }
+    .dash { fill: none; stroke: #f2b632; stroke-width: 2; stroke-dasharray: 5 5; }
+    .serif { font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; }
+  </style>
+  <defs>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#f2b632" stop-opacity="0.24" />
+      <stop offset="1" stop-color="#f2b632" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <ellipse cx="280" cy="150" rx="290" ry="165" fill="url(#glow)" />
+
+  <!-- The phone, with the note, its tags and the Publish button -->
+  <rect class="surface edge" x="10" y="14" width="124" height="272" rx="21" />
+  <rect class="bg" x="17" y="21" width="110" height="258" rx="16" />
+  <rect class="field edge" x="24" y="40" width="96" height="80" rx="8" />
+  <text class="ink" font-size="11"><tspan x="31" y="58">Finally fixed the</tspan><tspan x="31" y="74">squeaky gate.</tspan><tspan x="31" y="90">Two screws and</tspan><tspan x="31" y="106">a bit of oil.</tspan></text>
+  <rect class="chip" x="24" y="130" width="46" height="18" rx="9" />
+  <text x="32" y="143" font-size="11"><tspan class="muted">#</tspan><tspan class="ink">home</tspan></text>
+  <rect class="chip" x="76" y="130" width="36" height="18" rx="9" />
+  <text x="83" y="143" font-size="11"><tspan class="muted">#</tspan><tspan class="ink">diy</tspan></text>
+  <rect class="primary" x="24" y="246" width="96" height="24" rx="12" />
+  <text class="primary-ink" x="72" y="262" text-anchor="middle" font-weight="600">Publish</text>
+
+  <!-- The dashed link from the phone to the post on your site -->
+  <path class="dash" d="M138 160 C 162 160, 152 70, 176 70" />
+
+  <!-- The post on your own site -->
+  <rect class="surface edge" x="178" y="14" width="372" height="124" rx="10" />
+  <path class="field" d="M188.5 14.5 h351 a9.5 9.5 0 0 1 9.5 9.5 v16 h-370 v-16 a9.5 9.5 0 0 1 9.5 -9.5 z" />
+  <path class="edge" d="M179 40.5 h370" />
+  <circle class="dot" cx="192" cy="27" r="3.5" />
+  <circle class="dot" cx="202" cy="27" r="3.5" />
+  <circle class="dot" cx="212" cy="27" r="3.5" />
+  <rect class="bg" x="224" y="19" width="314" height="16" rx="8" />
+  <text class="muted" x="233" y="31" font-size="11">yourname.example</text>
+  <text class="muted" x="192" y="62" font-size="11">12 May</text>
+  <text class="ink serif" font-size="16"><tspan x="192" y="86">Finally fixed the squeaky gate.</tspan><tspan x="192" y="108">Two screws and a bit of oil.</tspan></text>
+
+  <!-- The copies on Mastodon and Bluesky, each linking back -->
+  <path class="dash" d="M268.5 140 v30 M459.5 140 v30" />
+  <rect class="surface edge" x="178" y="172" width="181" height="108" rx="9" />
+  <g class="ink" transform="translate(188 182) scale(0.583)"><path d="M23.268 5.313c-.35-2.578-2.617-4.61-5.304-5.004C17.51.242 15.792 0 11.813 0h-.03c-3.98 0-4.835.242-5.288.309C3.882.692 1.496 2.518.917 5.127.64 6.412.61 7.837.661 9.143c.074 1.874.088 3.745.26 5.611.118 1.24.325 2.47.62 3.68.55 2.237 2.777 4.098 4.96 4.857 2.336.792 4.849.923 7.256.38.265-.061.527-.132.786-.213.585-.184 1.27-.39 1.774-.753a.057.057 0 0 0 .023-.043v-1.809a.052.052 0 0 0-.02-.041.053.053 0 0 0-.046-.01 20.282 20.282 0 0 1-4.709.545c-2.73 0-3.463-1.284-3.674-1.818a5.593 5.593 0 0 1-.319-1.433.053.053 0 0 1 .066-.054c1.517.363 3.072.546 4.632.546.376 0 .75 0 1.125-.01 1.57-.044 3.224-.124 4.768-.422.038-.008.077-.015.11-.024 2.435-.464 4.753-1.920 4.989-5.604.008-.145.03-1.52.03-1.67.002-.512.167-3.63-.024-5.545zm-3.748 9.195h-2.561V8.29c0-1.309-.55-1.976-1.67-1.976-1.23 0-1.846.79-1.846 2.35v3.403h-2.546V8.663c0-1.56-.617-2.35-1.848-2.35-1.112 0-1.668.668-1.670 1.977v6.218H4.822V8.102c0-1.310.337-2.350 1.011-3.120.696-.77 1.608-1.164 2.740-1.164 1.311 0 2.302.5 2.962 1.498l.638 1.060.638-1.060c.66-.999 1.650-1.498 2.960-1.498 1.130 0 2.043.395 2.740 1.164.675.77 1.012 1.810 1.012 3.120z" /></g>
+  <text class="ink" x="208" y="194" font-weight="600">Mastodon</text>
+  <text class="ink"><tspan x="188" y="218">Finally fixed the</tspan><tspan x="188" y="234">squeaky gate…</tspan></text>
+  <rect class="field" x="188" y="246" width="161" height="22" rx="4" />
+  <rect class="accent" x="188" y="246" width="3" height="22" />
+  <text class="muted" x="198" y="261" font-size="11">yourname.example</text>
+
+  <rect class="surface edge" x="369" y="172" width="181" height="108" rx="9" />
+  <g class="ink" transform="translate(379 182) scale(0.583)"><path d="M12 10.8c-1.087-2.114-4.046-6.053-6.798-7.995C2.566.944 1.561 1.266.902 1.565.139 1.908 0 3.08 0 3.768c0 .69.378 5.65.624 6.479.815 2.736 3.713 3.66 6.383 3.364.136-.02.275-.039.415-.056-.138.022-.276.04-.415.056-3.912.58-7.387 2.005-2.83 7.078 5.013 5.19 6.87-1.113 7.823-4.308.953 3.195 2.05 9.271 7.733 4.308 4.267-4.308 1.172-6.498-2.74-7.078a8.741 8.741 0 0 1-.415-.056c.14.017.279.036.415.056 2.67.297 5.568-.628 6.383-3.364.246-.828.624-5.790.624-6.478 0-.69-.139-1.861-.902-2.206-.659-.298-1.664-.62-4.3 1.24C16.046 4.748 13.087 8.687 12 10.8Z" /></g>
+  <text class="ink" x="399" y="194" font-weight="600">Bluesky</text>
+  <text class="ink"><tspan x="379" y="218">Finally fixed the</tspan><tspan x="379" y="234">squeaky gate…</tspan></text>
+  <rect class="field" x="379" y="246" width="161" height="22" rx="4" />
+  <rect class="accent" x="379" y="246" width="3" height="22" />
+  <text class="muted" x="389" y="261" font-size="11">yourname.example</text>
+</svg>

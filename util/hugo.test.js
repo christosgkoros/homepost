@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -415,5 +416,22 @@ Finally fixed the squeaky gate. Two screws and a bit of oil.
     await publishNote(data, {}, publishingSettings(null, {}));
     expect(commitFile.mock.calls[0][0]).toEqual([sampleNoteFile()]);
     commitFile.mockRestore();
+  });
+
+  // The README shows the sample as it is written on a UTC server, such as Cloud Run
+  it("is the file the README shows", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const section = readme.split("## It's just a Markdown file")[1].split("\n## ")[0];
+    const block = section.match(/\n```toml\n([\s\S]*?)```\n/)[1];
+    const timeZone = process.env.TZ;
+    process.env.TZ = "UTC";
+    try {
+      const { path, content } = sampleNoteFile();
+      expect(block).toBe(content);
+      expect(section).toContain(`\`${path}\`:\n`);
+    } finally {
+      if (timeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = timeZone;
+    }
   });
 });
