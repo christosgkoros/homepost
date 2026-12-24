@@ -14,6 +14,24 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The database tests (db/*.test.js, util/secrets.test.js) skip themselves without
+    # TEST_DATABASE_URL; each makes and drops its own schema. Same image as docker-compose.yml.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: notes
+          POSTGRES_PASSWORD: notes
+          POSTGRES_DB: notes
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U notes -d notes"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgres://notes:notes@localhost:5432/notes
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,8 +39,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run format:check
-      - run: npm run lint
-      - run: npm test
+      # The same checks as locally, so a new step in package.json's "check" runs here too
+      - run: npm run check
       - name: Build the Docker image (what Cloud Run deploys)
         run: docker build --tag homepost:ci .
