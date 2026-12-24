@@ -8,7 +8,7 @@ include mixins/landing-icons
 //- and the GitHub App permissions in env.example. `sample` is util/hugo.js sampleNoteFile().
 
 block head
-  - const lede = "Post from your phone to your own Hugo site, then to Mastodon and Bluesky."
+  - const lede = "Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky."
   meta(name="description" content=lede)
   meta(property="og:title" content="Homepost")
   meta(property="og:description" content=lede)
@@ -24,7 +24,7 @@ block content
   .landing
     section.landing-hero
       .hero-copy
-        h1 Post from your phone to your own Hugo site, then to Mastodon and Bluesky.
+        h1 Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.
         p.lede Write a short note, and Homepost commits it to your site's repository and shares it with a link back.
         .hero-actions
           +githubButton
@@ -39,7 +39,7 @@ block content
           span.step-badge(aria-hidden="true") 1
           +icon("branch")
           h3 Connect your blog
-          p Install the GitHub App on the one repository that holds your Hugo site.
+          p Install the GitHub App on the one repository that holds your blog.
         li.landing-card
           span.step-badge(aria-hidden="true") 2
           +icon("pencil")
@@ -113,7 +113,7 @@ block content
     section.landing-section
       h2 What you need
       .callout
-        p A Hugo site in a GitHub repository that already rebuilds on push, for example with Netlify, Cloudflare Pages or GitHub Pages.
+        p A Hugo or Jekyll site in a GitHub repository that already rebuilds on push, for example with Netlify, Cloudflare Pages or GitHub Pages.
         ul.badges(aria-hidden="true")
           li Netlify
           li Cloudflare Pages
@@ -126,7 +126,7 @@ block content
           summary
             span Does it work with my theme?
             +icon("chevron")
-          p Yes. Notes use standard Hugo front matter, and you choose the content folder they go in.
+          p Yes. Notes use standard Hugo or Jekyll front matter, and you choose the folder they go in and any extra keys your theme needs, such as layout: post.
         details
           summary
             span Is AI required?

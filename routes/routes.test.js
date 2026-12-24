@@ -529,7 +529,8 @@ describe("GET /", () => {
     config.public_url = realPublicUrl;
   });
 
-  const LEDE = "Post from your phone to your own Hugo site, then to Mastodon and Bluesky.";
+  const LEDE =
+    "Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.";
 
   it("shows signed-out visitors the landing page", async () => {
     const res = await request(app).get("/");

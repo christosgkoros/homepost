@@ -84,6 +84,152 @@ describe("publishingSettings", () => {
   });
 });
 
+describe("generator defaults", () => {
+  it("has Hugo's defaults for Hugo and Other, and Jekyll's conventions for Jekyll", () => {
+    const hugo = {
+      contentDir: "content",
+      pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
+      frontMatter: "toml",
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+    };
+    expect(p.GENERATOR_DEFAULTS).toEqual({
+      hugo,
+      jekyll: {
+        contentDir: "_posts",
+        pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+        frontMatter: "yaml",
+        imageDir: "assets/images",
+        imageUrl: "/assets/images",
+        extraFrontMatter: [{ key: "layout", value: "post" }],
+      },
+      other: hugo,
+    });
+    expect(p.defaultsFor("astro")).toBe(p.GENERATOR_DEFAULTS.hugo);
+  });
+
+  it("fills a Jekyll row's NULLs with Jekyll's defaults, but NULL extra front matter is none", () => {
+    expect(p.publishingSettings({ generator: "jekyll" }, {})).toMatchObject({
+      contentDir: "_posts",
+      pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "assets/images",
+      imageUrl: "/assets/images",
+      extraFrontMatter: [],
+    });
+  });
+
+  it("lists Jekyll's layouts without Page bundle, with its default marked", () => {
+    const jekyll = p.pathLayouts("_posts", date, "jekyll");
+    expect(jekyll.map((l) => l.label)).toEqual(["By date", "Flat", "Date-prefixed (default)"]);
+    expect(jekyll[2].example).toBe("_posts/2026-01-05-my-note.md");
+    expect(p.pathLayouts("content", date).map((l) => l.label)).toEqual([
+      "By date (default)",
+      "Flat",
+      "Page bundle",
+      "Date-prefixed",
+    ]);
+  });
+});
+
+describe("switching generator", () => {
+  // The form as /settings fills it for a fresh Hugo user
+  const fresh = {
+    content_dir: "content",
+    path_preset: "{yyyy}/{mm}/{dd}/{slug}.md",
+    front_matter: "toml",
+    image_dir: "",
+    image_url: "",
+    extra_front_matter: "",
+  };
+  const pick = ({
+    contentDir,
+    pathTemplate,
+    frontMatter,
+    imageDir,
+    imageUrl,
+    extraFrontMatter,
+  }) => ({
+    contentDir,
+    pathTemplate,
+    frontMatter,
+    imageDir,
+    imageUrl,
+    extraFrontMatter,
+  });
+
+  it("gives exactly Jekyll's defaults from fresh Hugo defaults", () => {
+    const { values, errors, changed } = p.parseSettingsForm(
+      { ...fresh, generator: "jekyll" },
+      "hugo",
+    );
+    expect(errors).toEqual([]);
+    expect(pick(values)).toEqual(p.GENERATOR_DEFAULTS.jekyll);
+    expect(values.extraFrontMatterText).toBe("layout: post");
+    expect(changed).toEqual([
+      "contentDir",
+      "pathTemplate",
+      "frontMatter",
+      "imageDir",
+      "imageUrl",
+      "extraFrontMatter",
+    ]);
+    expect(p.switchNotice("jekyll", changed)).toBe(
+      "Changed to Jekyll's defaults: content folder, file layout, front matter, photo folder, photo URL prefix, extra front matter.",
+    );
+  });
+
+  it("keeps the fields the user changed", () => {
+    const form = {
+      ...fresh,
+      generator: "jekyll",
+      content_dir: "site/_posts",
+      path_preset: "{slug}.md",
+    };
+    const { values, errors, changed } = p.parseSettingsForm(form, "hugo");
+    expect(errors).toEqual([]);
+    expect(values.contentDir).toBe("site/_posts");
+    expect(values.pathTemplate).toBe("{slug}.md");
+    expect(values.frontMatter).toBe("yaml");
+    expect(changed).not.toContain("contentDir");
+    expect(changed).not.toContain("pathTemplate");
+  });
+
+  it("goes back from Jekyll's defaults to Hugo's", () => {
+    const jekyll = {
+      generator: "hugo",
+      content_dir: "_posts",
+      path_preset: "{yyyy}-{mm}-{dd}-{slug}.md",
+      front_matter: "yaml",
+      image_dir: "assets/images",
+      image_url: "/assets/images",
+      extra_front_matter: "layout: post",
+    };
+    const { values, errors } = p.parseSettingsForm(jekyll, "jekyll");
+    expect(errors).toEqual([]);
+    expect(pick(values)).toEqual(p.GENERATOR_DEFAULTS.hugo);
+    expect(values.extraFrontMatterText).toBe("");
+  });
+
+  it("changes nothing without a switch, or between Hugo and Other", () => {
+    expect(p.parseSettingsForm({ ...fresh, generator: "hugo" }, "hugo").changed).toEqual([]);
+    expect(p.parseSettingsForm({ ...fresh, generator: "other" }, "hugo").changed).toEqual([]);
+    const { values, changed } = p.parseSettingsForm({ ...fresh, generator: "hugo" });
+    expect(changed).toEqual([]);
+    expect(values.contentDir).toBe("content");
+  });
+
+  it("names only known fields and generators in the notice", () => {
+    expect(p.switchNotice("jekyll", [])).toBe("");
+    expect(p.switchNotice("jekyll", ["toString", "<b>"])).toBe("");
+    expect(p.switchNotice("astro", ["contentDir"])).toBe("");
+    expect(p.switchNotice("hugo", ["imageUrl"])).toBe(
+      "Changed to Hugo's defaults: photo URL prefix.",
+    );
+  });
+});
+
 describe("content folder field", () => {
   it("takes the typed folder, trimmed, without trailing slashes", () => {
     expect(p.chosenContentDir({ content_dir: " content/posts/ " })).toBe("content/posts");
@@ -377,6 +523,23 @@ describe("settings validation", () => {
       extraFrontMatter: [],
       extraFrontMatterText: "",
     });
+  });
+
+  it("refuses Page bundle and TOML for Jekyll and allows them for Hugo and Other", () => {
+    const form = { content_dir: "_posts", path_preset: "{slug}/index.md", front_matter: "toml" };
+    expect(p.parseSettingsForm({ ...form, generator: "jekyll" }).errors).toEqual([
+      "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle.",
+      "Jekyll reads only YAML front matter, so choose YAML.",
+    ]);
+    const custom = { ...form, path_preset: "custom", path_template: "{yyyy}/{slug}/index.md" };
+    expect(p.parseSettingsForm({ ...custom, generator: "jekyll" }).errors[0]).toMatch(
+      /Page bundle/,
+    );
+    for (const generator of ["hugo", "other"]) {
+      expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([]);
+    }
+    expect(p.offersPageBundle("jekyll")).toBe(false);
+    expect(p.offersToml("hugo")).toBe(true);
   });
 
   it("accepts the three site generators and rejects anything else", () => {

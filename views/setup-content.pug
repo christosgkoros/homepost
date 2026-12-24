@@ -6,7 +6,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted The folder in #{repoFullName} that notes are saved to. You can change it later in Settings.
+      p.muted The folder in #{repoFullName} that notes are saved to: content for a Hugo site, _posts for a Jekyll one. You can change it, and pick Jekyll, later in Settings.
 
     if errors
       .alert(role="alert")
