@@ -45,5 +45,9 @@ block content
           if urlTemplate
             |  Post links will look like #{urlTemplate}.
 
+    //- Found in an Eleventy config (util/siteDetection.js); used only when Eleventy is picked
+    if siteSkipsDrafts
+      input(type="hidden" name="site_skips_drafts" value="on")
+
     .composer-actions
       button.button.button-primary(type="submit") Use these settings

@@ -197,6 +197,38 @@ A note
 `);
   });
 
+  it("writes draft: true or false for an Eleventy site that leaves out drafts", () => {
+    expect(formatOutput(note, true, "yaml", "eleventy", [], true)).toBe(`---
+title: "Hello world"
+date: "2026-01-05T09:03:00.000Z"
+tags: ["hugo", "notes"]
+draft: true
+---
+A note
+`);
+    expect(formatOutput(note, false, "yaml", "eleventy", [], true)).toContain(
+      'tags: ["hugo", "notes"]\ndraft: false\n---',
+    );
+  });
+
+  it("writes no draft key for an Eleventy site that may publish drafts", () => {
+    for (const isDraft of [true, false]) {
+      const output = formatOutput(note, isDraft, "yaml", "eleventy");
+      expect(output).not.toContain("draft");
+      expect(output).not.toContain("published");
+    }
+  });
+
+  it("ignores the Eleventy setting for Hugo and Jekyll", () => {
+    for (const generator of ["hugo", "jekyll"]) {
+      for (const isDraft of [true, false]) {
+        expect(formatOutput(note, isDraft, "yaml", generator, [], true)).toBe(
+          formatOutput(note, isDraft, "yaml", generator),
+        );
+      }
+    }
+  });
+
   it.each(["toml", "yaml"])("writes no draft or published key for Other (%s)", (format) => {
     for (const isDraft of [true, false]) {
       const output = formatOutput(note, isDraft, format, "other");
@@ -392,6 +424,23 @@ describe("publishNote", () => {
     expect(path).toBe("_posts/2026-01-05-hello-world.md");
     expect(content).toBe(formatOutput(data, true, "yaml", "jekyll"));
     expect(content).toContain("\npublished: false\n");
+  });
+
+  it("writes an Eleventy draft as draft: true only when the site leaves out drafts", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const eleventy = {
+      generator: "eleventy",
+      contentDir: "content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      draft: true,
+    };
+
+    await publishNote(note, {}, { ...eleventy, siteSkipsDrafts: true });
+    await publishNote(note, {}, { ...eleventy, draft: false });
+
+    expect(commitFile.mock.calls[0][0][0].content).toContain("\ndraft: true\n");
+    expect(commitFile.mock.calls[1][0][0].content).not.toContain("draft");
   });
 
   it("writes the saved extra front matter", async () => {

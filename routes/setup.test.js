@@ -274,7 +274,37 @@ describe("where notes go", () => {
       imageUrl: "/images",
       extraFrontMatter: [],
       urlTemplate: null,
+      siteSkipsDrafts: false,
     });
+  });
+
+  it("carries a detected drafts preprocessor to the saved Eleventy settings", async () => {
+    const repoReader = stubReader({
+      "eleventy.config.js": 'eleventyConfig.addPreprocessor("drafts", "*", (data) => {});',
+    });
+    const settings = picked();
+    const { app } = buildApp({ settings, repoReader });
+    const page = await request(app).get("/setup/content");
+    expect(page.text).toContain('<input type="hidden" name="site_skips_drafts" value="on">');
+
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "eleventy", content_dir: "content/blog", site_skips_drafts: "on" });
+    expect(settings.saveSetup.mock.calls[0][1].siteSkipsDrafts).toBe(true);
+    // Only for Eleventy
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "hugo", content_dir: "content", site_skips_drafts: "on" });
+    expect(settings.saveSetup.mock.calls[1][1].siteSkipsDrafts).toBe(false);
+  });
+
+  it("sends no drafts field for an Eleventy config without the preprocessor", async () => {
+    const repoReader = stubReader({ "eleventy.config.js": "export default function () {}" });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const page = await request(app).get("/setup/content");
+    expect(page.text).not.toContain('name="site_skips_drafts"');
   });
 
   it("warns that Other mode will probably break an Astro build, and still allows it", async () => {
@@ -317,6 +347,7 @@ describe("where notes go", () => {
       imageUrl: "/images",
       extraFrontMatter: [],
       urlTemplate: null,
+      siteSkipsDrafts: false,
     });
     expect((await request(app).get("/")).status).toBe(200);
   });
@@ -340,6 +371,7 @@ describe("where notes go", () => {
       imageUrl: "/blog/assets/images",
       extraFrontMatter: [{ key: "layout", value: "post" }],
       urlTemplate: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+      siteSkipsDrafts: false,
     });
     // Lands in the composer ready to publish
     expect((await request(app).get("/")).status).toBe(200);

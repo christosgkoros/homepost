@@ -72,11 +72,17 @@ function packageNames(text) {
 // Root config files, and package.json dependencies, of the JavaScript and Python generators.
 // generator is the /settings value to pick: its own preset, or other for those with none.
 const configFiles = (base, exts) => exts.map((ext) => `${base}.${ext}`);
+const ELEVENTY_CONFIGS = [
+  ...configFiles("eleventy.config", ["js", "mjs", "cjs", "ts"]),
+  ".eleventy.js",
+];
+// eleventy-base-blog's drafts preprocessor, which leaves out draft: true pages in production
+const DRAFTS_PREPROCESSOR = /addPreprocessor\(\s*(["'])drafts\1/;
 const OTHER_SIGNALS = [
   {
     detected: "eleventy",
     generator: "eleventy",
-    files: [...configFiles("eleventy.config", ["js", "mjs", "cjs", "ts"]), ".eleventy.js"],
+    files: ELEVENTY_CONFIGS,
     packages: ["@11ty/eleventy"],
   },
   {
@@ -98,7 +104,8 @@ const OTHER_SIGNALS = [
 ];
 
 // reader is { listRoot, readFile } (util/githubApp.js repoReader): { generator, detected,
-// imageUrl?, urlTemplate? }. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
+// imageUrl?, urlTemplate?, siteSkipsDrafts? }. siteSkipsDrafts is true for an Eleventy site
+// whose config adds the base blog's drafts preprocessor. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
 // astro, zola, nextjs, docusaurus, pelican), or null for nothing, which suggests Hugo. generator
 // is the /settings value to pick: hugo, jekyll, eleventy, or other for the rest. A Hugo config
 // wins over everything. Files over 64 KB and files that fail to read count as missing. Only a failing
@@ -146,9 +153,25 @@ async function detectSite(reader) {
       site.files.some((name) => files.has(name)) ||
       site.packages.some((name) => packages.has(name)),
   );
+  if (other?.detected === "eleventy") {
+    return {
+      generator: "eleventy",
+      detected: "eleventy",
+      ...((await eleventySkipsDrafts(files, read)) ? { siteSkipsDrafts: true } : {}),
+    };
+  }
   return other
     ? { generator: other.generator || "other", detected: other.detected }
     : { generator: "hugo", detected: null };
+}
+
+// Whether a root Eleventy config adds the base blog's drafts preprocessor. Only that test is
+// made; nothing else from the file is read or kept.
+async function eleventySkipsDrafts(files, read) {
+  for (const name of ELEVENTY_CONFIGS) {
+    if (files.has(name) && DRAFTS_PREPROCESSOR.test((await read(name)) ?? "")) return true;
+  }
+  return false;
 }
 
 module.exports = { detectSite, jekyllConfigValues, jekyllSuggestions, JEKYLL_PERMALINK };

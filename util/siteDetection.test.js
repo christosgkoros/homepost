@@ -130,6 +130,34 @@ describe("detectSite", () => {
   });
 
   it.each([
+    ['eleventyConfig.addPreprocessor("drafts", "*", (data) => {});', "double quotes"],
+    ["eleventyConfig.addPreprocessor('drafts', '*', (data) => {});", "single quotes"],
+    ['eleventyConfig.addPreprocessor(\n\t\t"drafts",\n\t\t"*",', "a line break"],
+  ])("finds the base blog's drafts preprocessor in %j (%s)", async (text) => {
+    expect(await detectSite(reader({ "eleventy.config.js": text }))).toEqual({
+      ...ELEVENTY,
+      siteSkipsDrafts: true,
+    });
+    expect(await detectSite(reader({ ".eleventy.js": text }))).toEqual({
+      ...ELEVENTY,
+      siteSkipsDrafts: true,
+    });
+  });
+
+  it("finds no drafts in an Eleventy config without the preprocessor", async () => {
+    for (const text of [
+      "export default function (eleventyConfig) {}",
+      'eleventyConfig.addPreprocessor("other", "*", () => {});',
+      'addPreprocessor("drafts\', "*")',
+    ]) {
+      expect(await detectSite(reader({ "eleventy.config.mjs": text }))).toEqual(ELEVENTY);
+    }
+    // A config found only through package.json isn't read
+    const onlyPackage = reader({ "package.json": pkg({ "@11ty/eleventy": "3" }) });
+    expect(await detectSite(onlyPackage)).toEqual(ELEVENTY);
+  });
+
+  it.each([
     ["astro.config.mjs", "astro"],
     ["astro.config.js", "astro"],
     ["astro.config.ts", "astro"],

@@ -111,8 +111,20 @@ block content
         span.optional optional
       input#branch(type="text" name="branch" value=values.branch autocomplete="off" autocapitalize="none" placeholder="The repository's default branch")
 
-    //- Hugo and Jekyll keep drafts off the site (util/publishing.js supportsDrafts)
-    if values.generator === 'hugo' || values.generator === 'jekyll'
+    //- Eleventy has no drafts of its own (util/publishing.js supportsDrafts); pre-ticked at setup
+    //- when the config adds the base blog's drafts preprocessor (util/siteDetection.js)
+    if eleventy
+      .field
+        label.choice
+          input(type="checkbox" name="site_skips_drafts" checked=values.siteSkipsDrafts)
+          |  My site leaves out pages with
+          |
+          code draft: true
+        .field-meta
+          span To check, look for addPreprocessor("drafts" in your eleventy.config.js, as in the base blog; without it, a draft would be published.
+
+    //- Hugo and Jekyll keep drafts off the site, and Eleventy when the box above is saved ticked
+    if drafts
       .field
         label.choice
           input(type="checkbox" name="draft" checked=values.draft)

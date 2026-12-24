@@ -48,6 +48,7 @@ describe("createSettings", () => {
         image_dir: "assets/images",
         image_url: null,
         extra_front_matter: [{ key: "layout", value: "post" }],
+        site_skips_drafts: true,
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -66,14 +67,19 @@ describe("createSettings", () => {
       imageDir: "assets/images",
       imageUrl: null,
       extraFrontMatter: [{ key: "layout", value: "post" }],
+      siteSkipsDrafts: true,
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts\s+FROM settings/,
     );
     expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
+    // NULL means the site may publish draft: true pages
+    expect(
+      (await createSettings(fakePool([{ site_skips_drafts: null }])).get("1")).siteSkipsDrafts,
+    ).toBe(false);
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 
@@ -120,7 +126,7 @@ describe("createSettings", () => {
     });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(
-      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb\s+WHERE user_id = \$1/,
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12\s+WHERE user_id = \$1/,
     );
     expect(pool.queries[0].params).toEqual([
       "1",
@@ -134,10 +140,16 @@ describe("createSettings", () => {
       null,
       null,
       null,
+      false,
     ]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
     expect(pool.queries[1].params[7]).toBeNull();
-    expect(pool.queries[1].params.slice(8)).toEqual(["assets/images", "/assets/images", null]);
+    expect(pool.queries[1].params.slice(8)).toEqual([
+      "assets/images",
+      "/assets/images",
+      null,
+      false,
+    ]);
   });
 
   it("saves extra front matter as a JSON array in order, and none as NULL", async () => {
@@ -175,8 +187,11 @@ describe("createSettings", () => {
       imageUrl: "/images",
       extraFrontMatter: [],
       urlTemplate: null,
+      siteSkipsDrafts: true,
     });
-    expect(pool.queries[0].sql).toMatch(/url_template = COALESCE\(\$9, url_template\)/);
+    expect(pool.queries[0].sql).toMatch(
+      /url_template = COALESCE\(\$9, url_template\), site_skips_drafts = \$10/,
+    );
     expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1$/);
     expect(pool.queries[0].params).toEqual([
       "1",
@@ -188,8 +203,9 @@ describe("createSettings", () => {
       "/blog/assets/images",
       '[{"key":"layout","value":"post"}]',
       "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+      false,
     ]);
-    expect(pool.queries[1].params.slice(7)).toEqual([null, null]);
+    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {

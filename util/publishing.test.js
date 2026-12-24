@@ -15,6 +15,7 @@ describe("publishingSettings", () => {
       frontMatter: "toml",
       urlTemplate: "https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/",
       branch: "",
+      siteSkipsDrafts: false,
       draft: false,
       imageDir: "static/images",
       imageUrl: "/images",
@@ -46,6 +47,7 @@ describe("publishingSettings", () => {
       frontMatter: "yaml",
       urlTemplate: "",
       branch: "",
+      siteSkipsDrafts: false,
       draft: false,
       imageDir: "public/images",
       imageUrl: "/images",
@@ -61,6 +63,7 @@ describe("publishingSettings", () => {
       frontMatter: "yaml",
       urlTemplate: "",
       branch: "live",
+      siteSkipsDrafts: false,
       draft: true,
       imageDir: "assets/images",
       imageUrl: "/myrepo/assets/images",
@@ -96,6 +99,27 @@ describe("publishingSettings", () => {
     expect(p.supportsDrafts("hugo")).toBe(true);
     expect(p.supportsDrafts("jekyll")).toBe(true);
     expect(p.supportsDrafts("other")).toBe(false);
+    expect(p.supportsDrafts("other", true)).toBe(false);
+  });
+
+  it("has drafts on an Eleventy site only when it leaves out draft: true pages", () => {
+    const eleventy = (row) => p.publishingSettings({ generator: "eleventy", ...row }, {});
+    expect(eleventy({ siteSkipsDrafts: true, draft: true })).toMatchObject({
+      siteSkipsDrafts: true,
+      draft: true,
+    });
+    expect(eleventy({ siteSkipsDrafts: false, draft: true })).toMatchObject({
+      siteSkipsDrafts: false,
+      draft: false,
+    });
+    expect(eleventy({ siteSkipsDrafts: null, draft: true }).draft).toBe(false);
+    // The setting means nothing for the other generators
+    expect(p.publishingSettings({ generator: "hugo", siteSkipsDrafts: true }, {})).toMatchObject({
+      siteSkipsDrafts: false,
+    });
+    expect(p.supportsDrafts("eleventy", true)).toBe(true);
+    expect(p.supportsDrafts("eleventy", false)).toBe(false);
+    expect(p.supportsDrafts("hugo", false)).toBe(true);
   });
 });
 
@@ -452,6 +476,7 @@ describe("settings validation", () => {
       frontMatter: "toml",
       urlTemplate: "",
       branch: "main",
+      siteSkipsDrafts: false,
       draft: true,
       imageDir: "",
       imageUrl: "",
@@ -577,11 +602,29 @@ describe("settings validation", () => {
     const { values, errors } = p.parseSettingsForm({ ...form, front_matter: "yaml", draft: "on" });
     expect(errors).toEqual([]);
     expect(values).toMatchObject({ generator: "eleventy", pathTemplate: "{slug}/index.md" });
-    // Drafts stay off for Eleventy for now
+    // Without the "leaves out draft: true pages" box, Eleventy has no drafts
     expect(values.draft).toBe(false);
+    expect(values.siteSkipsDrafts).toBe(false);
     expect(p.offersToml("eleventy")).toBe(false);
     expect(p.offersPageBundle("eleventy")).toBe(true);
     expect(p.supportsDrafts("eleventy")).toBe(false);
+  });
+
+  it("reads the Eleventy drafts box, and the draft default only with it ticked", () => {
+    const form = {
+      generator: "eleventy",
+      content_dir: "content/blog",
+      path_preset: "{slug}.md",
+      front_matter: "yaml",
+    };
+    const ticked = p.parseSettingsForm({ ...form, site_skips_drafts: "on", draft: "on" });
+    expect(ticked.errors).toEqual([]);
+    expect(ticked.values).toMatchObject({ siteSkipsDrafts: true, draft: true });
+    const unticked = p.parseSettingsForm({ ...form, draft: "on" }).values;
+    expect(unticked).toMatchObject({ siteSkipsDrafts: false, draft: false });
+    // Ignored for the other generators
+    const hugo = p.parseSettingsForm({ ...form, generator: "hugo", site_skips_drafts: "on" });
+    expect(hugo.values.siteSkipsDrafts).toBe(false);
   });
 
   it("fills in the Eleventy defaults when switching from Hugo's fresh defaults", () => {

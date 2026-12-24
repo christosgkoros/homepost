@@ -170,6 +170,7 @@ function createSetupRouter({ config, settings, githubApp }) {
             : detectedSite?.contentDir || defaultsFor(site.generator).contentDir,
         imageUrl: site.imageUrl || "",
         urlTemplate: site.urlTemplate || "",
+        siteSkipsDrafts: Boolean(site.siteSkipsDrafts),
       });
     } catch (err) {
       next(err);
@@ -193,6 +194,7 @@ function createSetupRouter({ config, settings, githubApp }) {
             value: chosenContentDir(req.body),
             imageUrl: text("image_url"),
             urlTemplate: text("url_template"),
+            siteSkipsDrafts: text("site_skips_drafts") === "on",
           },
           errors,
         );

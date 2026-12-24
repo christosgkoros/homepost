@@ -20,7 +20,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
-           generator, image_dir, image_url, extra_front_matter
+           generator, image_dir, image_url, extra_front_matter, site_skips_drafts
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -44,6 +44,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         imageUrl: row.image_url,
         // pg parses jsonb: an array of { key, value }, or null for none
         extraFrontMatter: row.extra_front_matter ?? null,
+        // NULL means false: the site may publish draft: true pages
+        siteSkipsDrafts: row.site_skips_drafts === true,
       };
     },
 
@@ -153,12 +155,13 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         imageDir,
         imageUrl,
         extraFrontMatter,
+        siteSkipsDrafts,
       },
     ) {
       await db().query(
         `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
            draft = $6, path_template = $7, generator = $8, image_dir = $9, image_url = $10,
-           extra_front_matter = $11::jsonb
+           extra_front_matter = $11::jsonb, site_skips_drafts = $12
          WHERE user_id = $1`,
         [
           userId,
@@ -172,12 +175,14 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           imageDir || null,
           imageUrl || null,
           extraFrontMatter?.length ? JSON.stringify(extraFrontMatter) : null,
+          Boolean(siteSkipsDrafts),
         ],
       );
     },
 
     // The /setup/content step (util/publishing.js parseSetupForm): the site type, its folder and
-    // that type's defaults. A null post URL template keeps the saved one; branch and draft stay.
+    // that type's defaults, and whether detection found the site leaves out draft: true pages.
+    // A null post URL template keeps the saved one; branch and draft stay.
     async saveSetup(
       userId,
       {
@@ -189,12 +194,13 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         imageUrl,
         extraFrontMatter,
         urlTemplate,
+        siteSkipsDrafts,
       },
     ) {
       await db().query(
         `UPDATE settings SET generator = $2, content_dir = $3, path_template = $4,
            front_matter = $5, image_dir = $6, image_url = $7, extra_front_matter = $8::jsonb,
-           url_template = COALESCE($9, url_template)
+           url_template = COALESCE($9, url_template), site_skips_drafts = $10
          WHERE user_id = $1`,
         [
           userId,
@@ -206,6 +212,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           imageUrl || null,
           extraFrontMatter?.length ? JSON.stringify(extraFrontMatter) : null,
           urlTemplate || null,
+          Boolean(siteSkipsDrafts),
         ],
       );
     },
