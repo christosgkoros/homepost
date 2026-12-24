@@ -1,15 +1,32 @@
 // Mastodon over OAuth, on whatever instance the user names.
 //
 // Every request goes through util/safeFetch.js, since the instance is user-supplied. The app asks
-// for write:statuses, plus profile where the instance supports it (Mastodon 4.3+), which only
-// lets it read the connected account's own profile to show who is connected. Errors carry the
-// HTTP status and never a response body, a token or a client secret, so they are safe to log.
+// for write:statuses and write:media (to attach the note's photos), plus profile where the
+// instance supports it (Mastodon 4.3+), which only lets it read the connected account's own
+// profile to show who is connected. Errors carry the HTTP status and never a response body, a
+// token or a client secret, so they are safe to log.
 const net = require("node:net");
 const defaultSafeFetch = require("./safeFetch");
 
-const SCOPE = "write:statuses";
-const PROFILE_SCOPES = "write:statuses profile";
-const hasProfile = (scopes) => String(scopes).split(" ").includes("profile");
+const SCOPE = "write:statuses write:media";
+const PROFILE_SCOPES = "write:statuses write:media profile";
+// What apps and connections made before photos were shared have (migration 008's default)
+const LEGACY_SCOPE = "write:statuses";
+const hasScope = (scopes, scope) =>
+  String(scopes ?? "")
+    .split(" ")
+    .includes(scope);
+const hasProfile = (scopes) => hasScope(scopes, "profile");
+const hasMedia = (scopes) => hasScope(scopes, "write:media");
+
+// While Mastodon processes an upload, GET /api/v1/media/:id answers 202 (206 on some versions)
+const PROCESSING = new Set([202, 206]);
+const POLL_INTERVAL_MS = 500;
+// Mastodon's defaults, for instances that don't say
+const DEFAULT_MEDIA_LIMITS = { imageSizeLimit: 10 * 1024 * 1024, maxAttachments: 4 };
+// Mastodon's default limit on alt text; longer descriptions are refused
+const DESCRIPTION_LIMIT = 1500;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CLIENT_NAME = "Homepost";
 const HOSTNAME =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
@@ -62,17 +79,30 @@ function normaliseInstance(input) {
  */
 function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
   // Sends a request and returns the parsed JSON body; throws without including the body
-  async function request(instance, path, { method = "GET", token, values, action }) {
+  // values is an object or a list of [name, value] pairs; form is a FormData, sent as multipart.
+  // Resolves to the parsed body, or to { status, data } with withStatus.
+  async function request(
+    instance,
+    path,
+    { method = "GET", token, values, form, action, timeoutMs, withStatus = false },
+  ) {
     const headers = { accept: "application/json" };
     let body;
     if (token) headers.authorization = `Bearer ${token}`;
     if (values) {
       headers["content-type"] = "application/x-www-form-urlencoded";
       body = new URLSearchParams(values).toString();
+    } else if (form) {
+      // The platform encodes the multipart body; safeFetch sends it as bytes
+      const encoded = new Request("https://encode.invalid/", { method: "POST", body: form });
+      headers["content-type"] = encoded.headers.get("content-type");
+      body = Buffer.from(await encoded.arrayBuffer());
     }
+    const options = { method, headers, body };
+    if (timeoutMs !== undefined) options.timeoutMs = Math.max(1, Math.floor(timeoutMs));
     let response;
     try {
-      response = await fetch(`${instance}${path}`, { method, headers, body });
+      response = await fetch(`${instance}${path}`, options);
     } catch (err) {
       throw new MastodonError(`Mastodon ${action} failed: ${err.code || "network error"}`, {
         cause: err,
@@ -84,7 +114,8 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
       });
     }
     try {
-      return await response.json();
+      const data = await response.json();
+      return withStatus ? { status: response.status, data } : data;
     } catch {
       throw new MastodonError(`Mastodon ${action} failed: the response was not JSON`, {
         status: response.status,
@@ -201,14 +232,90 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
     return "";
   }
 
-  /** @returns {Promise<{ id: string, url: string|undefined }>} the new status */
-  async function postStatus(instance, token, status) {
+  /**
+   * The instance's limits for photos, from GET /api/v2/instance, with Mastodon's defaults for
+   * anything it doesn't say or when it can't be read.
+   * @returns {Promise<{ imageSizeLimit: number, maxAttachments: number }>}
+   */
+  async function mediaLimits(instance, { timeoutMs } = {}) {
+    let config;
+    try {
+      const data = await request(instance, "/api/v2/instance", {
+        action: "instance check",
+        timeoutMs,
+      });
+      config = data?.configuration;
+    } catch {
+      return { ...DEFAULT_MEDIA_LIMITS };
+    }
+    const positive = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
+    return {
+      imageSizeLimit: positive(
+        config?.media_attachments?.image_size_limit,
+        DEFAULT_MEDIA_LIMITS.imageSizeLimit,
+      ),
+      maxAttachments: positive(
+        config?.statuses?.max_media_attachments,
+        DEFAULT_MEDIA_LIMITS.maxAttachments,
+      ),
+    };
+  }
+
+  /**
+   * Uploads one photo with POST /api/v2/media, its alt text as the description, then waits while
+   * the instance processes it (GET /api/v1/media/:id answers 202), until the deadline. Needs
+   * write:media.
+   * @param {{ bytes: Buffer, type: string, alt?: string }} photo
+   * @param {{ deadline: number, signal?: AbortSignal }} options deadline is a Date.now() time
+   * @returns {Promise<string>} the media attachment's id
+   */
+  async function uploadMedia(instance, token, { bytes, type, alt }, { deadline, signal }) {
+    const action = "media upload";
+    const remaining = () => {
+      signal?.throwIfAborted();
+      const left = deadline - Date.now();
+      if (left <= 0) throw new MastodonError(`Mastodon ${action} failed: timed out`);
+      return left;
+    };
+    const form = new FormData();
+    form.append("file", new Blob([bytes], { type }), "photo");
+    const description = String(alt ?? "")
+      .trim()
+      .slice(0, DESCRIPTION_LIMIT);
+    if (description) form.append("description", description);
+    let { status, data } = await request(instance, "/api/v2/media", {
+      method: "POST",
+      token,
+      form,
+      action,
+      timeoutMs: remaining(),
+      withStatus: true,
+    });
+    const id = requireString(String(data?.id ?? ""), "media id", action);
+    while (PROCESSING.has(status)) {
+      await sleep(Math.min(POLL_INTERVAL_MS, remaining()));
+      ({ status } = await request(instance, `/api/v1/media/${encodeURIComponent(id)}`, {
+        token,
+        action,
+        timeoutMs: remaining(),
+        withStatus: true,
+      }));
+    }
+    return id;
+  }
+
+  /**
+   * @param {object} [options]
+   * @param {string[]} [options.mediaIds] uploaded photos to attach, in order
+   * @returns {Promise<{ id: string, url: string|undefined }>} the new status
+   */
+  async function postStatus(instance, token, status, { mediaIds = [] } = {}) {
     const action = "post";
     const data = await request(instance, "/api/v1/statuses", {
       method: "POST",
       token,
       action,
-      values: { status },
+      values: [["status", status], ...mediaIds.map((id) => ["media_ids[]", id])],
     });
     return { id: requireString(String(data.id ?? ""), "status id", action), url: data.url };
   }
@@ -229,9 +336,19 @@ function createMastodonClient({ fetch = defaultSafeFetch, apps } = {}) {
     verifyCredentials,
     verifyToken,
     accountHandle,
+    mediaLimits,
+    uploadMedia,
     postStatus,
     revokeToken,
   };
 }
 
-module.exports = { createMastodonClient, normaliseInstance, MastodonError, SCOPE, PROFILE_SCOPES };
+module.exports = {
+  createMastodonClient,
+  normaliseInstance,
+  MastodonError,
+  hasMedia,
+  SCOPE,
+  PROFILE_SCOPES,
+  LEGACY_SCOPE,
+};

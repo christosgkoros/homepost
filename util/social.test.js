@@ -19,10 +19,33 @@ function logged(...spies) {
 }
 
 // The real util/mastodon.js client over a fake fetch, so the whole path up to the network is real
-function mastodon(fetch, token = "secret-token") {
+function mastodon(fetch, token = "secret-token", scopes) {
   const client = createMastodonClient({ fetch });
-  return mastodonTarget({ instance: INSTANCE, getToken: async () => token, client });
+  return mastodonTarget({ instance: INSTANCE, getToken: async () => token, client, scopes });
 }
+
+// A fake instance answering by "METHOD /path"; a route is a response or a function returning one
+function routedFetch(routes) {
+  return vi.fn(async (url, options) => {
+    const key = `${options.method} ${new URL(url).pathname}`;
+    const route = routes[key];
+    if (!route) return json({}, 404);
+    return typeof route === "function" ? route(options) : route.clone();
+  });
+}
+
+const photo = (alt, type = "image/png", size = 3) => ({
+  bytes: Buffer.alloc(size, 1),
+  type,
+  alt,
+});
+
+const formOf = (options) =>
+  new Request("https://x.invalid/", {
+    method: "POST",
+    headers: { "content-type": options.headers["content-type"] },
+    body: options.body,
+  }).formData();
 
 let log;
 let error;
@@ -108,6 +131,141 @@ describe("mastodonTarget", () => {
   });
 });
 
+describe("mastodonTarget with photos", () => {
+  const WITH_MEDIA = "write:statuses write:media";
+  const STATUS = json({ id: "8", url: `${INSTANCE}/@me/8` });
+  const instanceInfo = (media = {}, statuses = {}) =>
+    json({ configuration: { media_attachments: media, statuses } });
+  const statusForm = (fetch) => {
+    const call = fetch.mock.calls.find(([url]) => url.endsWith("/api/v1/statuses"));
+    return new URLSearchParams(call[1].body);
+  };
+  const uploads = (fetch) =>
+    fetch.mock.calls.filter(([url, o]) => o.method === "POST" && url.endsWith("/api/v2/media"));
+
+  it("uploads up to 4 photos with their alt text and attaches them in order", async () => {
+    let next = 0;
+    const fetch = routedFetch({
+      "GET /api/v2/instance": instanceInfo(),
+      "POST /api/v2/media": () => {
+        next += 1;
+        return json({ id: `m${next}`, url: `${INSTANCE}/m/${next}.png` });
+      },
+      "POST /api/v1/statuses": STATUS,
+    });
+    const photos = ["one", "two", "three", "four", "five"].map((alt) => photo(alt));
+
+    const result = await mastodon(fetch, "secret-token", WITH_MEDIA).post(note, LINK, { photos });
+
+    expect(result).toEqual({
+      url: `${INSTANCE}/@me/8`,
+      notes: ["Left out 1 photo: Mastodon takes 4"],
+    });
+    const sent = uploads(fetch);
+    expect(sent).toHaveLength(4);
+    const descriptions = await Promise.all(
+      sent.map(async ([, o]) => (await formOf(o)).get("description")),
+    );
+    expect(descriptions).toEqual(["one", "two", "three", "four"]);
+    expect(sent[0][1].headers.authorization).toBe("Bearer secret-token");
+    expect(statusForm(fetch).getAll("media_ids[]")).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(statusForm(fetch).get("status")).toBe(`A note\n\n${LINK}`);
+  });
+
+  it("waits while Mastodon processes an upload (202) before posting", async () => {
+    let polls = 0;
+    const fetch = routedFetch({
+      "GET /api/v2/instance": instanceInfo(),
+      "POST /api/v2/media": json({ id: "m1", url: null }, 202),
+      "GET /api/v1/media/m1": () =>
+        ++polls < 2 ? json({ id: "m1", url: null }, 202) : json({ id: "m1", url: "u" }),
+      "POST /api/v1/statuses": STATUS,
+    });
+
+    const url = await mastodon(fetch, "t", WITH_MEDIA).post(note, LINK, { photos: [photo("A")] });
+
+    expect(url).toBe(`${INSTANCE}/@me/8`);
+    expect(polls).toBe(2);
+    expect(statusForm(fetch).getAll("media_ids[]")).toEqual(["m1"]);
+  });
+
+  it("shares the text without photos when an upload fails, and says so", async () => {
+    const fetch = routedFetch({
+      "GET /api/v2/instance": instanceInfo(),
+      "POST /api/v2/media": json({ error: "secret detail" }, 500),
+      "POST /api/v1/statuses": STATUS,
+    });
+
+    const result = await mastodon(fetch, "secret-token", WITH_MEDIA).post(note, LINK, {
+      photos: [photo("A"), photo("B")],
+    });
+
+    expect(result).toEqual({
+      url: `${INSTANCE}/@me/8`,
+      notes: ["Shared without photos: an upload failed or timed out"],
+    });
+    expect(statusForm(fetch).getAll("media_ids[]")).toEqual([]);
+    expect(logged(error)).toBe(
+      "Mastodon photo upload failed: Mastodon media upload failed: HTTP 500",
+    );
+    expect(logged(error)).not.toContain("secret");
+  });
+
+  it("shares the text without photos when processing outlasts the upload time limit", async () => {
+    vi.useFakeTimers();
+    const fetch = routedFetch({
+      "GET /api/v2/instance": instanceInfo(),
+      "POST /api/v2/media": json({ id: "m1", url: null }, 202),
+      "GET /api/v1/media/m1": json({ id: "m1", url: null }, 202),
+      "POST /api/v1/statuses": STATUS,
+    });
+
+    const pending = postEverywhere(note, LINK, [mastodon(fetch, "t", WITH_MEDIA)], {
+      photos: [photo("A")],
+    });
+    await vi.advanceTimersByTimeAsync(13000);
+
+    expect(await pending).toEqual([
+      {
+        network: "Mastodon",
+        ok: true,
+        url: `${INSTANCE}/@me/8`,
+        notes: ["Shared without photos: an upload failed or timed out"],
+      },
+    ]);
+    expect(statusForm(fetch).getAll("media_ids[]")).toEqual([]);
+  });
+
+  it("leaves out photos over the instance's size limit", async () => {
+    const fetch = routedFetch({
+      "GET /api/v2/instance": instanceInfo({ image_size_limit: 2 * 1024 * 1024 }),
+      "POST /api/v2/media": json({ id: "m1", url: "u" }),
+      "POST /api/v1/statuses": STATUS,
+    });
+    const photos = [photo("big", "image/png", 3 * 1024 * 1024), photo("ok", "image/jpeg")];
+
+    const result = await mastodon(fetch, "t", WITH_MEDIA).post(note, LINK, { photos });
+
+    expect(result.notes).toEqual(["Left out 1 photo over Mastodon's 2 MB limit"]);
+    expect(uploads(fetch)).toHaveLength(1);
+    expect(statusForm(fetch).getAll("media_ids[]")).toEqual(["m1"]);
+  });
+
+  it("keeps an old connection without write:media text-only, asking to reconnect", async () => {
+    const fetch = routedFetch({ "POST /api/v1/statuses": STATUS });
+
+    const result = await mastodon(fetch, "t", "write:statuses profile").post(note, LINK, {
+      photos: [photo("A")],
+    });
+
+    expect(result).toEqual({
+      url: `${INSTANCE}/@me/8`,
+      notes: ["Reconnect Mastodon to share photos"],
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("userTargets", () => {
   const client = { postStatus: vi.fn(async () => ({ id: "1", url: "https://m.example/@me/1" })) };
 
@@ -130,7 +288,30 @@ describe("userTargets", () => {
       "https://m.example",
       "user-token",
       `A note\n\n${LINK}`,
+      { mediaIds: [] },
     );
+  });
+
+  it("uses the connection's scopes to decide whether photos can be shared", async () => {
+    const photoClient = {
+      postStatus: vi.fn(async () => ({ id: "1", url: "https://m.example/@me/1" })),
+      mediaLimits: vi.fn(async () => ({ imageSizeLimit: 1000, maxAttachments: 4 })),
+      uploadMedia: vi.fn(async () => "m1"),
+    };
+    const post = async (scopes) => {
+      const store = {
+        getConnection: async () => ({ instance: "https://m.example", handle: "", scopes }),
+        getToken: async () => "user-token",
+      };
+      const [target] = await userTargets("7", { store, client: photoClient });
+      return target.post(note, LINK, { photos: [photo("A cat")] });
+    };
+
+    expect(await post("write:statuses write:media")).toBe("https://m.example/@me/1");
+    expect(photoClient.postStatus.mock.lastCall[3]).toEqual({ mediaIds: ["m1"] });
+    expect((await post("write:statuses")).notes).toEqual(["Reconnect Mastodon to share photos"]);
+    expect(photoClient.postStatus.mock.lastCall[3]).toEqual({ mediaIds: [] });
+    expect(photoClient.uploadMedia).toHaveBeenCalledOnce();
   });
 
   it("is empty when the user hasn't connected Mastodon", async () => {
@@ -213,10 +394,15 @@ describe("postEverywhere", () => {
 
     expect(other.post).toHaveBeenCalledWith(note, LINK, expect.objectContaining({ photos }));
     expect(results).toEqual([
-      { network: "Mastodon", ok: true, url: "https://mastodon.example/@me/1" },
+      {
+        network: "Mastodon",
+        ok: true,
+        url: "https://mastodon.example/@me/1",
+        notes: ["Reconnect Mastodon to share photos"],
+      },
       { network: "Other", ok: true, url: "https://other.example/p/2", notes: ["Left out 1 photo"] },
     ]);
-    // Mastodon stays text-only: one status, no media upload
+    // A connection without write:media stays text-only: one status, no media upload
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][0]).toMatch(/\/api\/v1\/statuses$/);
   });

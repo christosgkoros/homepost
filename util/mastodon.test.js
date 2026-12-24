@@ -3,8 +3,10 @@ import {
   createMastodonClient,
   normaliseInstance,
   MastodonError,
+  hasMedia,
   SCOPE,
   PROFILE_SCOPES,
+  LEGACY_SCOPE,
 } from "./mastodon.js";
 import safeFetch from "./safeFetch.js";
 
@@ -22,7 +24,9 @@ function fakeInstance(routes) {
       key,
       url,
       ...options,
-      form: Object.fromEntries(new URLSearchParams(options.body || "")),
+      form: Object.fromEntries(
+        new URLSearchParams(typeof options.body === "string" ? options.body : ""),
+      ),
     });
     const route = routes[key];
     if (!route) return new Response("{}", { status: 404 });
@@ -98,7 +102,7 @@ describe("createMastodonClient", () => {
     expect(typeof safeFetch).toBe("function");
   });
 
-  it("registers the app once with write:statuses, then reuses the stored one", async () => {
+  it("registers the app once with write:statuses and write:media, then reuses it", async () => {
     const { fetch, calls } = fakeInstance({
       "POST /api/v1/apps": { json: { client_id: "cid", client_secret: "csecret", id: "1" } },
     });
@@ -116,7 +120,7 @@ describe("createMastodonClient", () => {
     expect(calls[0].form).toEqual({
       client_name: "Homepost",
       redirect_uris: REDIRECT,
-      scopes: "write:statuses",
+      scopes: "write:statuses write:media",
     });
     expect(apps.saveApp).toHaveBeenCalledTimes(1);
   });
@@ -127,15 +131,15 @@ describe("createMastodonClient", () => {
         "GET /.well-known/oauth-authorization-server": { json: { scopes_supported: scopes } },
       }).fetch;
     const withProfile = createMastodonClient({ fetch: metadata(["read", "profile", "write"]) });
-    expect(await withProfile.scopesFor(INSTANCE)).toBe("write:statuses profile");
-    expect(PROFILE_SCOPES).toBe("write:statuses profile");
+    expect(await withProfile.scopesFor(INSTANCE)).toBe("write:statuses write:media profile");
+    expect(PROFILE_SCOPES).toBe("write:statuses write:media profile");
     const without = createMastodonClient({ fetch: metadata(["read", "write"]) });
-    expect(await without.scopesFor(INSTANCE)).toBe("write:statuses");
+    expect(await without.scopesFor(INSTANCE)).toBe("write:statuses write:media");
     // Mastodon before 4.3 has no metadata document: 404
     const old = createMastodonClient({ fetch: fakeInstance({}).fetch });
-    expect(await old.scopesFor(INSTANCE)).toBe("write:statuses");
+    expect(await old.scopesFor(INSTANCE)).toBe("write:statuses write:media");
     const down = createMastodonClient({ fetch: vi.fn().mockRejectedValue(new Error("down")) });
-    expect(await down.scopesFor(INSTANCE)).toBe("write:statuses");
+    expect(await down.scopesFor(INSTANCE)).toBe("write:statuses write:media");
   });
 
   it("registers a separate app for each set of scopes, with those scopes", async () => {
@@ -144,11 +148,31 @@ describe("createMastodonClient", () => {
     });
     const apps = memoryApps();
     const client = createMastodonClient({ fetch, apps });
-    await client.registerApp(INSTANCE, REDIRECT); //an app from before, write:statuses only
+    await client.registerApp(INSTANCE, REDIRECT, "write:statuses profile"); //from before photos
     await client.registerApp(INSTANCE, REDIRECT, PROFILE_SCOPES);
     await client.registerApp(INSTANCE, REDIRECT, PROFILE_SCOPES);
-    expect(calls.map((c) => c.form.scopes)).toEqual(["write:statuses", "write:statuses profile"]);
+    expect(calls.map((c) => c.form.scopes)).toEqual([
+      "write:statuses profile",
+      "write:statuses write:media profile",
+    ]);
     expect(apps.findApp).toHaveBeenLastCalledWith(INSTANCE, REDIRECT, PROFILE_SCOPES);
+  });
+
+  it("re-registers when the stored app's scopes lack write:media", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v1/apps": { json: { client_id: "new", client_secret: "cs2" } },
+    });
+    const apps = memoryApps();
+    // An app stored before photos were shared, with migration 008's default scopes
+    const old = { clientId: "old", clientSecret: "cs1" };
+    await apps.saveApp({ instance: INSTANCE, redirectUri: REDIRECT, scopes: LEGACY_SCOPE, ...old });
+    const client = createMastodonClient({ fetch, apps });
+    const app = await client.registerApp(INSTANCE, REDIRECT, SCOPE);
+    expect(app).toEqual({ clientId: "new", clientSecret: "cs2" });
+    expect(calls.map((c) => c.form.scopes)).toEqual(["write:statuses write:media"]);
+    // The old app is kept for revoking tokens made with it
+    expect(await apps.findApp(INSTANCE, REDIRECT, LEGACY_SCOPE)).toEqual(old);
+    expect([SCOPE, PROFILE_SCOPES, LEGACY_SCOPE].map(hasMedia)).toEqual([true, true, false]);
   });
 
   it("asks for the given scopes when authorizing and exchanging the code", async () => {
@@ -164,7 +188,7 @@ describe("createMastodonClient", () => {
         scopes: PROFILE_SCOPES,
       }),
     );
-    expect(url.searchParams.get("scope")).toBe("write:statuses profile");
+    expect(url.searchParams.get("scope")).toBe("write:statuses write:media profile");
     await client.exchangeCode(INSTANCE, {
       clientId: "cid",
       clientSecret: "cs",
@@ -172,7 +196,7 @@ describe("createMastodonClient", () => {
       code: "c",
       scopes: PROFILE_SCOPES,
     });
-    expect(calls[0].form.scope).toBe("write:statuses profile");
+    expect(calls[0].form.scope).toBe("write:statuses write:media profile");
   });
 
   it("reads the handle with the profile scope, and only checks the token without it", async () => {
@@ -268,7 +292,7 @@ describe("createMastodonClient", () => {
       client_secret: "csecret",
       redirect_uri: REDIRECT,
       code: "the-code",
-      scope: "write:statuses",
+      scope: "write:statuses write:media",
     });
   });
 
@@ -311,6 +335,93 @@ describe("createMastodonClient", () => {
     });
     expect(calls[0].headers.authorization).toBe("Bearer user-token");
     expect(calls[0].form).toEqual({ status: "Hello\n\nhttps://blog/x" });
+  });
+
+  it("uploads a photo as multipart with its alt text as the description", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v2/media": { json: { id: "55", url: `${INSTANCE}/m/55.png` } },
+    });
+    const client = createMastodonClient({ fetch });
+    const id = await client.uploadMedia(
+      INSTANCE,
+      "user-token",
+      { bytes: Buffer.from("png-bytes"), type: "image/png", alt: "  A cat  " },
+      { deadline: Date.now() + 5000 },
+    );
+    expect(id).toBe("55");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers.authorization).toBe("Bearer user-token");
+    expect(calls[0].headers["content-type"]).toMatch(/^multipart\/form-data; boundary=/);
+    const form = await new Request("https://x.invalid/", {
+      method: "POST",
+      headers: { "content-type": calls[0].headers["content-type"] },
+      body: calls[0].body,
+    }).formData();
+    expect(form.get("description")).toBe("A cat");
+    const file = form.get("file");
+    expect(file.type).toBe("image/png");
+    expect(Buffer.from(await file.arrayBuffer()).toString()).toBe("png-bytes");
+  });
+
+  it("waits while the upload is processed (202), then returns its id", async () => {
+    let polls = 0;
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v2/media": { status: 202, json: { id: "56", url: null } },
+      "GET /api/v1/media/56": () =>
+        ++polls < 2 ? { status: 202, json: { id: "56", url: null } } : { json: { id: "56" } },
+    });
+    const client = createMastodonClient({ fetch });
+    const id = await client.uploadMedia(
+      INSTANCE,
+      "t",
+      { bytes: Buffer.from("x"), type: "image/jpeg", alt: "" },
+      { deadline: Date.now() + 5000 },
+    );
+    expect(id).toBe("56");
+    expect(calls.map((c) => c.key)).toEqual([
+      "POST /api/v2/media",
+      "GET /api/v1/media/56",
+      "GET /api/v1/media/56",
+    ]);
+    expect(calls[1].headers.authorization).toBe("Bearer t");
+  });
+
+  it("gives up on an upload still processing at the deadline", async () => {
+    const { fetch } = fakeInstance({
+      "POST /api/v2/media": { status: 202, json: { id: "57", url: null } },
+      "GET /api/v1/media/57": { status: 202, json: { id: "57", url: null } },
+    });
+    const client = createMastodonClient({ fetch });
+    await expect(
+      client.uploadMedia(
+        INSTANCE,
+        "t",
+        { bytes: Buffer.from("x"), type: "image/jpeg" },
+        { deadline: Date.now() + 700 },
+      ),
+    ).rejects.toThrow("Mastodon media upload failed: timed out");
+  });
+
+  it("reads the instance's photo limits, with Mastodon's defaults otherwise", async () => {
+    const { fetch } = fakeInstance({
+      "GET /api/v2/instance": {
+        json: {
+          configuration: {
+            statuses: { max_media_attachments: 2 },
+            media_attachments: { image_size_limit: 1000 },
+          },
+        },
+      },
+    });
+    expect(await createMastodonClient({ fetch }).mediaLimits(INSTANCE)).toEqual({
+      imageSizeLimit: 1000,
+      maxAttachments: 2,
+    });
+    const down = createMastodonClient({ fetch: fakeInstance({}).fetch });
+    expect(await down.mediaLimits(INSTANCE)).toEqual({
+      imageSizeLimit: 10 * 1024 * 1024,
+      maxAttachments: 4,
+    });
   });
 
   it("reports a failed post", async () => {

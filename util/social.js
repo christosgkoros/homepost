@@ -3,10 +3,15 @@ const { PostError } = require("./postError");
 const { blueskyTarget } = require("./bluesky/post");
 const { MASTODON_LIMIT, MASTODON_KEEP } = require("./postLimits");
 const { stripPhotoRefs } = require("./images");
+const { hasMedia, LEGACY_SCOPE } = require("./mastodon");
 
 const TIMEOUT_MS = 5000;
 // Uploading up to four photos first takes longer than a text post
 const PHOTO_TIMEOUT_MS = 20000;
+// Mastodon's uploads (and their processing) get this long, so the status still goes out in time
+const MASTODON_MEDIA_BUDGET_MS = 12000;
+const MAX_MASTODON_PHOTOS = 4;
+const MASTODON_RECONNECT_FOR_PHOTOS = "Reconnect Mastodon to share photos";
 
 // Mastodon allows 500 characters; leave room for the link. Photo references stay in the blog post.
 function mastodonStatus(data, link) {
@@ -15,26 +20,78 @@ function mastodonStatus(data, link) {
   return link ? `${note}\n\n${link}` : note;
 }
 
+const photoCount = (n) => (n === 1 ? "1 photo" : `${n} photos`);
+
 /**
- * A target posts one note and resolves to the post's URL, or throws. It posts through
- * util/mastodon.js, so the user's instance is only ever reached through safeFetch (no
- * redirects). The token is read only when posting, so a storage or decryption failure is a
- * failed post, never a failed publish.
+ * The photos to attach, uploaded: their media ids in order, plus notes for the success page.
+ * Photos past the instance's limit (at most 4) or over its size limit are left out. When any
+ * upload fails or runs past MASTODON_MEDIA_BUDGET_MS the status goes out without photos: they
+ * never fail the post.
+ */
+async function uploadMastodonPhotos(client, instance, token, photos, signal) {
+  const deadline = Date.now() + MASTODON_MEDIA_BUDGET_MS;
+  const limits = await client.mediaLimits(instance, { timeoutMs: MASTODON_MEDIA_BUDGET_MS / 2 });
+  const notes = [];
+  const fits = photos.filter(({ bytes }) => bytes.length <= limits.imageSizeLimit);
+  if (photos.length > fits.length) {
+    const mb = Math.floor(limits.imageSizeLimit / (1024 * 1024));
+    notes.push(
+      `Left out ${photoCount(photos.length - fits.length)} over Mastodon's ${mb} MB limit`,
+    );
+  }
+  const max = Math.min(MAX_MASTODON_PHOTOS, limits.maxAttachments);
+  const chosen = fits.slice(0, max);
+  if (fits.length > chosen.length) {
+    notes.push(`Left out ${photoCount(fits.length - chosen.length)}: Mastodon takes ${max}`);
+  }
+  if (!chosen.length) return { mediaIds: [], notes };
+  try {
+    const mediaIds = await Promise.all(
+      chosen.map((photo) => client.uploadMedia(instance, token, photo, { deadline, signal })),
+    );
+    return { mediaIds, notes };
+  } catch (err) {
+    signal?.throwIfAborted();
+    // The message carries the HTTP status at most, never a body or the token
+    console.error(`Mastodon photo upload failed: ${err?.message}`);
+    return { mediaIds: [], notes: [`Shared without photos: an upload failed or timed out`] };
+  }
+}
+
+/**
+ * A target posts one note and resolves to the post's URL, or to { url, notes } when something
+ * about its photos needs saying; or throws. It posts through util/mastodon.js, so the user's
+ * instance is only ever reached through safeFetch (no redirects). The token is read only when
+ * posting, so a storage or decryption failure is a failed post, never a failed publish.
  * @param {object} options
  * @param {string} options.instance the user's instance origin, e.g. "https://mastodon.social"
  * @param {() => Promise<string|null>} options.getToken
- * @param {{ postStatus: Function }} options.client util/mastodon.js's createMastodonClient()
+ * @param {object} options.client util/mastodon.js's createMastodonClient()
+ * @param {string} [options.scopes] the connection's scopes; without write:media (connections
+ *   made before photos were shared) posts stay text-only
  */
-function mastodonTarget({ instance, getToken, client }) {
+function mastodonTarget({ instance, getToken, client, scopes = LEGACY_SCOPE }) {
   return {
     network: "Mastodon",
-    // Photos aren't attached on Mastodon yet: its posts stay text-only
-    async post(data, link) {
+    async post(data, link, { signal, photos = [] } = {}) {
       const token = await getToken();
       if (!token) throw new PostError("Not connected");
       try {
-        const { url } = await client.postStatus(instance, token, mastodonStatus(data, link));
-        return url;
+        let mediaIds = [];
+        let notes = [];
+        if (photos.length && !hasMedia(scopes)) notes = [MASTODON_RECONNECT_FOR_PHOTOS];
+        else if (photos.length) {
+          ({ mediaIds, notes } = await uploadMastodonPhotos(
+            client,
+            instance,
+            token,
+            photos,
+            signal,
+          ));
+        }
+        const status = mastodonStatus(data, link);
+        const { url } = await client.postStatus(instance, token, status, { mediaIds });
+        return notes.length ? { url, notes } : url;
       } catch (err) {
         // The user sees the HTTP status only; anything else gets the generic message
         if (Number.isInteger(err?.status)) throw new PostError(`HTTP ${err.status}`);
@@ -53,7 +110,8 @@ async function userTargets(userId, { store, client }) {
   const connection = await store.getConnection(userId);
   if (!connection) return [];
   const getToken = () => store.getToken(userId);
-  return [mastodonTarget({ instance: connection.instance, getToken, client })];
+  const { instance, scopes } = connection;
+  return [mastodonTarget({ instance, getToken, client, scopes })];
 }
 
 /**
@@ -118,7 +176,7 @@ function postedResult(network, value) {
  * @param {object[]} targets
  * @param {object} [options]
  * @param {{ bytes: Buffer, type: string, alt: string }[]} [options.photos] the published photos,
- *   as committed (metadata stripped), handed to every target; Mastodon ignores them for now
+ *   as committed (metadata stripped), handed to every target
  * @param {number} [options.timeoutMs] per target; longer by default when there are photos
  */
 async function postEverywhere(data, link, targets, { photos = [], timeoutMs } = {}) {

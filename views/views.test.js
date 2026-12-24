@@ -193,7 +193,7 @@ describe("landing", () => {
     const panel = between(page, '<ul class="access-panel">', "</ul>");
     expect(panel.match(/<li><svg class="icon"/g)).toHaveLength(4);
     expect(panel).toContain(
-      "<strong>Mastodon:</strong> post statuses (the write:statuses scope). When you connect, it reads your account name to show which account is connected.",
+      "<strong>Mastodon:</strong> post statuses and upload their photos (the write:statuses and write:media scopes). When you connect, it reads your account name to show which account is connected.",
     );
     expect(panel).toContain(
       "<strong>Bluesky:</strong> create posts and upload the photos in them, nothing else.",

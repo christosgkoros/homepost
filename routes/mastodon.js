@@ -5,8 +5,8 @@ const { normaliseInstance, SCOPE } = require("../util/mastodon");
 const { rememberOutcome, repeatedOutcome } = require("../util/oauthCallback");
 const { limiters } = require("../util/rateLimit");
 
-// Connecting a Mastodon account from /settings, through OAuth with the write:statuses scope, plus
-// profile where the instance supports it (util/mastodon.js scopesFor).
+// Connecting a Mastodon account from /settings, through OAuth with the write:statuses and
+// write:media scopes, plus profile where the instance supports it (util/mastodon.js scopesFor).
 // app.locals.mastodonStore is db/mastodon.js and app.locals.mastodonClient is util/mastodon.js
 // (set in app.js, stubbed in tests). Tokens are never logged or put in the session; errors from
 // util/mastodon.js carry no bodies or tokens, so their messages are safe to log.
@@ -32,7 +32,7 @@ router.get("/connect", (req, res) => {
     pageTitle: "Connect Mastodon",
     heading: `Connect Mastodon on ${new URL(instance).host}`,
     points: [
-      "Homepost will be able to post statuses and read your own profile, to show which account is connected. Nothing else.",
+      "Homepost will be able to post statuses, upload the photos you attach to them, and read your own profile, to show which account is connected. Nothing else.",
       "You can disconnect any time.",
     ],
     continueAction: "/settings/mastodon/connect",
