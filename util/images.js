@@ -1,4 +1,5 @@
 const { createDatePath } = require("./formatting");
+const { DEFAULT_IMAGE_DIR, DEFAULT_IMAGE_URL } = require("./publishing");
 
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -173,27 +174,39 @@ function imageFileName(slug, number, type) {
 }
 
 // Where a photo goes in the repo and how the note refers to it. A page bundle (…/index.md) keeps
-// it next to index.md; any other layout puts it under static/images/{yyyy}/{mm}/{dd}/.
-function imageLocation(notePath, date, fileName) {
+// it next to index.md; any other layout puts it under <imageDir>/{yyyy}/{mm}/{dd}/, linked as
+// <imageUrl>/{yyyy}/{mm}/{dd}/ (util/publishing.js publishingSettings, by default static/images
+// and /images).
+function imageLocation(
+  notePath,
+  date,
+  fileName,
+  { imageDir = DEFAULT_IMAGE_DIR, imageUrl = DEFAULT_IMAGE_URL } = {},
+) {
   if (notePath.endsWith("/index.md")) {
     return { path: `${notePath.slice(0, -"index.md".length)}${fileName}`, src: fileName };
   }
   const datePath = createDatePath(date);
-  return { path: `static/images/${datePath}/${fileName}`, src: `/images/${datePath}/${fileName}` };
+  return {
+    path: `${imageDir}/${datePath}/${fileName}`,
+    src: `${imageUrl}/${datePath}/${fileName}`,
+  };
 }
 
 // images: [{ buffer, alt, slot? }]. Either { error } or
 // { files: [{ path, content, src, alt, slot }] }, with JPEG, PNG and WebP metadata stripped, ready
 // for github.js commitFiles and withImages. slot is the composer's photo slot, which the body
-// references as photo:<slot>; without one it is the photo's 1-based position.
-function prepareImages(images, { notePath, date, slug }) {
+// references as photo:<slot>; without one it is the photo's 1-based position. imageDir and
+// imageUrl are as in imageLocation.
+function prepareImages(images, { notePath, date, slug, imageDir, imageUrl }) {
   const error = imagesError(images);
   if (error) return { error };
   try {
     const files = images.map(({ buffer, alt, slot }, index) => {
       const type = detectImageType(buffer);
       const content = STRIPPERS[type](buffer);
-      const location = imageLocation(notePath, date, imageFileName(slug, index + 1, type));
+      const fileName = imageFileName(slug, index + 1, type);
+      const location = imageLocation(notePath, date, fileName, { imageDir, imageUrl });
       return { ...location, content, alt: alt || "", slot: slot ?? index + 1 };
     });
     return { files };

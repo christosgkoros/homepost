@@ -40,16 +40,16 @@ ${body}`;
 class ImageError extends Error {}
 
 // target is { repo, token, author, branch }, see github.commitFiles.
-// publishing is { contentDir, pathTemplate, frontMatter, draft }, see util/publishing.js
+// publishing is { contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl }, see util/publishing.js
 // publishingSettings. images is [{ buffer, alt }]: each is checked and stripped by
 // util/images.js, linked at the end of the note, and committed with it in the same commit.
 // A refused photo throws an ImageError before anything is sent to GitHub.
 async function publishNote(data, target, publishing, images = []) {
-  const { contentDir, pathTemplate, frontMatter, draft } = publishing;
+  const { contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl } = publishing;
   const path = notePath(contentDir, pathTemplate, data.date, data.title, data.note);
   const slug = noteSlug(data.title, data.note, data.date);
   const { files = [], error } = images.length
-    ? prepareImages(images, { notePath: path, date: data.date, slug })
+    ? prepareImages(images, { notePath: path, date: data.date, slug, imageDir, imageUrl })
     : {};
   if (error) throw new ImageError(error);
   const note = { ...data, note: withImages(data.note, files) };

@@ -16,6 +16,8 @@ describe("publishingSettings", () => {
       urlTemplate: "https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/",
       branch: "",
       draft: false,
+      imageDir: "static/images",
+      imageUrl: "/images",
     });
     const nulls = {
       contentDir: null,
@@ -23,10 +25,14 @@ describe("publishingSettings", () => {
       frontMatter: null,
       urlTemplate: null,
       branch: null,
+      imageDir: null,
+      imageUrl: null,
     };
     expect(p.publishingSettings(nulls, { hugo_host: "https://b.example" })).toMatchObject({
       urlTemplate: "https://b.example/notes/{yyyy}/{mm}/{dd}/{slug}/",
       pathTemplate: p.DEFAULT_PATH_TEMPLATE,
+      imageDir: p.DEFAULT_IMAGE_DIR,
+      imageUrl: p.DEFAULT_IMAGE_URL,
     });
     expect(p.publishingSettings({}, {}).urlTemplate).toBe("");
   });
@@ -40,6 +46,8 @@ describe("publishingSettings", () => {
       urlTemplate: "",
       branch: "live",
       draft: true,
+      imageDir: "assets/images",
+      imageUrl: "/myrepo/assets/images",
     };
     expect(p.publishingSettings(row, { hugo_host: "https://x.example" })).toEqual(row);
   });
@@ -268,8 +276,71 @@ describe("settings validation", () => {
       urlTemplate: "",
       branch: "main",
       draft: true,
+      imageDir: "",
+      imageUrl: "",
     });
     expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(4);
+  });
+
+  it("reads the photo folder and URL prefix, trimmed and without trailing slashes", () => {
+    const form = {
+      generator: "jekyll",
+      content_dir: "_posts",
+      path_preset: "{slug}.md",
+      front_matter: "yaml",
+    };
+    const parse = (fields) => p.parseSettingsForm({ ...form, ...fields });
+    const { values, errors } = parse({
+      image_dir: " assets/images/ ",
+      image_url: " /myrepo/assets/images// ",
+    });
+    expect(errors).toEqual([]);
+    expect(values).toMatchObject({ imageDir: "assets/images", imageUrl: "/myrepo/assets/images" });
+    // A lone / trims to empty, which means the default
+    expect(parse({ image_url: "/" }).values.imageUrl).toBe("");
+    expect(parse({ image_dir: "../x", image_url: "images" }).errors).toEqual([
+      "The photo folder can't contain . or .. segments.",
+      "The photo URL prefix must start with /, such as /images or /assets/images.",
+    ]);
+  });
+
+  it("accepts empty or relative photo folders, with the content folder's rules", () => {
+    for (const ok of ["", "static/images", "assets/images", "a.b/c_d-2"]) {
+      expect(p.imageDirError(ok)).toBeNull();
+    }
+    expect(p.imageDirError("/static")).toBe("The photo folder must be relative (no leading /).");
+    expect(p.imageDirError("a/./b")).toBe("The photo folder can't contain . or .. segments.");
+    expect(p.imageDirError(`${"a".repeat(201)}`)).toMatch(/Enter a photo folder/);
+    for (const bad of ["a//b", "a b", "a\\b", "%2e%2e"]) {
+      expect(p.imageDirError(bad)).toMatch(/letters, digits/);
+    }
+    // The content folder's messages are unchanged
+    expect(p.contentDirError("")).toBe("Enter a content folder, such as content or content/posts.");
+    expect(p.contentDirError("/c")).toBe("The content folder must be relative (no leading /).");
+  });
+
+  it("accepts empty or plain site-path photo URL prefixes", () => {
+    for (const ok of ["", "/images", "/assets/images", "/myrepo/assets/images", "/a.b_c-d"]) {
+      expect(p.imageUrlError(ok)).toBeNull();
+    }
+  });
+
+  it.each([
+    ["images", /must start with \//],
+    ["https://cdn.example/images", /must start with \//],
+    ["//cdn.example/images", /letters, digits/],
+    ["/images/", /can't end with \//],
+    ["/", /can't end with \//],
+    ["/../images", /\. or \.\. segments/],
+    ["/a/./b", /\. or \.\. segments/],
+    ["/a//b", /letters, digits/],
+    ["/a b", /letters, digits/],
+    ["/a?b", /letters, digits/],
+    ["/a%20b", /letters, digits/],
+    ["/a\\b", /letters, digits/],
+    [`/${"a".repeat(200)}`, /too long/],
+  ])("rejects the photo URL prefix %j", (prefix, message) => {
+    expect(p.imageUrlError(prefix)).toMatch(message);
   });
 
   it("accepts the three site generators and rejects anything else", () => {

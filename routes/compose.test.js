@@ -500,6 +500,20 @@ describe("photos", () => {
     expect(status).not.toContain("photo:");
   });
 
+  it("commits the photos in the saved photo folder, linked with the saved prefix", async () => {
+    row = { ...row, imageDir: "assets/images", imageUrl: "/myrepo/assets/images" };
+    const { res, commit } = await publishPhotos(TWO);
+    expect(res.text).toContain("<h1>Published</h1>");
+    const [note, jpeg, png] = commit.mock.calls[0][0];
+    const day = note.path.match(/^content\/notes\/(\d{4}\/\d{2}\/\d{2})\/beach\.md$/)[1];
+    expect(jpeg.path).toBe(`assets/images/${day}/beach-1.jpg`);
+    expect(png.path).toBe(`assets/images/${day}/beach-2.png`);
+    expect(note.content).toContain(
+      `![Waves at \\[sunset\\]](/myrepo/assets/images/${day}/beach-1.jpg)\n\n` +
+        `![](/myrepo/assets/images/${day}/beach-2.png)\n`,
+    );
+  });
+
   it("puts the photos next to index.md in a page bundle", async () => {
     row = { ...row, pathTemplate: "{slug}/index.md" };
     const { commit } = await publishPhotos(TWO);

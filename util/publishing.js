@@ -10,6 +10,10 @@ const GENERATORS = [
 const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
+// Where photos go when the note isn't a page bundle, and how notes link to them: Hugo's static
+// folder, which it serves from the site root. A NULL or empty saved value means these.
+const DEFAULT_IMAGE_DIR = "static/images";
+const DEFAULT_IMAGE_URL = "/images";
 const PLACEHOLDER = /\{(\w*)\}/g;
 const PLACEHOLDERS = ["yyyy", "mm", "dd", "slug"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -45,6 +49,8 @@ function publishingSettings(row, config) {
     urlTemplate: row?.urlTemplate ?? defaultUrlTemplate(config.hugo_host),
     branch: row?.branch || "",
     draft: supportsDrafts(generator) && Boolean(row?.draft),
+    imageDir: row?.imageDir || DEFAULT_IMAGE_DIR,
+    imageUrl: row?.imageUrl || DEFAULT_IMAGE_URL,
   };
 }
 
@@ -97,16 +103,46 @@ function pathTemplateError(template) {
   return null;
 }
 
-// Relative, no leading /, no . or .. segments, plain characters only
-function contentDirError(dir) {
-  if (!dir || dir.length > 200) return "Enter a content folder, such as content or content/posts.";
-  if (dir.startsWith("/")) return "The content folder must be relative (no leading /).";
+// Relative, no leading /, no . or .. segments, plain characters only. name and example go in
+// the messages, such as "content folder" and "content or content/posts".
+function folderError(dir, name, example) {
+  if (!dir || dir.length > 200) return `Enter a ${name}, such as ${example}.`;
+  if (dir.startsWith("/")) return `The ${name} must be relative (no leading /).`;
   const segments = dir.split("/");
   if (segments.some((s) => s === "." || s === "..")) {
-    return "The content folder can't contain . or .. segments.";
+    return `The ${name} can't contain . or .. segments.`;
   }
   if (!segments.every((s) => SEGMENT.test(s))) {
     return "Use letters, digits, dots, dashes and underscores, separated by single slashes.";
+  }
+  return null;
+}
+
+function contentDirError(dir) {
+  return folderError(dir, "content folder", "content or content/posts");
+}
+
+// Empty means the default, static/images
+function imageDirError(dir) {
+  if (!dir) return null;
+  return folderError(dir, "photo folder", "static/images or assets/images");
+}
+
+// Empty means the default, /images. Otherwise a path on the site: a leading /, then plain
+// segments with no . or .. ones and no trailing slash. Full https:// prefixes aren't offered.
+function imageUrlError(prefix) {
+  if (!prefix) return null;
+  if (prefix.length > 200) return "The photo URL prefix is too long.";
+  if (!prefix.startsWith("/")) {
+    return "The photo URL prefix must start with /, such as /images or /assets/images.";
+  }
+  if (prefix.endsWith("/")) return "The photo URL prefix can't end with /.";
+  const segments = prefix.slice(1).split("/");
+  if (segments.some((s) => s === "." || s === "..")) {
+    return "The photo URL prefix can't contain . or .. segments.";
+  }
+  if (!segments.every((s) => SEGMENT.test(s))) {
+    return "Use letters, digits, dots, dashes and underscores in the photo URL prefix, separated by single slashes.";
   }
   return null;
 }
@@ -176,6 +212,8 @@ function parseSettingsForm(body) {
     urlTemplate: text("url_template"),
     branch: text("branch"),
     draft: supportsDrafts(generator) && body?.draft === "on",
+    imageDir: trimTrailingSlashes(text("image_dir")),
+    imageUrl: trimTrailingSlashes(text("image_url")),
   };
   const errors = [
     isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
@@ -184,6 +222,8 @@ function parseSettingsForm(body) {
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
+    imageDirError(values.imageDir),
+    imageUrlError(values.imageUrl),
   ].filter(Boolean);
   return { values, errors };
 }
@@ -192,6 +232,8 @@ module.exports = {
   GENERATORS,
   supportsDrafts,
   DEFAULT_CONTENT_DIR,
+  DEFAULT_IMAGE_DIR,
+  DEFAULT_IMAGE_URL,
   chosenContentDir,
   suggestedContentDir,
   DEFAULT_PATH_TEMPLATE,
@@ -199,6 +241,8 @@ module.exports = {
   defaultUrlTemplate,
   publishingSettings,
   contentDirError,
+  imageDirError,
+  imageUrlError,
   pathTemplateError,
   pathLayouts,
   urlTemplateError,
