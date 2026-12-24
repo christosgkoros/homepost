@@ -7,6 +7,9 @@ const API = "https://api.github.com";
 const TIMEOUT_MS = 10_000;
 const REFRESH_EARLY_MS = 5 * 60 * 1000; //mint a new token this long before the old one expires
 const MAX_READ_BYTES = 64 * 1024; //repoReader skips bigger files
+const READ_TIMEOUT_MS = 5000; //how long a repoReader caller waits for GitHub (setup, post check)
+const MARKDOWN = /\.(md|markdown)$/i;
+const encodePath = (path) => String(path).split("/").map(encodeURIComponent).join("/");
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -92,26 +95,44 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
       return fresh.token;
     },
 
-    // Read-only access to the top of one repo, for guessing the site type at setup, with a
-    // contents:read token for that repo only: { listRoot, readFile }. Nothing read is kept.
-    async repoReader({ installationId, repoId, repoFullName }, { signal } = {}) {
+    // Read-only access to one repo, for guessing the site type at setup and checking existing
+    // posts, with a contents:read token for that repo only: { listRoot, readFile, listMarkdown }.
+    // branch, when given, is read instead of the default branch. Nothing read is kept.
+    async repoReader({ installationId, repoId, repoFullName, branch }, { signal } = {}) {
       const { token } = await mint(
         installationId,
         { repository_ids: [Number(repoId)], permissions: { contents: "read" } },
         signal,
       );
-      const repo = String(repoFullName).split("/").map(encodeURIComponent).join("/");
+      const repo = encodePath(repoFullName);
       const base = `/repos/${repo}/contents`;
+      const ref = branch ? `?ref=${encodeURIComponent(branch)}` : "";
       return {
         // The root's entries: [{ name, type, size }]
         async listRoot() {
-          const entries = await api(`${base}/`, { token, signal });
+          const entries = await api(`${base}/${ref}`, { token, signal });
           if (!Array.isArray(entries)) return [];
           return entries.map(({ name, type, size }) => ({ name, type, size }));
         },
-        // One root file's text, or null when it isn't a file or is over 64 KB
-        async readFile(name) {
-          const entry = await api(`${base}/${encodeURIComponent(name)}`, { token, signal });
+        // The paths of the Markdown files below dir ("" for the whole repo), from one recursive
+        // trees call. GitHub truncates a huge repo's tree; what came back is enough to sample.
+        async listMarkdown(dir) {
+          const prefix = dir ? `${String(dir).replace(/\/+$/, "")}/` : "";
+          const tree = encodePath(branch || "HEAD");
+          const listing = await api(`/repos/${repo}/git/trees/${tree}?recursive=1`, {
+            token,
+            signal,
+          });
+          if (!Array.isArray(listing?.tree)) return [];
+          return listing.tree
+            .filter(({ type, path }) => type === "blob" && typeof path === "string")
+            .map(({ path }) => path)
+            .filter((path) => path.startsWith(prefix) && MARKDOWN.test(path));
+        },
+        // One file's text, by its path from the root (each segment encoded), or null when it
+        // isn't a file or is over 64 KB
+        async readFile(path) {
+          const entry = await api(`${base}/${encodePath(path)}${ref}`, { token, signal });
           if (entry?.type !== "file" || entry.encoding !== "base64") return null;
           if (!(entry.size <= MAX_READ_BYTES)) return null;
           const bytes = Buffer.from(entry.content || "", "base64");
@@ -127,4 +148,4 @@ function installUrl(slug) {
   return `https://github.com/apps/${encodeURIComponent(slug || "")}/installations/new`;
 }
 
-module.exports = { createAppJwt, createGitHubApp, installUrl, MAX_READ_BYTES };
+module.exports = { createAppJwt, createGitHubApp, installUrl, MAX_READ_BYTES, READ_TIMEOUT_MS };

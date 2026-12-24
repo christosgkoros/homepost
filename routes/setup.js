@@ -1,7 +1,7 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { limiters } = require("../util/rateLimit");
-const { installUrl: appInstallUrl } = require("../util/githubApp");
+const { installUrl: appInstallUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
 const {
   GENERATORS,
   chosenContentDir,
@@ -12,7 +12,7 @@ const {
 const { detectSite } = require("../util/siteDetection");
 
 // How long guessing the site type may hold up the folder step before it suggests Hugo
-const DETECT_TIMEOUT_MS = 5000;
+const DETECT_TIMEOUT_MS = READ_TIMEOUT_MS;
 
 // What the folder step says about a detected site with no preset (util/siteDetection.js detected):
 // the Other Markdown site settings that work for it, or why Other mode probably breaks its build

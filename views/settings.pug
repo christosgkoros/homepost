@@ -156,6 +156,53 @@ block content
       button.button.button-primary(type="submit") Save settings
       a.button(href="/") Back to notes
 
+  //- routes/index.js /settings/check-posts, util/postCheck.js
+  section.composer#post-check(aria-labelledby="post-check-title")
+    .composer-head
+      h2#post-check-title Check against my posts
+      p.muted Reads the front matter key names of up to 5 posts in your content folder, on the publishing branch, and compares them with what Homepost writes with your saved settings. Nothing read is kept.
+    if postCheck
+      if postCheck.error
+        .alert(role="alert")= postCheck.error
+      else if !postCheck.sampled
+        p(role="status") No posts found in the content folder, so there is nothing to compare.
+      else
+        div(role="status")
+          p
+            | Checked #{postCheck.sampled} #{postCheck.sampled === 1 ? 'post' : 'posts'}.
+            if postCheck.common.length
+              |  Every one has:
+              |
+              each key, i in postCheck.common
+                code= key
+                if i < postCheck.common.length - 1
+                  | ,#{" "}
+              | .
+            else
+              |  They share no front matter keys.
+          if postCheck.written.length
+            p
+              | Homepost writes
+              |
+              each key, i in postCheck.written
+                code= key
+                if i < postCheck.written.length - 1
+                  | ,#{" "}
+              | .
+          if postCheck.missing.length
+            p Homepost won't write:
+            ul
+              each item in postCheck.missing
+                li
+                  code= item.key
+                  | : #{item.hint}
+          else if postCheck.common.length
+            p Homepost writes every key your posts share.
+    form(action="/settings/check-posts" method="POST")
+      input(type="hidden" name="_csrf" value=csrfToken)
+      .composer-actions
+        button.button(type="submit") Check against my posts
+
   section.composer#ai(aria-labelledby="ai-title")
     .composer-head
       h2#ai-title AI suggestions

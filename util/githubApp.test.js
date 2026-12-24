@@ -161,6 +161,69 @@ describe("createGitHubApp", () => {
     expect(fetch.mock.calls.filter(([url]) => url.endsWith("/access_tokens"))).toHaveLength(1);
   });
 
+  it("lists Markdown files with one trees call and reads nested files on the branch", async () => {
+    const text = Buffer.from("---\ntitle: a\n---\n").toString("base64");
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith("/access_tokens")) {
+        return Response.json({ token: "ghs_read", expires_at: new Date().toISOString() });
+      }
+      if (url === "https://api.github.com/repos/mona/blog/git/trees/live/site?recursive=1") {
+        return Response.json({
+          truncated: true,
+          tree: [
+            { path: "content", type: "tree" },
+            { path: "content/posts/a b.md", type: "blob" },
+            { path: "content/posts/c.markdown", type: "blob" },
+            { path: "content/posts/pic.jpg", type: "blob" },
+            { path: "contentious/x.md", type: "blob" },
+            { path: "README.md", type: "blob" },
+          ],
+        });
+      }
+      const file = "https://api.github.com/repos/mona/blog/contents/content/posts/a%20b.md";
+      if (url === `${file}?ref=live%2Fsite`) {
+        return Response.json({ type: "file", size: 17, encoding: "base64", content: text });
+      }
+      return new Response("nope", { status: 404 });
+    });
+    const app = createGitHubApp({ appId: 1, privateKey, fetch });
+    const repo = await app.repoReader({
+      installationId: "99",
+      repoId: "7",
+      repoFullName: "mona/blog",
+      branch: "live/site",
+    });
+
+    expect(await repo.listMarkdown("content/")).toEqual([
+      "content/posts/a b.md",
+      "content/posts/c.markdown",
+    ]);
+    expect(await repo.readFile("content/posts/a b.md")).toBe("---\ntitle: a\n---\n");
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer ghs_read");
+  });
+
+  it("lists the default branch's tree without a branch", async () => {
+    const fetch = vi.fn(async (url) => {
+      if (url.endsWith("/access_tokens")) {
+        return Response.json({ token: "ghs_read", expires_at: new Date().toISOString() });
+      }
+      if (url === "https://api.github.com/repos/mona/blog/git/trees/HEAD?recursive=1") {
+        return Response.json({ tree: [{ path: "a.md", type: "blob" }] });
+      }
+      return new Response("secret body", { status: 409 });
+    });
+    const app = createGitHubApp({ appId: 1, privateKey, fetch });
+    const repo = await app.repoReader({
+      installationId: "99",
+      repoId: "7",
+      repoFullName: "mona/blog",
+    });
+    expect(await repo.listMarkdown("")).toEqual(["a.md"]);
+    await expect(repo.readFile("x/y.md")).rejects.toThrow(
+      /^GitHub GET \/repos\/mona\/blog\/contents\/x\/y\.md failed: 409$/,
+    );
+  });
+
   it("stops reading when the caller's signal aborts", async () => {
     const fetch = vi.fn(async (url, { signal }) => {
       if (url.endsWith("/access_tokens")) {

@@ -106,7 +106,7 @@ describe("the Mastodon section of /settings", () => {
     expect(html).toContain('name="instance"');
     expect(html).toContain("Connect Mastodon");
     expect(html).not.toContain("/settings/mastodon/disconnect");
-    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(2); //sign out, settings
+    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(3); //sign out, settings, post check
   });
 
   it("shows the handle and a disconnect button when connected", async () => {

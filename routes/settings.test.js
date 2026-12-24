@@ -714,3 +714,94 @@ describe("/settings", () => {
     expect(updates).toEqual([]);
   });
 });
+
+describe("Check against my posts", () => {
+  const POSTS = {
+    "src/content/blog/2024-05-01-new.md":
+      "---\ntitle: New\npubDate: 2024-05-01\ndescription: d\nheroImage: /a.jpg\n---\nBody\n",
+    "src/content/blog/2023-01-01-old.md":
+      "---\ntitle: Old\npubDate: 2023-01-01\ndescription: d\nheroImage: /b.jpg\ntags: [x]\n---\n",
+  };
+
+  async function check() {
+    const agent = signedIn();
+    const _csrf = await tokenFrom(agent);
+    return request(agent).post("/settings/check-posts").type("form").send({ _csrf });
+  }
+
+  it("lists the keys every post has and the ones Homepost won't write, with hints", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog", branch: "live" };
+    const asked = [];
+    app.locals.githubApp = {
+      repoReader: async (repo, { signal }) => {
+        asked.push({ repo, signal });
+        return {
+          listMarkdown: async (dir) => (dir === "src/content/blog" ? Object.keys(POSTS) : []),
+          readFile: async (path) => POSTS[path],
+        };
+      },
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('action="/settings/check-posts" method="POST"');
+    expect(asked[0].repo).toEqual({
+      installationId: "7",
+      repoId: "8",
+      repoFullName: "mona/blog",
+      branch: "live",
+    });
+    expect(asked[0].signal).toBeInstanceOf(AbortSignal);
+    expect(res.text).toContain("Checked 2 posts.");
+    expect(res.text).toMatch(/Homepost writes\s<code>title<\/code>\./);
+    expect(res.text).toMatch(
+      /Every one has:\s<code>title<\/code>, <code>pubDate<\/code>, <code>description<\/code>, <code>heroImage<\/code>\./,
+    );
+    expect(res.text).toContain("<code>pubDate</code>: Choose pubDate as the date key.");
+    expect(res.text).toMatch(/<code>description<\/code>: Choose description as the description/);
+    expect(res.text).toMatch(/<code>heroImage<\/code>: Add it as extra front matter/);
+    expect(res.text).not.toContain("<code>tags</code>:"); //not every post has tags
+    expect(updates).toEqual([]);
+  });
+
+  it("says when the folder has no posts", async () => {
+    app.locals.githubApp = {
+      repoReader: async () => ({ listMarkdown: async () => [], readFile: async () => null }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("No posts found in the content folder");
+  });
+
+  it("shows a short message when GitHub fails, never the response", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => {
+          const err = new Error("GitHub GET /repos/mona/blog/git/trees/HEAD failed: 404");
+          err.status = 404;
+          err.body = "secret response body";
+          throw err;
+        },
+      }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Couldn't read your posts from GitHub. Try again in a moment.");
+    expect(res.text).not.toContain("secret response body");
+    expect(res.text).not.toContain("/git/trees/");
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("secret");
+  });
+
+  it("asks a user whose repo was removed to reconnect first", async () => {
+    settingsRow = { ...settingsRow, repo_id: null, installation_id: null };
+    app.locals.githubApp = {}; //no GitHub call
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Reconnect your repository to check your posts.");
+  });
+
+  it("refuses a POST without the CSRF token", async () => {
+    const res = await request(signedIn()).post("/settings/check-posts").type("form").send({});
+    expect(res.status).toBe(403);
+  });
+});
