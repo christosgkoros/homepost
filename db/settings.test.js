@@ -49,6 +49,8 @@ describe("createSettings", () => {
         image_url: null,
         extra_front_matter: [{ key: "layout", value: "post" }],
         site_skips_drafts: true,
+        date_key: "pubDate",
+        tags_key: "none",
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -68,14 +70,21 @@ describe("createSettings", () => {
       imageUrl: null,
       extraFrontMatter: [{ key: "layout", value: "post" }],
       siteSkipsDrafts: true,
+      dateKey: "pubDate",
+      tagsKey: "none",
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key\s+FROM settings/,
     );
     expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
+    // NULL means the generator's default key names
+    expect(await createSettings(fakePool([{}])).get("1")).toMatchObject({
+      dateKey: null,
+      tagsKey: null,
+    });
     // NULL means the site may publish draft: true pages
     expect(
       (await createSettings(fakePool([{ site_skips_drafts: null }])).get("1")).siteSkipsDrafts,
@@ -123,10 +132,12 @@ describe("createSettings", () => {
       pathTemplate: "{slug}.md",
       imageDir: "assets/images",
       imageUrl: "/assets/images",
+      dateKey: "pubDatetime",
+      tagsKey: "keywords",
     });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(
-      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12\s+WHERE user_id = \$1/,
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12, date_key = \$13, tags_key = \$14\s+WHERE user_id = \$1/,
     );
     expect(pool.queries[0].params).toEqual([
       "1",
@@ -141,6 +152,8 @@ describe("createSettings", () => {
       null,
       null,
       false,
+      null,
+      null,
     ]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
     expect(pool.queries[1].params[7]).toBeNull();
@@ -149,6 +162,8 @@ describe("createSettings", () => {
       "/assets/images",
       null,
       false,
+      "pubDatetime",
+      "keywords",
     ]);
   });
 

@@ -134,6 +134,8 @@ describe("/settings", () => {
         null,
         null,
         false,
+        "date",
+        "tags",
       ],
     ]);
 
@@ -158,8 +160,39 @@ describe("/settings", () => {
         null,
         null,
         false,
+        "date",
+        "tags",
       ],
     ]);
+  });
+
+  it("shows the date and tags keys as selects, the saved ones chosen, and saves them", async () => {
+    let res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('<select id="date_key" name="date_key">');
+    expect(res.text).toContain('<option value="date" selected>date</option>');
+    expect(res.text).toContain('<option value="tags" selected>tags</option>');
+    expect(res.text).toContain('<option value="none">none (no tags)</option>');
+    settingsRow.date_key = "pubDate";
+    settingsRow.tags_key = "none";
+    res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('<option value="pubDate" selected>pubDate</option>');
+    expect(res.text).toContain('<option value="none" selected>none (no tags)</option>');
+
+    res = await save({ ...VALID, date_key: "pubDatetime", tags_key: "categories" });
+    expect(res.status).toBe(302);
+    expect(updates[0].slice(12)).toEqual(["pubDatetime", "categories"]);
+  });
+
+  it("refuses an unknown key name and extra front matter that repeats the chosen one", async () => {
+    let res = await save({ ...VALID, date_key: "created" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Choose a date key");
+    res = await save({ ...VALID, tags_key: "keywords", extra_front_matter: "keywords: [a]" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Homepost writes keywords itself");
+    // The re-rendered form keeps the choice
+    expect(res.text).toContain('<option value="keywords" selected>keywords</option>');
+    expect(updates).toEqual([]);
   });
 
   it("shows empty photo fields with the defaults and where today's photo would go", async () => {

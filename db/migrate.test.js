@@ -51,6 +51,7 @@ describe("listMigrations", () => {
   it("includes the Eleventy generator migration", async () => {
     expect(await listMigrations()).toContain("012_eleventy_generator.sql");
     expect(await listMigrations()).toContain("013_site_skips_drafts.sql");
+    expect(await listMigrations()).toContain("014_front_matter_keys.sql");
   });
 });
 
