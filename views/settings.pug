@@ -34,6 +34,13 @@ block content
       if jekyll
         .field-meta
           span Most Jekyll themes show an untitled note's file name as its title, so give notes a title.
+      if values.generator === 'other'
+        .field-meta#other-sites
+          span
+            | Some sites work this way once the folder, layout and branch are set, and some don't yet: see the
+            |
+            a(href="https://github.com/christosgkoros/homepost/blob/main/docs/other-sites.md" rel="noopener noreferrer" target="_blank") recipes for other sites
+            | .
       if eleventy
         .field-meta
           span Notes appear in the blog list only if their folder adds your site's posts tag, as the base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.

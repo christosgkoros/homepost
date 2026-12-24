@@ -16,7 +16,7 @@ block content
     //- A detected site with no preset (routes/setup.js DETECTED_SITES); continuing is still allowed
     if detectedSite
       .alert(role="alert")
-        | This looks like #{detectedSite.article || "a"} #{detectedSite.label} site, which Homepost has no preset for yet. #{detectedSite.reason} Publishing with Other Markdown site will probably break your site's build. You can still continue if your site is lenient, or #[a(href=issuesUrl rel="noopener noreferrer" target="_blank") ask for #{detectedSite.label} support].
+        | This looks like #{detectedSite.article || "a"} #{detectedSite.label} site, which Homepost has no preset for yet. #{detectedSite.reason} Publishing with Other Markdown site will probably break your site's build. You can still continue if your site is lenient, or #[a(href=issuesUrl rel="noopener noreferrer" target="_blank") ask for #{detectedSite.label} support]. See #[a(href="https://github.com/christosgkoros/homepost/blob/main/docs/other-sites.md" rel="noopener noreferrer" target="_blank") which sites work in Other mode].
 
     //- Found in a Hexo _config.yml (util/siteDetection.js hexoDeploysWithGit); kept for /settings
     if hexoDeploys
