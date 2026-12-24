@@ -57,6 +57,8 @@ async function hasRepo(req, res, next) {
     // that can't have drafts (supportsDrafts) get no box, and a posted draft=on is ignored.
     const { generator, draft } = publishingSettings(req.publishing, config);
     res.locals.drafts = supportsDrafts(generator);
+    // The help text under the box names the key that keeps a draft off this site
+    res.locals.draftKey = generator === "jekyll" ? "published: false" : "draft = true";
     res.locals.draft = res.locals.drafts && chosenDraft(req, draft);
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {

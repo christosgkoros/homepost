@@ -128,6 +128,66 @@ A note
   });
 });
 
+describe("formatOutput by site generator", () => {
+  it.each(["toml", "yaml"])(
+    "writes Hugo's draft key byte-identically, Hugo being the default (%s)",
+    (format) => {
+      for (const isDraft of [true, false]) {
+        const byDefault = formatOutput(note, isDraft, format);
+        expect(formatOutput(note, isDraft, format, "hugo")).toBe(byDefault);
+        expect(byDefault).toContain(
+          format === "yaml" ? `\ndraft: ${isDraft}\n` : `  draft = ${isDraft}\n`,
+        );
+      }
+    },
+  );
+
+  it("writes published: false for a Jekyll draft, and nothing for a published note (YAML)", () => {
+    expect(formatOutput(note, true, "yaml", "jekyll")).toBe(`---
+title: "Hello world"
+date: "2026-01-05T09:03:00.000Z"
+tags: ["hugo", "notes"]
+published: false
+---
+A note
+`);
+    expect(formatOutput(note, false, "yaml", "jekyll")).toBe(`---
+title: "Hello world"
+date: "2026-01-05T09:03:00.000Z"
+tags: ["hugo", "notes"]
+---
+A note
+`);
+  });
+
+  it("writes published = false for a Jekyll draft, and nothing for a published note (TOML)", () => {
+    expect(formatOutput(note, true, "toml", "jekyll")).toBe(`+++
+  title = "Hello world"
+  date = "2026-01-05T09:03:00.000Z"
+  tags = ["hugo","notes"]
+  published = false
++++
+A note
+`);
+    expect(formatOutput(note, false, "toml", "jekyll")).toBe(`+++
+  title = "Hello world"
+  date = "2026-01-05T09:03:00.000Z"
+  tags = ["hugo","notes"]
++++
+A note
+`);
+  });
+
+  it.each(["toml", "yaml"])("writes no draft or published key for Other (%s)", (format) => {
+    for (const isDraft of [true, false]) {
+      const output = formatOutput(note, isDraft, format, "other");
+      expect(output).not.toContain("draft");
+      expect(output).not.toContain("published");
+      expect(output).toContain("tags");
+    }
+  });
+});
+
 describe("publishNote", () => {
   const toml = { contentDir: "content/notes", frontMatter: "toml", draft: false };
 
@@ -184,6 +244,19 @@ describe("publishNote", () => {
 
     expect(commitFile.mock.calls[0][0][0].path).toBe("posts/hello-world/index.md");
   });
+
+  it("writes a Jekyll draft as published: false in the content folder", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };
+    const jekyll = { generator: "jekyll", contentDir: "_posts", frontMatter: "yaml", draft: true };
+
+    await publishNote(data, {}, { ...jekyll, pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md" });
+
+    const [{ path, content }] = commitFile.mock.calls[0][0];
+    expect(path).toBe("_posts/2026-01-05-hello-world.md");
+    expect(content).toBe(formatOutput(data, true, "yaml", "jekyll"));
+    expect(content).toContain("\npublished: false\n");
+  });
 });
 
 describe("sampleNoteFile", () => {
@@ -195,6 +268,14 @@ describe("sampleNoteFile", () => {
     expect(fields.tags).toBe('["home","diy"]');
     expect(fields.draft).toBe("false");
     expect(body).toBe("Finally fixed the squeaky gate. Two screws and a bit of oil.\n");
+    expect(content).toBe(`+++
+  title = "Squeaky gate fixed"
+  date = "${new Date(2026, 4, 12, 9, 30).toISOString()}"
+  tags = ["home","diy"]
+  draft = false
++++
+Finally fixed the squeaky gate. Two screws and a bit of oil.
+`);
   });
 
   it("is what publishNote commits for that note with the default settings", async () => {

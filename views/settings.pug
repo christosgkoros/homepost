@@ -86,8 +86,8 @@ block content
         span.optional optional
       input#branch(type="text" name="branch" value=values.branch autocomplete="off" autocapitalize="none" placeholder="The repository's default branch")
 
-    //- Only Hugo honours draft = true for now (util/publishing.js supportsDrafts)
-    if values.generator === 'hugo'
+    //- Hugo and Jekyll keep drafts off the site (util/publishing.js supportsDrafts)
+    if values.generator === 'hugo' || values.generator === 'jekyll'
       .field
         label.choice
           input(type="checkbox" name="draft" checked=values.draft)

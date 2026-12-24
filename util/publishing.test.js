@@ -65,13 +65,13 @@ describe("publishingSettings", () => {
     }
   });
 
-  it("has drafts only on Hugo sites, whatever the saved draft setting", () => {
+  it("has drafts only on Hugo and Jekyll sites, whatever the saved draft setting", () => {
     expect(p.publishingSettings({ draft: true }, {}).draft).toBe(true);
     expect(p.publishingSettings({ generator: "hugo", draft: true }, {}).draft).toBe(true);
-    expect(p.publishingSettings({ generator: "jekyll", draft: true }, {}).draft).toBe(false);
+    expect(p.publishingSettings({ generator: "jekyll", draft: true }, {}).draft).toBe(true);
     expect(p.publishingSettings({ generator: "other", draft: true }, {}).draft).toBe(false);
     expect(p.supportsDrafts("hugo")).toBe(true);
-    expect(p.supportsDrafts("jekyll")).toBe(false);
+    expect(p.supportsDrafts("jekyll")).toBe(true);
     expect(p.supportsDrafts("other")).toBe(false);
   });
 });
@@ -354,8 +354,8 @@ describe("settings validation", () => {
       const { values, errors } = p.parseSettingsForm({ ...form, generator });
       expect(errors).toEqual([]);
       expect(values.generator).toBe(generator);
-      // Only Hugo keeps a ticked draft box (a crafted form on a Jekyll site can't save one)
-      expect(values.draft).toBe(generator === "hugo");
+      // Hugo and Jekyll keep a ticked draft box (a crafted form on an Other site can't save one)
+      expect(values.draft).toBe(generator !== "other");
     }
     for (const generator of [undefined, "", "astro", ["hugo"]]) {
       expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
