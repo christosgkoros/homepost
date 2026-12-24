@@ -246,13 +246,35 @@ describe("where notes go", () => {
     expect(res.text).not.toContain('name="image_url"');
   });
 
-  it("pre-fills content/blog for an Eleventy repo", async () => {
+  it("selects Eleventy with content/blog for an Eleventy repo, without the Other notice", async () => {
     const repoReader = stubReader({ "eleventy.config.js": "" });
     const { app } = buildApp({ settings: picked(), repoReader });
     const res = await request(app).get("/setup/content");
-    expect(checked(res.text)).toBe("other");
+    expect(checked(res.text)).toBe("eleventy");
     expect(res.text).toMatch(/name="content_dir" value="content\/blog"/);
-    expect(res.text).toContain("This looks like an Eleventy site.");
+    expect(res.text).not.toContain("This looks like");
+    expect(res.text).not.toContain('role="alert"');
+  });
+
+  it("saves Eleventy with its defaults", async () => {
+    const settings = picked();
+    const { app } = buildApp({ settings });
+    const res = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "eleventy", content_dir: "content" });
+    expect(res.headers.location).toBe("/");
+    // content is Hugo's default folder, so it follows the site type
+    expect(settings.saveSetup.mock.calls[0][1]).toEqual({
+      generator: "eleventy",
+      contentDir: "content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "public/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+      urlTemplate: null,
+    });
   });
 
   it("warns that Other mode will probably break an Astro build, and still allows it", async () => {
@@ -346,7 +368,7 @@ describe("where notes go", () => {
     [{ generator: "hugo", content_dir: "content/../secret" }, "contain . or .. segments"],
     [{ generator: "hugo", content_dir: "" }, "Enter a content folder"],
     [{ generator: "hugo", content_dir: "/etc" }, "must be relative"],
-    [{ generator: "astro", content_dir: "content" }, "Choose Hugo, Jekyll or Other"],
+    [{ generator: "astro", content_dir: "content" }, "Choose Hugo, Jekyll, Eleventy or Other"],
     [
       { generator: "jekyll", content_dir: "_posts", image_url: "/a/../b" },
       "can't contain . or .. segments",

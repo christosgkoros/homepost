@@ -38,6 +38,21 @@ describe("publishingSettings", () => {
     expect(p.publishingSettings({}, {}).urlTemplate).toBe("");
   });
 
+  it("fills in Eleventy's defaults, and never a draft", () => {
+    expect(p.publishingSettings({ generator: "eleventy", draft: true }, {})).toEqual({
+      generator: "eleventy",
+      contentDir: "content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      urlTemplate: "",
+      branch: "",
+      draft: false,
+      imageDir: "public/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+    });
+  });
+
   it("keeps saved values, including an empty template", () => {
     const row = {
       generator: "hugo",
@@ -103,6 +118,14 @@ describe("generator defaults", () => {
         imageDir: "assets/images",
         imageUrl: "/assets/images",
         extraFrontMatter: [{ key: "layout", value: "post" }],
+      },
+      eleventy: {
+        contentDir: "content/blog",
+        pathTemplate: "{slug}.md",
+        frontMatter: "yaml",
+        imageDir: "public/images",
+        imageUrl: "/images",
+        extraFrontMatter: [],
       },
       other: hugo,
     });
@@ -542,23 +565,69 @@ describe("settings validation", () => {
     expect(p.offersToml("hugo")).toBe(true);
   });
 
-  it("accepts the three site generators and rejects anything else", () => {
+  it("refuses TOML for Eleventy and allows its page bundles", () => {
+    const form = {
+      generator: "eleventy",
+      content_dir: "content/blog",
+      path_preset: "{slug}/index.md",
+    };
+    expect(p.parseSettingsForm({ ...form, front_matter: "toml" }).errors).toEqual([
+      "Eleventy reads YAML front matter by default, so choose YAML.",
+    ]);
+    const { values, errors } = p.parseSettingsForm({ ...form, front_matter: "yaml", draft: "on" });
+    expect(errors).toEqual([]);
+    expect(values).toMatchObject({ generator: "eleventy", pathTemplate: "{slug}/index.md" });
+    // Drafts stay off for Eleventy for now
+    expect(values.draft).toBe(false);
+    expect(p.offersToml("eleventy")).toBe(false);
+    expect(p.offersPageBundle("eleventy")).toBe(true);
+    expect(p.supportsDrafts("eleventy")).toBe(false);
+  });
+
+  it("fills in the Eleventy defaults when switching from Hugo's fresh defaults", () => {
+    const fresh = p.publishingSettings({}, {});
+    const { values, errors, changed } = p.parseSettingsForm(
+      {
+        generator: "eleventy",
+        content_dir: fresh.contentDir,
+        path_preset: fresh.pathTemplate,
+        // Hugo's TOML is replaced before it is checked
+        front_matter: fresh.frontMatter,
+        image_dir: "",
+        image_url: "",
+      },
+      "hugo",
+    );
+    expect(errors).toEqual([]);
+    expect(values).toMatchObject({
+      contentDir: "content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "public/images",
+      // Hugo and Eleventy both link photos as /images, so the empty field stays the default
+      imageUrl: "",
+      extraFrontMatter: [],
+    });
+    expect(changed).toEqual(["contentDir", "pathTemplate", "frontMatter", "imageDir"]);
+  });
+
+  it("accepts the four site generators and rejects anything else", () => {
     const form = {
       content_dir: "content",
       path_preset: "{slug}.md",
       front_matter: "yaml",
       draft: "on",
     };
-    for (const generator of ["hugo", "jekyll", "other"]) {
+    for (const generator of ["hugo", "jekyll", "eleventy", "other"]) {
       const { values, errors } = p.parseSettingsForm({ ...form, generator });
       expect(errors).toEqual([]);
       expect(values.generator).toBe(generator);
-      // Hugo and Jekyll keep a ticked draft box (a crafted form on an Other site can't save one)
-      expect(values.draft).toBe(generator !== "other");
+      // Hugo and Jekyll keep a ticked draft box (a crafted form on another site can't save one)
+      expect(values.draft).toBe(generator === "hugo" || generator === "jekyll");
     }
     for (const generator of [undefined, "", "astro", ["hugo"]]) {
       expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
-        "Choose Hugo, Jekyll or Other Markdown site.",
+        "Choose Hugo, Jekyll, Eleventy or Other Markdown site.",
       ]);
     }
   });

@@ -69,11 +69,13 @@ function packageNames(text) {
   }
 }
 
-// Root config files, and package.json dependencies, of the generators Homepost has no preset for
+// Root config files, and package.json dependencies, of the JavaScript and Python generators.
+// generator is the /settings value to pick: its own preset, or other for those with none.
 const configFiles = (base, exts) => exts.map((ext) => `${base}.${ext}`);
 const OTHER_SIGNALS = [
   {
     detected: "eleventy",
+    generator: "eleventy",
     files: [...configFiles("eleventy.config", ["js", "mjs", "cjs", "ts"]), ".eleventy.js"],
     packages: ["@11ty/eleventy"],
   },
@@ -98,8 +100,8 @@ const OTHER_SIGNALS = [
 // reader is { listRoot, readFile } (util/githubApp.js repoReader): { generator, detected,
 // imageUrl?, urlTemplate? }. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
 // astro, zola, nextjs, docusaurus, pelican), or null for nothing, which suggests Hugo. generator
-// is the /settings value to pick: hugo, jekyll, or other for the rest. A Hugo config wins over
-// everything. Files over 64 KB and files that fail to read count as missing. Only a failing
+// is the /settings value to pick: hugo, jekyll, eleventy, or other for the rest. A Hugo config
+// wins over everything. Files over 64 KB and files that fail to read count as missing. Only a failing
 // listRoot rejects.
 async function detectSite(reader) {
   const entries = await reader.listRoot();
@@ -145,7 +147,7 @@ async function detectSite(reader) {
       site.packages.some((name) => packages.has(name)),
   );
   return other
-    ? { generator: "other", detected: other.detected }
+    ? { generator: other.generator || "other", detected: other.detected }
     : { generator: "hugo", detected: null };
 }
 

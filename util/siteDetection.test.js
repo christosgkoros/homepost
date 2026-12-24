@@ -27,6 +27,7 @@ function reader(files) {
 const HUGO = { generator: "hugo", detected: "hugo" };
 const JEKYLL = { generator: "jekyll", detected: "jekyll" };
 const NONE = { generator: "hugo", detected: null };
+const ELEVENTY = { generator: "eleventy", detected: "eleventy" };
 const pkg = (deps, field = "dependencies") => JSON.stringify({ [field]: deps });
 
 describe("detectSite", () => {
@@ -111,11 +112,24 @@ describe("detectSite", () => {
   });
 
   it.each([
-    ["eleventy.config.js", "eleventy"],
-    ["eleventy.config.mjs", "eleventy"],
-    ["eleventy.config.cjs", "eleventy"],
-    ["eleventy.config.ts", "eleventy"],
-    [".eleventy.js", "eleventy"],
+    "eleventy.config.js",
+    "eleventy.config.mjs",
+    "eleventy.config.cjs",
+    "eleventy.config.ts",
+    ".eleventy.js",
+  ])("detects %s as Eleventy, which has its own preset", async (name) => {
+    expect(await detectSite(reader({ [name]: "x" }))).toEqual(ELEVENTY);
+  });
+
+  it("detects @11ty/eleventy in package.json as Eleventy", async () => {
+    expect(await detectSite(reader({ "package.json": pkg({ "@11ty/eleventy": "3" }) }))).toEqual(
+      ELEVENTY,
+    );
+    const dev = reader({ "package.json": pkg({ "@11ty/eleventy": "3" }, "devDependencies") });
+    expect(await detectSite(dev)).toEqual(ELEVENTY);
+  });
+
+  it.each([
     ["astro.config.mjs", "astro"],
     ["astro.config.js", "astro"],
     ["astro.config.ts", "astro"],
@@ -133,7 +147,6 @@ describe("detectSite", () => {
   });
 
   it.each([
-    ["@11ty/eleventy", "eleventy"],
     ["astro", "astro"],
     ["next", "nextjs"],
     ["@docusaurus/core", "docusaurus"],

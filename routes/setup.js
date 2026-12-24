@@ -27,12 +27,6 @@ const DETECTED_SITES = {
       "photo folder source/images, linked as /images",
     ],
   },
-  eleventy: {
-    label: "Eleventy",
-    article: "an",
-    contentDir: "content/blog",
-    settings: ["content folder content/blog", "file layout {slug}.md", "YAML front matter"],
-  },
   astro: {
     label: "Astro",
     article: "an",

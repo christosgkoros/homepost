@@ -402,6 +402,28 @@ describe("/settings", () => {
     expect(res.text).not.toContain("photos sit next to index.md");
   });
 
+  it("offers Eleventy page bundles and only YAML, with the posts tag advice", async () => {
+    settingsRow.generator = "eleventy";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('value="{slug}/index.md"');
+    expect(res.text).not.toContain('value="toml"');
+    expect(res.text).toMatch(/value="yaml" checked/);
+    expect(res.text).toContain("Flat (default):");
+    expect(res.text).toContain('placeholder="public/images"');
+    expect(res.text).toContain("only if their folder adds your site's posts tag");
+    expect(res.text).toContain("may need a directory data file");
+    expect(res.text).not.toContain('name="draft"');
+    expect(res.text).not.toContain("untitled note");
+  });
+
+  it("refuses TOML for Eleventy and saves nothing", async () => {
+    settingsRow.generator = "eleventy";
+    const res = await save({ ...FRESH, generator: "eleventy", front_matter: "toml" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Eleventy reads YAML front matter by default, so choose YAML.");
+    expect(updates).toEqual([]);
+  });
+
   it("offers Hugo every layout and both formats, without the Jekyll title advice", async () => {
     const res = await request(signedIn()).get("/settings");
     expect(res.text).toContain('value="{slug}/index.md"');
@@ -421,7 +443,7 @@ describe("/settings", () => {
   it("rejects an unknown site generator and saves nothing", async () => {
     const res = await save({ ...VALID, generator: "astro" });
     expect(res.status).toBe(400);
-    expect(res.text).toContain("Choose Hugo, Jekyll or Other Markdown site.");
+    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy or Other Markdown site.");
     expect(updates).toEqual([]);
   });
 
