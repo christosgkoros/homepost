@@ -32,17 +32,35 @@ function memorySettings(initial) {
     saveRepo: async (userId, repo) => {
       row = { ...row, repoId: String(repo.id), repoFullName: repo.fullName };
     },
-    saveContentDir: vi.fn(async (userId, contentDir) => {
-      row = { ...row, contentDir };
+    saveSetup: vi.fn(async (userId, values) => {
+      row = { ...row, ...values };
     }),
   };
 }
 
-function buildApp({ settings, repos = [], account = { id: 42, type: "User" } }) {
+// A repo root for githubApp.repoReader: { "name": "text" }, or reject to make listing it fail
+function stubReader(files = {}, { reject } = {}) {
+  return vi.fn(async () => {
+    if (reject) throw reject;
+    return {
+      listRoot: async () =>
+        Object.entries(files).map(([name, text]) => ({ name, type: "file", size: text.length })),
+      readFile: async (name) => files[name] ?? null,
+    };
+  });
+}
+
+function buildApp({
+  settings,
+  repos = [],
+  account = { id: 42, type: "User" },
+  repoReader = stubReader(),
+}) {
   const githubApp = {
     listRepos: vi.fn(async () => repos),
     getInstallationAccount: vi.fn(async () => account),
     repoToken: vi.fn(async () => "ghs_repo-token"),
+    repoReader,
   };
   require("../config").github_app_slug = "notes"; //routes/index.js reads config directly
   const app = express();
@@ -152,48 +170,150 @@ describe("where notes go", () => {
     expect(res.headers.location).toBe("/setup");
   });
 
-  it("asks for the folder in a text field that defaults to content, reading nothing from the repo", async () => {
-    const { app, githubApp } = buildApp({ settings: picked() });
+  const checked = (text) => text.match(/name="generator" value="(\w+)" checked/)?.[1];
+
+  it("suggests Hugo and content for a Hugo repo, reading it with a read-only reader", async () => {
+    const repoReader = stubReader({ "hugo.toml": 'baseURL = "https://b.example/"' });
+    const { app } = buildApp({ settings: picked(), repoReader });
     const res = await request(app).get("/setup/content");
     expect(res.status).toBe(200);
     expect(res.text).toContain("Where should notes go?");
+    expect(checked(res.text)).toBe("hugo");
     expect(res.text).toMatch(/type="text" name="content_dir" value="content"/);
-    expect(res.text).not.toContain('type="radio"');
-    expect(Object.keys(githubApp)).not.toContain("listContentFolders");
+    expect(res.text).not.toContain('name="image_url"');
+    expect(repoReader).toHaveBeenCalledWith(
+      { installationId: "99", repoId: "7", repoFullName: "mona/b" },
+      { signal: expect.any(AbortSignal) },
+    );
   });
 
-  it("saves the typed folder without trailing slashes and goes to the composer", async () => {
+  it("suggests Jekyll, _posts and the _config.yml baseurl and url for a Jekyll repo", async () => {
+    const repoReader = stubReader({
+      "_config.yml": 'title: Blog\nbaseurl: "/blog" # project site\nurl: https://mona.github.io\n',
+    });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const res = await request(app).get("/setup/content");
+    expect(checked(res.text)).toBe("jekyll");
+    expect(res.text).toMatch(/name="content_dir" value="_posts"/);
+    expect(res.text).toContain('name="image_url" value="/blog/assets/images"');
+    expect(res.text).toContain(
+      'name="url_template" value="https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html"',
+    );
+  });
+
+  it("suggests Hugo and content, as before, when GitHub fails", async () => {
+    const repoReader = stubReader({}, { reject: new Error("GitHub POST failed: 500") });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const res = await request(app).get("/setup/content");
+    expect(res.status).toBe(200);
+    expect(checked(res.text)).toBe("hugo");
+    expect(res.text).toMatch(/name="content_dir" value="content"/);
+  });
+
+  it("also suggests Hugo when listing the root fails after the token", async () => {
+    const repoReader = vi.fn(async () => ({
+      listRoot: async () => {
+        throw new Error("timeout");
+      },
+      readFile: async () => null,
+    }));
+    const { app } = buildApp({ settings: picked(), repoReader });
+    expect(checked((await request(app).get("/setup/content")).text)).toBe("hugo");
+  });
+
+  it("keeps a folder saved before when the site type is the same", async () => {
+    const settings = memorySettings({ ...connected, contentDir: "content/notes" });
+    const { app } = buildApp({ settings });
+    const res = await request(app).get("/setup/content");
+    expect(res.text).toMatch(/name="content_dir" value="content\/notes"/);
+  });
+
+  it("saves the typed folder without trailing slashes, with Hugo's defaults", async () => {
     const settings = picked();
     const { app } = buildApp({ settings });
     const res = await request(app)
       .post("/setup/content")
       .type("form")
-      .send({ content_dir: " content/posts/ " });
+      .send({ generator: "hugo", content_dir: " content/posts/ " });
     expect(res.headers.location).toBe("/");
-    expect(settings.saveContentDir).toHaveBeenCalledWith("1", "content/posts");
+    expect(settings.saveSetup).toHaveBeenCalledWith("1", {
+      generator: "hugo",
+      contentDir: "content/posts",
+      pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
+      frontMatter: "toml",
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+      urlTemplate: null,
+    });
     expect((await request(app).get("/")).status).toBe(200);
   });
 
-  it("saves content, Hugo's content root, as is", async () => {
+  it("saves Jekyll with its defaults and the values read from _config.yml", async () => {
     const settings = picked();
     const { app } = buildApp({ settings });
-    await request(app).post("/setup/content").type("form").send({ content_dir: "content" });
-    expect(settings.row.contentDir).toBe("content");
+    const res = await request(app).post("/setup/content").type("form").send({
+      generator: "jekyll",
+      content_dir: "_posts",
+      image_url: "/blog/assets/images",
+      url_template: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+    });
+    expect(res.headers.location).toBe("/");
+    expect(settings.saveSetup.mock.calls[0][1]).toEqual({
+      generator: "jekyll",
+      contentDir: "_posts",
+      pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "assets/images",
+      imageUrl: "/blog/assets/images",
+      extraFrontMatter: [{ key: "layout", value: "post" }],
+      urlTemplate: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+    });
+    // Lands in the composer ready to publish
+    expect((await request(app).get("/")).status).toBe(200);
+  });
+
+  it("moves the suggested folder with the site type, and ignores the Jekyll values for Hugo", async () => {
+    const settings = picked();
+    const { app } = buildApp({ settings });
+    await request(app).post("/setup/content").type("form").send({
+      generator: "hugo",
+      content_dir: "_posts",
+      image_url: "/blog/assets/images",
+      url_template: "https://mona.github.io/blog/{slug}.html",
+    });
+    expect(settings.row).toMatchObject({ contentDir: "content", imageUrl: "/images" });
+    expect(settings.row.urlTemplate).toBeNull();
+
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "jekyll", content_dir: "content" });
+    expect(settings.row).toMatchObject({ generator: "jekyll", contentDir: "_posts" });
   });
 
   it.each([
-    ["content/../secret", "contain . or .. segments"],
-    ["", "Enter a content folder"],
-    ["/etc", "must be relative"],
-  ])("rejects %j, re-rendering the step with it and saving nothing", async (typed, message) => {
+    [{ generator: "hugo", content_dir: "content/../secret" }, "contain . or .. segments"],
+    [{ generator: "hugo", content_dir: "" }, "Enter a content folder"],
+    [{ generator: "hugo", content_dir: "/etc" }, "must be relative"],
+    [{ generator: "astro", content_dir: "content" }, "Choose Hugo, Jekyll or Other"],
+    [
+      { generator: "jekyll", content_dir: "_posts", image_url: "/a/../b" },
+      "can't contain . or .. segments",
+    ],
+    [
+      { generator: "jekyll", content_dir: "_posts", url_template: "http://x.example/{slug}" },
+      "must be an https URL",
+    ],
+  ])("rejects %j, re-rendering the step with it and saving nothing", async (body, message) => {
     const settings = picked();
     const { app } = buildApp({ settings });
-    const res = await request(app).post("/setup/content").type("form").send({ content_dir: typed });
+    const res = await request(app).post("/setup/content").type("form").send(body);
     expect(res.status).toBe(400);
     expect(res.text).toContain('role="alert"');
     expect(res.text).toContain(message);
-    expect(res.text).toContain(`name="content_dir" value="${typed}"`);
-    expect(settings.saveContentDir).not.toHaveBeenCalled();
+    expect(res.text).toContain(`name="content_dir" value="${body.content_dir}"`);
+    expect(settings.saveSetup).not.toHaveBeenCalled();
   });
 });
 

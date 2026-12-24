@@ -6,14 +6,35 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted The folder in #{repoFullName} that notes are saved to: content for a Hugo site, _posts for a Jekyll one. You can change it, and pick Jekyll, later in Settings.
+      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one. You can change both later in Settings.
 
     if errors
       .alert(role="alert")
         each message in errors
           div= message
 
+    //- Suggested from the repo's files (util/siteDetection.js); parsed by util/publishing.js parseSetupForm
+    fieldset.field
+      legend Site
+      each site in generators || []
+        label.choice
+          input(type="radio" name="generator" value=site.value checked=generator === site.value)
+          |  #{site.label}
+      .field-meta
+        span Picked from the files in your repository. If the folder below is content or _posts, it follows the site you pick.
+
     +contentDirField(value)
 
+    //- Read from a Jekyll _config.yml; used only when Jekyll is picked
+    if imageUrl || urlTemplate
+      input(type="hidden" name="image_url" value=imageUrl)
+      input(type="hidden" name="url_template" value=urlTemplate)
+      .field-meta
+        span From your _config.yml, for Jekyll:
+          if imageUrl
+            |  photo links will start with #{imageUrl}.
+          if urlTemplate
+            |  Post links will look like #{urlTemplate}.
+
     .composer-actions
-      button.button.button-primary(type="submit") Use this folder
+      button.button.button-primary(type="submit") Use these settings

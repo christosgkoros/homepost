@@ -354,6 +354,38 @@ function suggestedContentDir(current) {
   return current || DEFAULT_CONTENT_DIR;
 }
 
+// The /setup/content form: the site type, its content folder, and for Jekyll the photo URL
+// prefix and post URL template read from its _config.yml (hidden fields, so validated again):
+// { values, errors }. values hold the generator's defaults for the rest, for db/settings.js
+// saveSetup; a null urlTemplate means keep the saved one. A folder that is some generator's
+// default follows the chosen generator, so switching site type moves content to _posts.
+function parseSetupForm(body) {
+  const generator = formText(body, "generator");
+  const defaults = defaultsFor(generator);
+  const typed = chosenContentDir(body);
+  const isDefault = GENERATORS.some((g) => defaultsFor(g.value).contentDir === typed);
+  const jekyll = generator === "jekyll";
+  const imageUrl = jekyll ? trimTrailingSlashes(formText(body, "image_url")) : "";
+  const urlTemplate = jekyll ? formText(body, "url_template") : "";
+  const values = {
+    generator,
+    contentDir: isDefault ? defaults.contentDir : typed,
+    pathTemplate: defaults.pathTemplate,
+    frontMatter: defaults.frontMatter,
+    imageDir: defaults.imageDir,
+    imageUrl: imageUrl || defaults.imageUrl,
+    extraFrontMatter: defaults.extraFrontMatter,
+    urlTemplate: urlTemplate || null,
+  };
+  const errors = [
+    isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
+    contentDirError(values.contentDir),
+    imageUrlError(imageUrl),
+    urlTemplateError(urlTemplate),
+  ].filter(Boolean);
+  return { values, errors };
+}
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Picking a generator other than the saved one (from) replaces each field that still holds the
@@ -462,6 +494,8 @@ module.exports = {
   urlTemplateError,
   branchError,
   parseSettingsForm,
+  parseSetupForm,
+  trimTrailingSlashes,
   parseFrontMatterFields,
   formatFrontMatterFields,
   notePath,
