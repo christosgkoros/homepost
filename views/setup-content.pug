@@ -13,6 +13,15 @@ block content
         each message in errors
           div= message
 
+    //- A detected site with no preset (routes/setup.js DETECTED_SITES); continuing is still allowed
+    - const looksLike = detectedSite && `This looks like ${detectedSite.article || "a"} ${detectedSite.label} site`
+    if detectedSite && detectedSite.settings
+      p.muted(role="status")
+        | #{looksLike}. Homepost has no #{detectedSite.label} preset yet; Other Markdown site works with these settings: #{detectedSite.settings.join(", ")}. Set the file layout, front matter and photo folder in Settings after this step.
+    else if detectedSite
+      .alert(role="alert")
+        | #{looksLike}, which Homepost has no preset for yet. #{detectedSite.reason} Publishing with Other Markdown site will probably break your site's build. You can still continue if your site is lenient, or #[a(href=issuesUrl rel="noopener noreferrer" target="_blank") ask for #{detectedSite.label} support].
+
     //- Suggested from the repo's files (util/siteDetection.js); parsed by util/publishing.js parseSetupForm
     fieldset.field
       legend Site

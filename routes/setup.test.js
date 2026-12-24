@@ -221,6 +221,56 @@ describe("where notes go", () => {
     expect(checked((await request(app).get("/setup/content")).text)).toBe("hugo");
   });
 
+  it("shows no generator notice for Hugo and Jekyll repos", async () => {
+    for (const files of [{ "hugo.toml": "" }, { "_config.yml": "" }, {}]) {
+      const { app } = buildApp({ settings: picked(), repoReader: stubReader(files) });
+      const res = await request(app).get("/setup/content");
+      expect(res.text).not.toContain("This looks like a");
+      expect(res.text).not.toContain('role="alert"');
+    }
+  });
+
+  it("selects Other for a Hexo repo, with the settings that work and source/_posts", async () => {
+    const repoReader = stubReader({
+      "_config.yml": "url: https://h.example\n",
+      "package.json": '{"dependencies":{"hexo":"^7"}}',
+    });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const res = await request(app).get("/setup/content");
+    expect(checked(res.text)).toBe("other");
+    expect(res.text).toMatch(/name="content_dir" value="source\/_posts"/);
+    expect(res.text).toContain(
+      "This looks like a Hexo site. Homepost has no Hexo preset yet; Other Markdown site works with these settings: content folder source/_posts, file layout {slug}.md, YAML front matter, photo folder source/images, linked as /images.",
+    );
+    expect(res.text).not.toContain('role="alert"');
+    expect(res.text).not.toContain('name="image_url"');
+  });
+
+  it("pre-fills content/blog for an Eleventy repo", async () => {
+    const repoReader = stubReader({ "eleventy.config.js": "" });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const res = await request(app).get("/setup/content");
+    expect(checked(res.text)).toBe("other");
+    expect(res.text).toMatch(/name="content_dir" value="content\/blog"/);
+    expect(res.text).toContain("This looks like an Eleventy site.");
+  });
+
+  it("warns that Other mode will probably break an Astro build, and still allows it", async () => {
+    const repoReader = stubReader({ "astro.config.mjs": "export default {}" });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const res = await request(app).get("/setup/content");
+    expect(checked(res.text)).toBe("other");
+    expect(res.text).toMatch(/name="content_dir" value="content"/);
+    expect(res.text).toContain('role="alert"');
+    expect(res.text).toContain("This looks like an Astro site");
+    expect(res.text).toContain("the blog template needs pubDate and description");
+    expect(res.text).toContain("will probably break your site's build");
+    expect(res.text).toContain(
+      'or <a href="https://github.com/christosgkoros/homepost/issues" rel="noopener noreferrer" target="_blank">ask for Astro support</a>.',
+    );
+    expect(res.text).toContain("Use these settings");
+  });
+
   it("keeps a folder saved before when the site type is the same", async () => {
     const settings = memorySettings({ ...connected, contentDir: "content/notes" });
     const { app } = buildApp({ settings });

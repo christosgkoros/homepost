@@ -57,10 +57,50 @@ function jekyllSuggestions({ baseurl, url } = {}) {
   return suggestions;
 }
 
-// reader is { listRoot, readFile } (util/githubApp.js repoReader). A root _config.yml or a
-// Gemfile naming jekyll means Jekyll, unless a Hugo config is there too: { generator,
-// imageUrl?, urlTemplate? }. Files over 64 KB and files that fail to read count as missing.
-// Only a failing listRoot rejects.
+// The names in package.json dependencies and devDependencies; a file that fails to parse is none
+function packageNames(text) {
+  try {
+    const pkg = JSON.parse(text);
+    const names = (field) =>
+      pkg?.[field] && typeof pkg[field] === "object" ? Object.keys(pkg[field]) : [];
+    return new Set([...names("dependencies"), ...names("devDependencies")]);
+  } catch {
+    return new Set();
+  }
+}
+
+// Root config files, and package.json dependencies, of the generators Homepost has no preset for
+const configFiles = (base, exts) => exts.map((ext) => `${base}.${ext}`);
+const OTHER_SIGNALS = [
+  {
+    detected: "eleventy",
+    files: [...configFiles("eleventy.config", ["js", "mjs", "cjs", "ts"]), ".eleventy.js"],
+    packages: ["@11ty/eleventy"],
+  },
+  {
+    detected: "astro",
+    files: configFiles("astro.config", ["mjs", "js", "ts", "mts", "cjs"]),
+    packages: ["astro"],
+  },
+  {
+    detected: "docusaurus",
+    files: configFiles("docusaurus.config", ["js", "ts"]),
+    packages: ["@docusaurus/core"],
+  },
+  {
+    detected: "nextjs",
+    files: configFiles("next.config", ["js", "mjs", "ts"]),
+    packages: ["next"],
+  },
+  { detected: "pelican", files: ["pelicanconf.py"], packages: [] },
+];
+
+// reader is { listRoot, readFile } (util/githubApp.js repoReader): { generator, detected,
+// imageUrl?, urlTemplate? }. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
+// astro, zola, nextjs, docusaurus, pelican), or null for nothing, which suggests Hugo. generator
+// is the /settings value to pick: hugo, jekyll, or other for the rest. A Hugo config wins over
+// everything. Files over 64 KB and files that fail to read count as missing. Only a failing
+// listRoot rejects.
 async function detectSite(reader) {
   const entries = await reader.listRoot();
   const files = new Map(
@@ -77,19 +117,36 @@ async function detectSite(reader) {
     }
   };
 
-  const hasJekyllConfig = files.has("_config.yml");
-  const jekyll = hasJekyllConfig || GEMFILE_JEKYLL.test((await read("Gemfile")) ?? "");
-  if (!jekyll) return { generator: "hugo" };
-
-  if (HUGO_CONFIGS.some((name) => files.has(name))) return { generator: "hugo" };
+  const hugo = { generator: "hugo", detected: "hugo" };
+  if (HUGO_CONFIGS.some((name) => files.has(name))) return hugo;
+  let zolaConfig = files.has("zola.toml");
   for (const name of files.keys()) {
-    if (OLD_HUGO_CONFIG.test(name) && /baseURL/.test((await read(name)) ?? "")) {
-      return { generator: "hugo" };
-    }
+    if (!OLD_HUGO_CONFIG.test(name)) continue;
+    const text = (await read(name)) ?? "";
+    if (/baseURL/.test(text)) return hugo;
+    if (name === "config.toml" && /^[ \t]*base_url[ \t]*=/m.test(text)) zolaConfig = true;
   }
 
-  const config = hasJekyllConfig ? await read("_config.yml") : null;
-  return { generator: "jekyll", ...jekyllSuggestions(jekyllConfigValues(config)) };
+  const packages = files.has("package.json") ? packageNames(await read("package.json")) : new Set();
+  const hasJekyllConfig = files.has("_config.yml");
+  if (hasJekyllConfig && packages.has("hexo")) return { generator: "other", detected: "hexo" };
+  if (hasJekyllConfig || GEMFILE_JEKYLL.test((await read("Gemfile")) ?? "")) {
+    const config = hasJekyllConfig ? await read("_config.yml") : null;
+    return {
+      generator: "jekyll",
+      detected: "jekyll",
+      ...jekyllSuggestions(jekyllConfigValues(config)),
+    };
+  }
+  if (zolaConfig) return { generator: "other", detected: "zola" };
+  const other = OTHER_SIGNALS.find(
+    (site) =>
+      site.files.some((name) => files.has(name)) ||
+      site.packages.some((name) => packages.has(name)),
+  );
+  return other
+    ? { generator: "other", detected: other.detected }
+    : { generator: "hugo", detected: null };
 }
 
 module.exports = { detectSite, jekyllConfigValues, jekyllSuggestions, JEKYLL_PERMALINK };
