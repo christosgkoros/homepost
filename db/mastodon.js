@@ -4,7 +4,8 @@
 // name are its additional authenticated data. App client secrets are plaintext by decision: they
 // belong to the service and grant no account access by themselves.
 const TOKEN_FIELD = "mastodon_token";
-const { SCOPE } = require("../util/mastodon");
+// Rows saved without scopes get the column default from migration 008
+const { LEGACY_SCOPE: SCOPE } = require("../util/mastodon");
 
 /**
  * @param {import("pg").Pool|null} pool

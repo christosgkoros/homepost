@@ -123,6 +123,17 @@ describe("the Mastodon section of /settings", () => {
     expect(html).toContain("Connected on <strong>mastodon.example</strong>");
   });
 
+  it("asks a connection without write:media to reconnect to share photos", async () => {
+    connection = { instance: INSTANCE, handle: "@mona@mastodon.example", scopes: "write:statuses" };
+    expect(await settingsPage()).toContain("Reconnect Mastodon to share photos");
+    connection = {
+      instance: INSTANCE,
+      handle: "@mona@mastodon.example",
+      scopes: "write:statuses write:media profile",
+    };
+    expect(await settingsPage()).not.toContain("Reconnect Mastodon to share photos");
+  });
+
   it.each([
     ["connected", 'role="status">Mastodon connected.'],
     ["disconnected", 'role="status">Mastodon disconnected.'],
@@ -151,7 +162,7 @@ describe("GET /settings/mastodon/connect", () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain("Connect Mastodon on mastodon.example");
     expect(res.text).toContain(
-      "Homepost will be able to post statuses and read your own profile, to show which account is connected. Nothing else.",
+      "Homepost will be able to post statuses, upload the photos you attach to them, and read your own profile, to show which account is connected. Nothing else.",
     );
     expect(res.text).toContain("You can disconnect any time.");
     expect(res.text).toContain(

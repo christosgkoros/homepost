@@ -3,6 +3,7 @@ const router = express.Router();
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const publishNote = require("../util/hugo");
 const social = require("../util/social");
+const { hasMedia } = require("../util/mastodon");
 // Called through the module object so tests can replace populateWithAI
 const ai = require("../util/ai");
 const {
@@ -447,6 +448,10 @@ async function renderSettings(req, res, values, extra = {}) {
     defaultImageDir: defaults.imageDir,
     defaultImageUrl: defaults.imageUrl,
     mastodonConnection: req.mastodonConnection,
+    // Connected before photos were shared: posts stay text-only until a reconnect
+    mastodonWithoutPhotos: Boolean(
+      req.mastodonConnection && !hasMedia(req.mastodonConnection.scopes),
+    ),
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
       ? MASTODON_NOTICES[outcome]

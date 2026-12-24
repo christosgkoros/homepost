@@ -186,7 +186,7 @@ block content
   section.composer#mastodon(aria-labelledby="mastodon-title")
     .composer-head
       h2#mastodon-title Mastodon
-      p.muted Share each published note from your Mastodon account. Only permission to post is asked for.
+      p.muted Share each published note from your Mastodon account. Only permission to post statuses and upload their photos is asked for.
 
     if mastodonError
       .alert(role="alert")= mastodonError
@@ -201,6 +201,8 @@ block content
         else
           | Connected on#{" "}
           strong= new URL(mastodonConnection.instance).host
+      if mastodonWithoutPhotos
+        p.muted#mastodon-photos Reconnect Mastodon to share photos: disconnect, then connect again. Until then your notes are shared as text only.
       form(action="/settings/mastodon/disconnect" method="POST")
         input(type="hidden" name="_csrf" value=csrfToken)
         .composer-actions
