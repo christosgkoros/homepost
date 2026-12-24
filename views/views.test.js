@@ -329,6 +329,32 @@ describe("landing", () => {
     expect(page).toContain("+++");
   });
 
+  it("sets og:image with an absolute URL and a large card only when publicUrl is set", () => {
+    const withUrl = render("landing", { publicUrl: "https://homepost.site" });
+    expect(withUrl).toContain(
+      '<meta property="og:image" content="https://homepost.site/images/social-preview.png">',
+    );
+    expect(withUrl).toContain('<meta property="og:image:width" content="1280">');
+    expect(withUrl).toContain('<meta property="og:image:height" content="640">');
+    expect(withUrl).toMatch(/<meta property="og:image:alt" content="Homepost: [^"]+">/);
+    expect(withUrl).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(withUrl).not.toContain('content="summary">');
+
+    const without = render("landing", {});
+    expect(without).not.toContain("og:image");
+    expect(without).toContain('<meta name="twitter:card" content="summary">');
+    expect(without).not.toContain("summary_large_image");
+  });
+
+  it("serves the social preview PNG", async () => {
+    const app = express();
+    app.use(express.static(path.join(views, "..", "public")));
+    const res = await request(app).get("/images/social-preview.png");
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("image/png");
+    expect(res.body.length).toBeLessThan(1024 * 1024);
+  });
+
   it("hides every icon from screen readers", () => {
     const below = html.slice(html.indexOf('<section class="landing-section"'));
     const icons = below.match(/<svg[^>]*>/g);
