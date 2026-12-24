@@ -75,6 +75,13 @@ block content
         |  YAML (---)
 
     .field
+      label(for="extra_front_matter") Extra front matter
+        span.optional optional
+      textarea#extra_front_matter(name="extra_front_matter" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="layout: post")= values.extraFrontMatterText
+      .field-meta
+        span One key: value per line, added to every note, such as layout: post or categories: [notes]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, date, tags, draft and published are written by Homepost.
+
+    .field
       label(for="url_template") Post URL
         span.optional optional
       input#url_template(type="text" name="url_template" value=values.urlTemplate inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://example.com/notes/{yyyy}/{mm}/{dd}/{slug}/")

@@ -20,7 +20,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
-           generator, image_dir, image_url
+           generator, image_dir, image_url, extra_front_matter
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -42,6 +42,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         generator: row.generator,
         imageDir: row.image_dir,
         imageUrl: row.image_url,
+        // pg parses jsonb: an array of { key, value }, or null for none
+        extraFrontMatter: row.extra_front_matter ?? null,
       };
     },
 
@@ -136,7 +138,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     },
 
     // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch
-    // and an empty path template, photo folder or photo URL prefix the default one
+    // and an empty path template, photo folder or photo URL prefix the default one. No extra
+    // front matter keys are stored as NULL, the rest as a JSON array in their order.
     async savePublishing(
       userId,
       {
@@ -149,11 +152,13 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         generator,
         imageDir,
         imageUrl,
+        extraFrontMatter,
       },
     ) {
       await db().query(
         `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
-           draft = $6, path_template = $7, generator = $8, image_dir = $9, image_url = $10
+           draft = $6, path_template = $7, generator = $8, image_dir = $9, image_url = $10,
+           extra_front_matter = $11::jsonb
          WHERE user_id = $1`,
         [
           userId,
@@ -166,6 +171,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           generator || null,
           imageDir || null,
           imageUrl || null,
+          extraFrontMatter?.length ? JSON.stringify(extraFrontMatter) : null,
         ],
       );
     },

@@ -26,25 +26,53 @@ function draftLine(isDraft, generator, format) {
   return format === "yaml" ? `${key}: ${value}\n` : `  ${key} = ${value}\n`;
 }
 
+// The extra front matter lines (util/publishing.js parseFrontMatterFields), in their saved order.
+// Keys were checked against a plain pattern; strings and list items go through the same escaping
+// as the title, so a value can't leave its quotes or add keys. A key that doesn't match the
+// pattern is skipped, should one ever reach the database another way.
+function extraLines(fields, format) {
+  return fields
+    .filter(({ key }) => typeof key === "string" && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(key))
+    .map(({ key, value }) => {
+      if (format === "yaml") {
+        const shown =
+          typeof value === "boolean"
+            ? String(value)
+            : Array.isArray(value)
+              ? `[${value.map((item) => yamlString(String(item))).join(", ")}]`
+              : yamlString(String(value));
+        return `${key}: ${shown}\n`;
+      }
+      const shown =
+        typeof value === "boolean"
+          ? String(value)
+          : JSON.stringify(Array.isArray(value) ? value.map(String) : String(value));
+      return `  ${key} = ${shown}\n`;
+    })
+    .join("");
+}
+
 // JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines.
 // An untitled note has no title line. generator is "hugo" (the default), "jekyll" or "other".
-function formatOutput(data, isDraft, format = "toml", generator = "hugo") {
+// extraFields are written after Homepost's own keys, see extraLines.
+function formatOutput(data, isDraft, format = "toml", generator = "hugo", extraFields = []) {
   const body = `${data.note}
 `;
   const draft = draftLine(isDraft, generator, format);
+  const extra = extraLines(extraFields, format);
   if (format === "yaml") {
     const title = data.title ? `title: ${yamlString(data.title)}\n` : "";
     return `---
 ${title}date: ${yamlString(data.date.toISOString())}
 tags: [${formatTags(data.tags).map(yamlString).join(", ")}]
-${draft}---
+${draft}${extra}---
 ${body}`;
   }
   const title = data.title ? `  title = ${JSON.stringify(data.title)}\n` : "";
   return `+++
 ${title}  date = ${JSON.stringify(data.date.toISOString())}
   tags = ${JSON.stringify(formatTags(data.tags))}
-${draft}+++
+${draft}${extra}+++
 ${body}`;
 }
 
@@ -52,13 +80,14 @@ ${body}`;
 class ImageError extends Error {}
 
 // target is { repo, token, author, branch }, see github.commitFiles.
-// publishing is { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl },
-// see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each is checked and
-// stripped by util/images.js, linked at the end of the note, and committed with it in the same
-// commit. A refused photo throws an ImageError before anything is sent to GitHub.
+// publishing is { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl,
+// extraFrontMatter }, see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each
+// is checked and stripped by util/images.js, linked at the end of the note, and committed with it
+// in the same commit. A refused photo throws an ImageError before anything is sent to GitHub.
 async function publishNote(data, target, publishing, images = []) {
   const { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl } =
     publishing;
+  const extraFields = publishing.extraFrontMatter || [];
   const path = notePath(contentDir, pathTemplate, data.date, data.title, data.note);
   const slug = noteSlug(data.title, data.note, data.date);
   const { files = [], error } = images.length
@@ -68,7 +97,7 @@ async function publishNote(data, target, publishing, images = []) {
   const note = { ...data, note: withImages(data.note, files) };
   return github.commitFiles(
     [
-      { path, content: formatOutput(note, draft, frontMatter, generator) },
+      { path, content: formatOutput(note, draft, frontMatter, generator, extraFields) },
       ...files.map((file) => ({ path: file.path, content: file.content })),
     ],
     data.title || "Add an untitled note",

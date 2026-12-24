@@ -36,6 +36,7 @@ beforeEach(() => {
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
     if (sql.includes("FROM mastodon_connections")) return { rows: [] };
     if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
+    if (sql.includes("UPDATE settings SET repo_last_used_at")) return { rows: [] };
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
       return { rows: [] };
@@ -131,6 +132,7 @@ describe("/settings", () => {
         "hugo",
         null,
         null,
+        null,
       ],
     ]);
 
@@ -142,7 +144,7 @@ describe("/settings", () => {
     const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
     expect(res.status).toBe(302);
     expect(updates).toEqual([
-      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo", null, null],
+      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo", null, null, null],
     ]);
   });
 
@@ -170,7 +172,66 @@ describe("/settings", () => {
   it("saves a photo folder and URL prefix", async () => {
     const res = await save({ ...VALID, image_dir: "assets/images/", image_url: "/assets/images" });
     expect(res.status).toBe(302);
-    expect(updates[0].slice(8)).toEqual(["assets/images", "/assets/images"]);
+    expect(updates[0].slice(8, 10)).toEqual(["assets/images", "/assets/images"]);
+  });
+
+  it("saves extra front matter as JSON in order and shows it back as typed", async () => {
+    const res = await save({
+      ...VALID,
+      extra_front_matter: "layout: post\r\n\r\ncategories: [notes, 'diy']\ncomments: false\n",
+    });
+    expect(res.status).toBe(302);
+    const stored = updates[0][10];
+    expect(JSON.parse(stored)).toEqual([
+      { key: "layout", value: "post" },
+      { key: "categories", value: ["notes", "diy"] },
+      { key: "comments", value: false },
+    ]);
+
+    settingsRow.extra_front_matter = JSON.parse(stored); //pg parses jsonb
+    const page = await request(signedIn()).get("/settings");
+    expect(page.text).toContain("Extra front matter");
+    expect(page.text).toMatch(
+      /<textarea[^>]*name="extra_front_matter"[^>]*>layout: post\ncategories: \[notes, diy\]\ncomments: false<\/textarea>/,
+    );
+  });
+
+  it("commits the saved extra front matter in the next note", async () => {
+    await save({ ...VALID, extra_front_matter: 'layout: post\ncategories: [notes]\nx: "a\\"b"' });
+    settingsRow = {
+      ...settingsRow,
+      content_dir: "_posts",
+      front_matter: "yaml",
+      generator: "jekyll",
+      extra_front_matter: JSON.parse(updates[0][10]),
+    };
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const agent = signedIn();
+    const _csrf = await tokenFrom(agent);
+    const res = await request(agent)
+      .post("/")
+      .type("form")
+      .send({ _csrf, action: "publish", title: "Hi", note: "Hello." });
+    expect(res.text).toContain("<h1>Published</h1>");
+    const [{ content }] = commit.mock.calls[0][0];
+    expect(content).toMatch(
+      /^---\ntitle: "Hi"\ndate: "[^"]+"\ntags: \[\]\nlayout: "post"\ncategories: \["notes"\]\nx: "a\\\\\\"b"\n---\nHello\.\n$/,
+    );
+  });
+
+  it("shows an empty extra front matter field for NULL", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/<textarea[^>]*name="extra_front_matter"[^>]*><\/textarea>/);
+  });
+
+  it("rejects invalid extra front matter, keeping what was typed, and saves nothing", async () => {
+    const res = await save({ ...VALID, extra_front_matter: "title: Mine\nlayout: <post>" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Homepost writes title itself");
+    expect(res.text).toContain("title: Mine\nlayout: &lt;post&gt;</textarea>");
+    expect(updates).toEqual([]);
   });
 
   it("rejects an invalid photo folder or prefix, keeping what was typed, and saves nothing", async () => {

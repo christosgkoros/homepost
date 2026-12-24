@@ -12,6 +12,7 @@ const {
   GENERATORS,
   publishingSettings,
   parseSettingsForm,
+  formatFrontMatterFields,
   supportsDrafts,
   pathLayouts,
   postUrl,
@@ -453,14 +454,17 @@ async function renderSettings(req, res, values, extra = {}) {
 }
 
 // A NULL folder isn't shown as saved: the choice suggests Hugo's content root. NULL photo
-// settings are shown empty, with the defaults as placeholders.
+// settings are shown empty, with the defaults as placeholders. Extra front matter is shown in
+// the form it is typed in.
 router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
+    const publishing = publishingSettings(req.publishing, config);
     const values = {
-      ...publishingSettings(req.publishing, config),
+      ...publishing,
       contentDir: undefined,
       imageDir: req.publishing.imageDir || "",
       imageUrl: req.publishing.imageUrl || "",
+      extraFrontMatterText: formatFrontMatterFields(publishing.extraFrontMatter),
     };
     await renderSettings(req, res, values, { saved: "saved" in req.query });
   } catch (err) {
