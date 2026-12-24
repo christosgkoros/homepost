@@ -56,7 +56,7 @@ npm start             # http://localhost:3000
 
 Everything else (Postgres, Bluesky OAuth, every environment variable, the scripts and the database tests) is in [`docs/development.md`](docs/development.md). Planned work is in the [open `task` issues](https://github.com/christosgkoros/homepost/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
 
-What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md).
+What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md). To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
