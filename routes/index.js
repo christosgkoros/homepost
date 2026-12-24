@@ -7,9 +7,9 @@ const social = require("../util/social");
 const ai = require("../util/ai");
 const {
   DEFAULT_CONTENT_DIR,
-  DEFAULT_IMAGE_DIR,
-  DEFAULT_IMAGE_URL,
   GENERATORS,
+  defaultsFor,
+  switchNotice,
   publishingSettings,
   parseSettingsForm,
   formatFrontMatterFields,
@@ -418,10 +418,14 @@ const BLUESKY_NOTICES = {
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
 // Where today's first photo of a note called "My note" would go and how it would be linked,
-// outside a page bundle; undefined while either field is invalid. Empty fields mean the defaults.
-function photoExample({ imageDir, imageUrl }, date = new Date()) {
+// outside a page bundle; undefined while either field is invalid. Empty fields mean the
+// generator's defaults.
+function photoExample({ imageDir, imageUrl }, defaults, date = new Date()) {
   if (imageDirError(imageDir) || imageUrlError(imageUrl)) return undefined;
-  const options = { imageDir: imageDir || undefined, imageUrl: imageUrl || undefined };
+  const options = {
+    imageDir: imageDir || defaults.imageDir,
+    imageUrl: imageUrl || defaults.imageUrl,
+  };
   return imageLocation("note.md", date, "my-note-1.jpg", options);
 }
 
@@ -429,14 +433,15 @@ async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
+  const defaults = defaultsFor(values.generator);
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
     generators: GENERATORS,
-    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
-    photoExample: photoExample(values),
-    defaultImageDir: DEFAULT_IMAGE_DIR,
-    defaultImageUrl: DEFAULT_IMAGE_URL,
+    pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR, new Date(), values.generator),
+    photoExample: photoExample(values, defaults),
+    defaultImageDir: defaults.imageDir,
+    defaultImageUrl: defaults.imageUrl,
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
@@ -466,19 +471,27 @@ router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req
       imageUrl: req.publishing.imageUrl || "",
       extraFrontMatterText: formatFrontMatterFields(publishing.extraFrontMatter),
     };
-    await renderSettings(req, res, values, { saved: "saved" in req.query });
+    const changed = typeof req.query.changed === "string" ? req.query.changed.split(",") : [];
+    await renderSettings(req, res, values, {
+      saved: "saved" in req.query,
+      switched: switchNotice(publishing.generator, changed),
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// Invalid input re-renders what was typed, with the errors, and saves nothing
+// Invalid input re-renders what was typed, with the errors, and saves nothing. A new generator
+// fills in its defaults (util/publishing.js switchGenerator), and the notice names them.
 router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
-    const { values, errors } = parseSettingsForm(req.body);
+    const from = publishingSettings(req.publishing, config).generator;
+    const { values, errors, changed } = parseSettingsForm(req.body, from);
     if (errors.length) return await renderSettings(req, res.status(400), values, { errors });
     await req.app.locals.settings.savePublishing(req.user.id, values);
-    res.redirect("/settings?saved");
+    res.redirect(
+      changed.length ? `/settings?saved&changed=${changed.join(",")}` : "/settings?saved",
+    );
   } catch (err) {
     next(err);
   }

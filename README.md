@@ -1,8 +1,8 @@
 # Homepost
 
-Post from your phone to your own [Hugo](https://gohugo.io/) site, then to Mastodon. Write a short note, let AI suggest a title and tags, commit it to your blog's GitHub repository and share it on Mastodon.
+Post from your phone to your own [Hugo](https://gohugo.io/) or [Jekyll](https://jekyllrb.com/) site, then to Mastodon. Write a short note, let AI suggest a title and tags, commit it to your blog's GitHub repository and share it on Mastodon.
 
-You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML or YAML front matter under your content folder (`content/notes/` by default) in your blog repository as a single commit, on your chosen branch or the repository's default branch, then posts the note and its link to the Mastodon account you connected on `/settings` (if you connected one; a Mastodon failure never fails the publish). Drafts are committed with `draft: true` and get no link. These are per-user settings with the defaults above; draft mode is off by default.
+You sign in with GitHub (through a GitHub App), type a note in the composer and either ask for suggestions or publish. Publishing writes a Markdown file with TOML or YAML front matter under your content folder (`content/notes/` by default) in your blog repository as a single commit, on your chosen branch or the repository's default branch, then posts the note and its link to the Mastodon account you connected on `/settings` (if you connected one; a Mastodon failure never fails the publish). Drafts are committed with `draft: true` (`published: false` on Jekyll) and get no link. These are per-user settings with the defaults above; draft mode is off by default. Picking Jekyll on `/settings` fills in its conventions for the fields you haven't changed: `_posts`, `{yyyy}-{mm}-{dd}-{slug}.md`, YAML, photos in `assets/images` linked as `/assets/images`, and `layout: post`.
 
 The post link comes from your URL template, which can use `{yyyy}`, `{mm}`, `{dd}` and `{slug}`. Without one it is `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.
 
@@ -104,7 +104,7 @@ A production image builds from the [`Dockerfile`](Dockerfile) with `docker build
 
 The app is becoming a free, open-source, managed hosted service that anyone can use:
 
-- **GitHub App sign-in**: install the app on one Hugo repository only. Publishing uses short-lived installation tokens scoped to that repository, and no GitHub tokens are stored.
+- **GitHub App sign-in**: install the app on one Hugo or Jekyll repository only. Publishing uses short-lived installation tokens scoped to that repository, and no GitHub tokens are stored.
 - **Mastodon OAuth**: connect your account on any instance, asking only for the `write:statuses` scope.
 - **Connect OpenRouter for AI (optional)**: sign in to OpenRouter through OAuth and pick a model; suggestions are billed to your OpenRouter account.
 - **Encrypted secrets**: per-user secrets are stored with envelope encryption (AES-256-GCM, with a per-user data key wrapped by Cloud KMS).

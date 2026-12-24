@@ -277,10 +277,138 @@ describe("/settings", () => {
   });
 
   it("saves Jekyll with its draft default", async () => {
-    const res = await save({ ...VALID, generator: "jekyll" });
+    const res = await save({ ...VALID, generator: "jekyll", path_preset: "{slug}.md" });
     expect(res.status).toBe(302);
     expect(updates[0][5]).toBe(true);
     expect(updates[0][7]).toBe("jekyll");
+  });
+
+  // The form as GET /settings fills it for a fresh Hugo user
+  const FRESH = {
+    generator: "hugo",
+    content_dir: "content",
+    path_preset: "{yyyy}/{mm}/{dd}/{slug}.md",
+    front_matter: "toml",
+    image_dir: "",
+    image_url: "",
+    extra_front_matter: "",
+  };
+  // savePublishing's parameters: content_dir, front_matter, path_template, generator, image_dir,
+  // image_url, extra_front_matter
+  const saved = (params) => [
+    params[1],
+    params[2],
+    params[6],
+    params[7],
+    params[8],
+    params[9],
+    params[10],
+  ];
+
+  it("fills in Jekyll's defaults when Jekyll is picked from fresh Hugo defaults, and says so", async () => {
+    const res = await save({ ...FRESH, generator: "jekyll" });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(
+      "/settings?saved&changed=contentDir,pathTemplate,frontMatter,imageDir,imageUrl,extraFrontMatter",
+    );
+    expect(saved(updates[0])).toEqual([
+      "_posts",
+      "yaml",
+      "{yyyy}-{mm}-{dd}-{slug}.md",
+      "jekyll",
+      "assets/images",
+      "/assets/images",
+      '[{"key":"layout","value":"post"}]',
+    ]);
+    settingsRow.generator = "jekyll";
+    const page = await request(signedIn()).get(res.headers.location);
+    expect(page.text).toContain(
+      "Settings saved. Changed to Jekyll's defaults: content folder, file layout, front matter, photo folder, photo URL prefix, extra front matter.",
+    );
+  });
+
+  it("keeps the fields changed from Hugo's defaults when switching to Jekyll", async () => {
+    const res = await save({
+      ...FRESH,
+      generator: "jekyll",
+      content_dir: "blog/_posts",
+      image_url: "/img",
+      extra_front_matter: "comments: true",
+    });
+    expect(res.headers.location).toBe("/settings?saved&changed=pathTemplate,frontMatter,imageDir");
+    expect(saved(updates[0])).toEqual([
+      "blog/_posts",
+      "yaml",
+      "{yyyy}-{mm}-{dd}-{slug}.md",
+      "jekyll",
+      "assets/images",
+      "/img",
+      '[{"key":"comments","value":true}]',
+    ]);
+  });
+
+  it("goes back to Hugo's defaults when switching back from Jekyll's", async () => {
+    settingsRow.generator = "jekyll";
+    const res = await save({
+      generator: "hugo",
+      content_dir: "_posts",
+      path_preset: "{yyyy}-{mm}-{dd}-{slug}.md",
+      front_matter: "yaml",
+      image_dir: "assets/images",
+      image_url: "/assets/images",
+      extra_front_matter: "layout: post",
+    });
+    expect(res.status).toBe(302);
+    expect(saved(updates[0])).toEqual([
+      "content",
+      "toml",
+      "{yyyy}/{mm}/{dd}/{slug}.md",
+      "hugo",
+      "static/images",
+      "/images",
+      null,
+    ]);
+  });
+
+  it("says nothing more when the generator didn't change", async () => {
+    const res = await save(FRESH);
+    expect(res.headers.location).toBe("/settings?saved");
+    const page = await request(signedIn()).get("/settings?saved");
+    expect(page.text).toContain('<p class="muted" role="status">Settings saved.</p>');
+    // Only known field names from the query string are named
+    const crafted = await request(signedIn()).get("/settings?saved&changed=<b>,toString");
+    expect(crafted.text).toContain('<p class="muted" role="status">Settings saved.</p>');
+  });
+
+  it("refuses Page bundle and TOML for Jekyll when they weren't Hugo's defaults", async () => {
+    settingsRow.generator = "jekyll";
+    const res = await save({ ...FRESH, generator: "jekyll", path_preset: "{slug}/index.md" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("choose a layout other than Page bundle");
+    expect(res.text).toContain("Jekyll reads only YAML front matter");
+    expect(updates).toEqual([]);
+  });
+
+  it("offers Jekyll only its layouts and YAML, with its defaults and the title advice", async () => {
+    settingsRow.generator = "jekyll";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).not.toContain('value="{slug}/index.md"');
+    expect(res.text).not.toContain('value="toml"');
+    expect(res.text).toMatch(/value="yaml" checked/);
+    expect(res.text).toMatch(/value="\{yyyy\}-\{mm\}-\{dd\}-\{slug\}\.md" checked/);
+    expect(res.text).toContain("Date-prefixed (default):");
+    expect(res.text).toContain('placeholder="assets/images"');
+    expect(res.text).toContain("show an untitled note's file name as its title");
+    expect(res.text).not.toContain("photos sit next to index.md");
+  });
+
+  it("offers Hugo every layout and both formats, without the Jekyll title advice", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('value="{slug}/index.md"');
+    expect(res.text).toContain('value="toml"');
+    expect(res.text).toContain("By date (default):");
+    expect(res.text).toContain("Hugo or Jekyll site");
+    expect(res.text).not.toContain("untitled note");
   });
 
   it("saves Other, and never a draft default with it", async () => {

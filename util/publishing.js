@@ -20,11 +20,50 @@ const SEGMENT = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_PATH_TEMPLATE = "{yyyy}/{mm}/{dd}/{slug}.md";
 // The file layouts offered on /settings; anything else is a custom template
 const PATH_PRESETS = [
-  { template: DEFAULT_PATH_TEMPLATE, label: "By date (default)" },
+  { template: DEFAULT_PATH_TEMPLATE, label: "By date" },
   { template: "{slug}.md", label: "Flat" },
   { template: "{slug}/index.md", label: "Page bundle" },
   { template: "{yyyy}-{mm}-{dd}-{slug}.md", label: "Date-prefixed" },
 ];
+
+// Each generator's defaults: what a NULL saved value means and what switching generator on
+// /settings fills in. Extra front matter is the exception for NULL: clearing it saves NULL, so a
+// NULL there always means none. Other Markdown sites get Hugo's.
+const HUGO_DEFAULTS = {
+  contentDir: DEFAULT_CONTENT_DIR,
+  pathTemplate: DEFAULT_PATH_TEMPLATE,
+  frontMatter: "toml",
+  imageDir: DEFAULT_IMAGE_DIR,
+  imageUrl: DEFAULT_IMAGE_URL,
+  extraFrontMatter: [],
+};
+const GENERATOR_DEFAULTS = {
+  hugo: HUGO_DEFAULTS,
+  jekyll: {
+    contentDir: "_posts",
+    pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+    frontMatter: "yaml",
+    imageDir: "assets/images",
+    imageUrl: "/assets/images",
+    extraFrontMatter: [{ key: "layout", value: "post" }],
+  },
+  other: HUGO_DEFAULTS,
+};
+const defaultsFor = (generator) => GENERATOR_DEFAULTS[isGenerator(generator) ? generator : "hugo"];
+// The fields a generator switch can change, named as in the "Settings saved" notice
+const DEFAULT_FIELDS = {
+  contentDir: "content folder",
+  pathTemplate: "file layout",
+  frontMatter: "front matter",
+  imageDir: "photo folder",
+  imageUrl: "photo URL prefix",
+  extraFrontMatter: "extra front matter",
+};
+
+// Jekyll can't keep images next to a post without a plugin, and reads only YAML front matter
+const isPageBundle = (template) => template.endsWith("/index.md");
+const offersPageBundle = (generator) => generator !== "jekyll";
+const offersToml = (generator) => generator !== "jekyll";
 
 // Without a saved template, links follow the HUGO_HOST pattern of the single-user setup
 function defaultUrlTemplate(host) {
@@ -41,16 +80,17 @@ function supportsDrafts(generator) {
 // default; an empty one means no post links.
 function publishingSettings(row, config) {
   const generator = isGenerator(row?.generator) ? row.generator : "hugo";
+  const defaults = defaultsFor(generator);
   return {
     generator,
-    contentDir: row?.contentDir || DEFAULT_CONTENT_DIR,
-    pathTemplate: row?.pathTemplate || DEFAULT_PATH_TEMPLATE,
-    frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : "toml",
+    contentDir: row?.contentDir || defaults.contentDir,
+    pathTemplate: row?.pathTemplate || defaults.pathTemplate,
+    frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : defaults.frontMatter,
     urlTemplate: row?.urlTemplate ?? defaultUrlTemplate(config.hugo_host),
     branch: row?.branch || "",
     draft: supportsDrafts(generator) && Boolean(row?.draft),
-    imageDir: row?.imageDir || DEFAULT_IMAGE_DIR,
-    imageUrl: row?.imageUrl || DEFAULT_IMAGE_URL,
+    imageDir: row?.imageDir || defaults.imageDir,
+    imageUrl: row?.imageUrl || defaults.imageUrl,
     extraFrontMatter: Array.isArray(row?.extraFrontMatter) ? row.extraFrontMatter : [],
   };
 }
@@ -70,12 +110,17 @@ function notePath(contentDir, pathTemplate, date, title, note = "") {
   return `${contentDir}/${fillTemplate(template, date, title, note)}`;
 }
 
-// Each preset with the path a note titled "My note" would get today
-function pathLayouts(contentDir, date = new Date()) {
-  return PATH_PRESETS.map((preset) => ({
-    ...preset,
-    example: notePath(contentDir, preset.template, date, "My note"),
-  }));
+// The presets the generator can use, its default marked, each with the path a note titled
+// "My note" would get today
+function pathLayouts(contentDir, date = new Date(), generator = "hugo") {
+  const { pathTemplate } = defaultsFor(generator);
+  return PATH_PRESETS.filter((p) => offersPageBundle(generator) || !isPageBundle(p.template)).map(
+    (preset) => ({
+      ...preset,
+      label: preset.template === pathTemplate ? `${preset.label} (default)` : preset.label,
+      example: notePath(contentDir, preset.template, date, "My note"),
+    }),
+  );
 }
 
 function postUrl(template, date, title, note = "") {
@@ -309,8 +354,45 @@ function suggestedContentDir(current) {
   return current || DEFAULT_CONTENT_DIR;
 }
 
-// The settings form body, trimmed and validated: { values, errors }
-function parseSettingsForm(body) {
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Picking a generator other than the saved one (from) replaces each field that still holds the
+// old generator's default with the new one's, and keeps the fields the user changed. An empty
+// photo field means the old default, and is filled in. Returns the fields whose value changed.
+function switchGenerator(values, from) {
+  const to = values.generator;
+  if (!isGenerator(to) || !isGenerator(from) || to === from) return [];
+  const [oldDefaults, newDefaults] = [defaultsFor(from), defaultsFor(to)];
+  const isOldDefault = (field) =>
+    same(values[field], oldDefaults[field]) ||
+    ((field === "imageDir" || field === "imageUrl") && values[field] === "");
+  const changed = Object.keys(DEFAULT_FIELDS).filter(
+    (field) =>
+      !same(oldDefaults[field], newDefaults[field]) &&
+      isOldDefault(field) &&
+      !same(values[field], newDefaults[field]),
+  );
+  for (const field of changed) values[field] = newDefaults[field];
+  if (changed.includes("extraFrontMatter")) {
+    values.extraFrontMatterText = formatFrontMatterFields(values.extraFrontMatter);
+  }
+  return changed;
+}
+
+// What the "Settings saved" notice adds for the fields switchGenerator changed ("" for none).
+// Unknown field names are skipped: they come from the query string.
+function switchNotice(generator, changed) {
+  const names = changed
+    .filter((f) => Object.hasOwn(DEFAULT_FIELDS, f))
+    .map((f) => DEFAULT_FIELDS[f]);
+  const site = GENERATORS.find((g) => g.value === generator);
+  if (!names.length || !site) return "";
+  return `Changed to ${site.label}'s defaults: ${names.join(", ")}.`;
+}
+
+// The settings form body, trimmed and validated: { values, errors, changed }. from is the saved
+// generator: picking another one fills in its defaults first (see switchGenerator).
+function parseSettingsForm(body, from) {
   const text = (name) => formText(body, name);
   const preset = text("path_preset");
   const custom = preset === "custom";
@@ -332,22 +414,36 @@ function parseSettingsForm(body) {
     // What was typed, shown again when the form has errors
     extraFrontMatterText: extraText,
   };
+  // Typed extra front matter with errors is shown again as it was, not replaced
+  const changed = extra.errors.length ? [] : switchGenerator(values, from);
   const errors = [
     isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
     contentDirError(values.contentDir),
     custom ? pathTemplateError(values.pathTemplate) : isPreset ? null : "Choose a file layout.",
+    !offersPageBundle(generator) && isPageBundle(values.pathTemplate)
+      ? "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle."
+      : null,
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
+    !offersToml(generator) && values.frontMatter === "toml"
+      ? "Jekyll reads only YAML front matter, so choose YAML."
+      : null,
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
     imageDirError(values.imageDir),
     imageUrlError(values.imageUrl),
     ...extra.errors,
   ].filter(Boolean);
-  return { values, errors };
+  return { values, errors, changed };
 }
 
 module.exports = {
   GENERATORS,
+  GENERATOR_DEFAULTS,
+  defaultsFor,
+  offersPageBundle,
+  offersToml,
+  switchGenerator,
+  switchNotice,
   supportsDrafts,
   DEFAULT_CONTENT_DIR,
   DEFAULT_IMAGE_DIR,
