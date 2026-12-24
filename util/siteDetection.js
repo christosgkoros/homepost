@@ -27,20 +27,45 @@ function yamlScalar(raw) {
   return (comment === -1 ? text : text.slice(0, comment)).trim();
 }
 
-// The top-level baseurl and url scalars of a _config.yml, read line by line (no YAML parser):
+const configLines = (text) => String(text ?? "").split(/\r?\n/);
+
+// The top-level scalars named in keys of a _config.yml, read line by line (no YAML parser):
 // indented keys belong to some other mapping and are skipped. Missing keys are left out.
-function jekyllConfigValues(text) {
+function configValues(text, keys) {
   const values = {};
-  for (const line of String(text ?? "").split(/\r?\n/)) {
+  for (const line of configLines(text)) {
     const colon = line.indexOf(":");
     if (colon === -1) continue;
     const key = line.slice(0, colon).trimEnd();
-    if ((key !== "baseurl" && key !== "url") || Object.hasOwn(values, key)) continue;
+    if (!keys.includes(key) || Object.hasOwn(values, key)) continue;
     const value = yamlScalar(line.slice(colon + 1));
     if (value !== null) values[key] = value;
   }
   return values;
 }
+
+// The lines of a top-level mapping (key: with nothing after it), up to the next top-level line,
+// blank lines and comments skipped; null when there is none
+function configBlock(text, key) {
+  const lines = configLines(text);
+  const start = lines.findIndex((line) => {
+    const colon = line.indexOf(":");
+    return (
+      colon !== -1 && line.slice(0, colon).trimEnd() === key && !yamlScalar(line.slice(colon + 1))
+    );
+  });
+  if (start === -1) return null;
+  const block = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!line.trim() || /^[ \t]*#/.test(line)) continue;
+    if (!/^[ \t]/.test(line)) break;
+    block.push(line);
+  }
+  return block;
+}
+
+const jekyllConfigValues = (text) => configValues(text, ["baseurl", "url"]);
+const hexoConfigValues = (text) => configValues(text, ["url", "root", "permalink"]);
 
 // What a _config.yml's baseurl and url pre-fill, each only if the existing validators accept it:
 // { imageUrl, urlTemplate }, either left out. A baseurl that fails drops the url as well.
@@ -55,6 +80,43 @@ function jekyllSuggestions({ baseurl, url } = {}) {
     if (!urlTemplateError(urlTemplate)) suggestions.urlTemplate = urlTemplate;
   }
   return suggestions;
+}
+
+// Hexo's default permalink, and the permalink tokens Homepost can fill: :title and :name are the
+// post's file name, which is {slug} with Hexo's {slug}.md layout
+const HEXO_PERMALINK = ":year/:month/:day/:title/";
+const HEXO_TOKENS = { year: "{yyyy}", month: "{mm}", day: "{dd}", title: "{slug}", name: "{slug}" };
+
+// What a Hexo _config.yml's url, root and permalink pre-fill: { urlTemplate }, or {} when the url
+// isn't https, the permalink has another token, a path has other than plain characters or the
+// result fails urlTemplateError. Hexo links a post at url's origin + root + its permalink; a root
+// of / (or none) keeps url's own path, the subdirectory Hexo's docs put in both.
+function hexoSuggestions({ url, root, permalink } = {}) {
+  const site = /^(https:\/\/[^/?#{}\s]+)(\/[\w.~/-]*)?$/.exec(trimTrailingSlashes(url ?? ""));
+  if (!site) return {};
+  const rootPath = trimTrailingSlashes(root ?? "").replace(/^\/*/, "/");
+  if (!/^\/[\w.~/-]*$/.test(rootPath)) return {};
+  const base = rootPath === "/" ? trimTrailingSlashes(site[2] || "") : rootPath;
+  let unsupported = false;
+  const path = (permalink || HEXO_PERMALINK).replace(/^\/+/, "").replace(/:(\w+)/g, (_, token) => {
+    if (!Object.hasOwn(HEXO_TOKENS, token)) unsupported = true;
+    return HEXO_TOKENS[token] ?? "";
+  });
+  if (unsupported || !/^[\w.~/{}-]*$/.test(path)) return {};
+  const urlTemplate = `${site[1]}${base}/${path}`;
+  return urlTemplateError(urlTemplate) ? {} : { urlTemplate };
+}
+
+// Whether a _config.yml has a top-level deploy: mapping (or list) with type: git, so the site is
+// built and pushed from a computer with hexo deploy. Only its first-level keys count.
+function hexoDeploysWithGit(text) {
+  const block = configBlock(text, "deploy");
+  if (!block?.length) return false;
+  const indent = /^[ \t]*/.exec(block[0])[0];
+  return block.some((line) => {
+    const match = /^([ \t]*)(?:-[ \t]+)?type[ \t]*:(.*)$/.exec(line);
+    return match?.[1] === indent && yamlScalar(match[2]) === "git";
+  });
 }
 
 // The names in package.json dependencies and devDependencies; a file that fails to parse is none
@@ -104,10 +166,11 @@ const OTHER_SIGNALS = [
 ];
 
 // reader is { listRoot, readFile } (util/githubApp.js repoReader): { generator, detected,
-// imageUrl?, urlTemplate?, siteSkipsDrafts? }. siteSkipsDrafts is true for an Eleventy site
-// whose config adds the base blog's drafts preprocessor. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
+// imageUrl?, urlTemplate?, siteSkipsDrafts?, hexoDeploys? }. siteSkipsDrafts is true for an
+// Eleventy site whose config adds the base blog's drafts preprocessor, hexoDeploys for a Hexo site
+// deployed with hexo deploy. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
 // astro, zola, nextjs, docusaurus, pelican), or null for nothing, which suggests Hugo. generator
-// is the /settings value to pick: hugo, jekyll, eleventy, or other for the rest. A Hugo config
+// is the /settings value to pick: hugo, jekyll, eleventy, hexo, or other for the rest. A Hugo config
 // wins over everything. Files over 64 KB and files that fail to read count as missing. Only a failing
 // listRoot rejects.
 async function detectSite(reader) {
@@ -138,7 +201,15 @@ async function detectSite(reader) {
 
   const packages = files.has("package.json") ? packageNames(await read("package.json")) : new Set();
   const hasJekyllConfig = files.has("_config.yml");
-  if (hasJekyllConfig && packages.has("hexo")) return { generator: "other", detected: "hexo" };
+  if (hasJekyllConfig && packages.has("hexo")) {
+    const config = await read("_config.yml");
+    return {
+      generator: "hexo",
+      detected: "hexo",
+      ...hexoSuggestions(hexoConfigValues(config)),
+      ...(hexoDeploysWithGit(config) ? { hexoDeploys: true } : {}),
+    };
+  }
   if (hasJekyllConfig || GEMFILE_JEKYLL.test((await read("Gemfile")) ?? "")) {
     const config = hasJekyllConfig ? await read("_config.yml") : null;
     return {
@@ -174,4 +245,12 @@ async function eleventySkipsDrafts(files, read) {
   return false;
 }
 
-module.exports = { detectSite, jekyllConfigValues, jekyllSuggestions, JEKYLL_PERMALINK };
+module.exports = {
+  detectSite,
+  jekyllConfigValues,
+  jekyllSuggestions,
+  hexoConfigValues,
+  hexoSuggestions,
+  hexoDeploysWithGit,
+  JEKYLL_PERMALINK,
+};

@@ -230,20 +230,59 @@ describe("where notes go", () => {
     }
   });
 
-  it("selects Other for a Hexo repo, with the settings that work and source/_posts", async () => {
+  it("selects Hexo with source/_posts and the post URL from _config.yml", async () => {
     const repoReader = stubReader({
       "_config.yml": "url: https://h.example\n",
       "package.json": '{"dependencies":{"hexo":"^7"}}',
     });
     const { app } = buildApp({ settings: picked(), repoReader });
     const res = await request(app).get("/setup/content");
-    expect(checked(res.text)).toBe("other");
+    expect(checked(res.text)).toBe("hexo");
     expect(res.text).toMatch(/name="content_dir" value="source\/_posts"/);
     expect(res.text).toContain(
-      "This looks like a Hexo site. Homepost has no Hexo preset yet; Other Markdown site works with these settings: content folder source/_posts, file layout {slug}.md, YAML front matter, photo folder source/images, linked as /images.",
+      'name="url_template" value="https://h.example/{yyyy}/{mm}/{dd}/{slug}/"',
     );
+    expect(res.text).toContain("From your _config.yml, for Hexo:");
+    expect(res.text).not.toContain("This looks like");
     expect(res.text).not.toContain('role="alert"');
-    expect(res.text).not.toContain('name="image_url"');
+    expect(res.text).not.toContain('name="hexo_deploys"');
+  });
+
+  it("warns about hexo deploy at setup and saves it for Hexo only", async () => {
+    const repoReader = stubReader({
+      "_config.yml": "url: https://h.example\ndeploy:\n  type: git\n  repo: x\n",
+      "package.json": '{"dependencies":{"hexo":"^7"}}',
+    });
+    const settings = picked();
+    const { app } = buildApp({ settings, repoReader });
+    const page = await request(app).get("/setup/content");
+    expect(page.text).toContain('role="alert"');
+    expect(page.text).toContain("deploys this site from a computer with hexo deploy");
+    expect(page.text).toContain('<input type="hidden" name="hexo_deploys" value="on">');
+
+    await request(app).post("/setup/content").type("form").send({
+      generator: "hexo",
+      content_dir: "content",
+      url_template: "https://h.example/{yyyy}/{mm}/{dd}/{slug}/",
+      hexo_deploys: "on",
+    });
+    expect(settings.saveSetup.mock.calls[0][1]).toEqual({
+      generator: "hexo",
+      contentDir: "source/_posts",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "source/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+      urlTemplate: "https://h.example/{yyyy}/{mm}/{dd}/{slug}/",
+      siteSkipsDrafts: false,
+      hexoDeploys: true,
+    });
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "hugo", content_dir: "content", hexo_deploys: "on" });
+    expect(settings.saveSetup.mock.calls[1][1].hexoDeploys).toBe(false);
   });
 
   it("selects Eleventy with content/blog for an Eleventy repo, without the Other notice", async () => {
@@ -275,6 +314,7 @@ describe("where notes go", () => {
       extraFrontMatter: [],
       urlTemplate: null,
       siteSkipsDrafts: false,
+      hexoDeploys: false,
     });
   });
 
@@ -348,6 +388,7 @@ describe("where notes go", () => {
       extraFrontMatter: [],
       urlTemplate: null,
       siteSkipsDrafts: false,
+      hexoDeploys: false,
     });
     expect((await request(app).get("/")).status).toBe(200);
   });
@@ -372,6 +413,7 @@ describe("where notes go", () => {
       extraFrontMatter: [{ key: "layout", value: "post" }],
       urlTemplate: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
       siteSkipsDrafts: false,
+      hexoDeploys: false,
     });
     // Lands in the composer ready to publish
     expect((await request(app).get("/")).status).toBe(200);
@@ -400,7 +442,10 @@ describe("where notes go", () => {
     [{ generator: "hugo", content_dir: "content/../secret" }, "contain . or .. segments"],
     [{ generator: "hugo", content_dir: "" }, "Enter a content folder"],
     [{ generator: "hugo", content_dir: "/etc" }, "must be relative"],
-    [{ generator: "astro", content_dir: "content" }, "Choose Hugo, Jekyll, Eleventy or Other"],
+    [
+      { generator: "astro", content_dir: "content" },
+      "Choose Hugo, Jekyll, Eleventy, Hexo or Other",
+    ],
     [
       { generator: "jekyll", content_dir: "_posts", image_url: "/a/../b" },
       "can't contain . or .. segments",

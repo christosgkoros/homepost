@@ -6,9 +6,10 @@ const GENERATORS = [
   { value: "hugo", label: "Hugo" },
   { value: "jekyll", label: "Jekyll" },
   { value: "eleventy", label: "Eleventy (Build Awesome)" },
+  { value: "hexo", label: "Hexo" },
   { value: "other", label: "Other Markdown site" },
 ];
-const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy or Other Markdown site.";
+const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy, Hexo or Other Markdown site.";
 const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
@@ -74,6 +75,18 @@ const GENERATOR_DEFAULTS = {
     dateKey: "date",
     tagsKey: "tags",
   },
+  // Hexo's defaults (hexo.io/docs/configuration, writing): posts in source/_posts named after
+  // :title, YAML front matter, and source/ copied to the site root
+  hexo: {
+    contentDir: "source/_posts",
+    pathTemplate: "{slug}.md",
+    frontMatter: "yaml",
+    imageDir: "source/images",
+    imageUrl: "/images",
+    extraFrontMatter: [],
+    dateKey: "date",
+    tagsKey: "tags",
+  },
   other: HUGO_DEFAULTS,
 };
 const defaultsFor = (generator) => GENERATOR_DEFAULTS[isGenerator(generator) ? generator : "hugo"];
@@ -89,15 +102,22 @@ const DEFAULT_FIELDS = {
   tagsKey: "tags key",
 };
 
-// Jekyll can't keep images next to a post without a plugin. Jekyll reads only YAML front matter,
-// and Eleventy reads YAML by default (TOML needs a custom front matter engine).
+// Jekyll can't keep images next to a post without a plugin, and Hexo's post asset folders are a
+// folder next to the post's .md file, not a page bundle. Jekyll reads only YAML front matter,
+// Eleventy reads YAML by default (TOML needs a custom front matter engine), and Hexo reads YAML
+// (or JSON, which Homepost doesn't write).
 const isPageBundle = (template) => template.endsWith("/index.md");
-const offersPageBundle = (generator) => generator !== "jekyll";
-const offersToml = (generator) => generator !== "jekyll" && generator !== "eleventy";
-// Why /settings refuses TOML for the generators offersToml leaves it out for
+const offersPageBundle = (generator) => generator !== "jekyll" && generator !== "hexo";
+const offersToml = (generator) => !["jekyll", "eleventy", "hexo"].includes(generator);
+// Why /settings refuses a page bundle or TOML for the generators that don't offer them
+const PAGE_BUNDLE_REFUSED = {
+  jekyll: "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle.",
+  hexo: "Hexo keeps a post's photos in a folder named after it, not in a page bundle, so choose a layout other than Page bundle.",
+};
 const TOML_REFUSED = {
   jekyll: "Jekyll reads only YAML front matter, so choose YAML.",
   eleventy: "Eleventy reads YAML front matter by default, so choose YAML.",
+  hexo: "Hexo reads YAML front matter, not TOML, so choose YAML.",
 };
 
 // Without a saved template, links follow the HUGO_HOST pattern of the single-user setup
@@ -105,13 +125,14 @@ function defaultUrlTemplate(host) {
   return host ? `${host.replace(/\/+$/, "")}/notes/{yyyy}/{mm}/{dd}/{slug}/` : "";
 }
 
-// Hugo keeps draft = true off the site and Jekyll published: false (see util/hugo.js draftLine).
+// Hugo keeps draft = true off the site, and Jekyll and Hexo published: false (see util/hugo.js
+// draftLine; Hexo's front matter docs list published, and it leaves out unpublished posts).
 // Eleventy has no drafts of its own: only a site that leaves out draft: true pages, as
 // eleventy-base-blog's drafts preprocessor does, gets them (siteSkipsDrafts). Other sites would
 // publish the file anyway, so they get no draft choice and every note is published.
 function supportsDrafts(generator, siteSkipsDrafts = false) {
   if (generator === "eleventy") return Boolean(siteSkipsDrafts);
-  return generator === "hugo" || generator === "jekyll";
+  return generator === "hugo" || generator === "jekyll" || generator === "hexo";
 }
 
 // The saved row (db/settings.js get) with defaults filled in. A NULL template means the
@@ -411,7 +432,8 @@ function suggestedContentDir(current) {
 }
 
 // The /setup/content form: the site type, its content folder, and for Jekyll the photo URL
-// prefix and post URL template read from its _config.yml (hidden fields, so validated again):
+// prefix and post URL template read from its _config.yml, for Hexo the post URL template
+// (hidden fields, so validated again):
 // { values, errors }. values hold the generator's defaults for the rest, for db/settings.js
 // saveSetup; a null urlTemplate means keep the saved one. A folder that is some generator's
 // default follows the chosen generator, so switching site type moves content to _posts.
@@ -421,8 +443,9 @@ function parseSetupForm(body) {
   const typed = chosenContentDir(body);
   const isDefault = GENERATORS.some((g) => defaultsFor(g.value).contentDir === typed);
   const jekyll = generator === "jekyll";
+  const hexo = generator === "hexo";
   const imageUrl = jekyll ? trimTrailingSlashes(formText(body, "image_url")) : "";
-  const urlTemplate = jekyll ? formText(body, "url_template") : "";
+  const urlTemplate = jekyll || hexo ? formText(body, "url_template") : "";
   const values = {
     generator,
     contentDir: isDefault ? defaults.contentDir : typed,
@@ -434,6 +457,8 @@ function parseSetupForm(body) {
     urlTemplate: urlTemplate || null,
     // From detection (util/siteDetection.js siteSkipsDrafts), for Eleventy only
     siteSkipsDrafts: generator === "eleventy" && body?.site_skips_drafts === "on",
+    // From detection (util/siteDetection.js hexoDeploys), for Hexo only
+    hexoDeploys: hexo && body?.hexo_deploys === "on",
   };
   const errors = [
     isGenerator(generator) ? null : CHOOSE_GENERATOR,
@@ -529,7 +554,7 @@ function parseSettingsForm(body, from) {
     contentDirError(values.contentDir),
     custom ? pathTemplateError(values.pathTemplate) : isPreset ? null : "Choose a file layout.",
     !offersPageBundle(generator) && isPageBundle(values.pathTemplate)
-      ? "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle."
+      ? PAGE_BUNDLE_REFUSED[generator]
       : null,
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
     !offersToml(generator) && values.frontMatter === "toml" ? TOML_REFUSED[generator] : null,

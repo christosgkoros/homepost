@@ -2,7 +2,14 @@ import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { detectSite, jekyllConfigValues, jekyllSuggestions } = require("./siteDetection");
+const {
+  detectSite,
+  jekyllConfigValues,
+  jekyllSuggestions,
+  hexoConfigValues,
+  hexoSuggestions,
+  hexoDeploysWithGit,
+} = require("./siteDetection");
 
 // A repo root: { name: text }, or { name: { size, text, fail } } for big or failing files
 function reader(files) {
@@ -96,7 +103,11 @@ describe("detectSite", () => {
   });
 
   it("detects Hexo, not Jekyll, from _config.yml with hexo in package.json", async () => {
-    const hexo = { generator: "other", detected: "hexo" };
+    const hexo = {
+      generator: "hexo",
+      detected: "hexo",
+      urlTemplate: "https://h.example/{yyyy}/{mm}/{dd}/{slug}/",
+    };
     const config = "title: Blog\nurl: https://h.example\n";
     const deps = reader({ "_config.yml": config, "package.json": pkg({ hexo: "^7" }) });
     expect(await detectSite(deps)).toEqual(hexo);
@@ -109,6 +120,29 @@ describe("detectSite", () => {
     expect(await detectSite(reader({ "package.json": pkg({ hexo: "^7" }) }))).toEqual(NONE);
     const named = reader({ "_config.yml": "", "package.json": '{"name":"hexo"}' });
     expect((await detectSite(named)).detected).toBe("jekyll");
+  });
+
+  it("reads a Hexo site's permalink and hexo deploy from its _config.yml", async () => {
+    const config = [
+      "url: https://h.example/blog",
+      "root: /blog/",
+      "permalink: posts/:title.html",
+      "deploy:",
+      "  type: git",
+      "  repo: git@github.com:mona/mona.github.io.git",
+    ].join("\n");
+    const repo = reader({ "_config.yml": config, "package.json": pkg({ hexo: "^7" }) });
+    expect(await detectSite(repo)).toEqual({
+      generator: "hexo",
+      detected: "hexo",
+      urlTemplate: "https://h.example/blog/posts/{slug}.html",
+      hexoDeploys: true,
+    });
+    // Hexo's starter config: an http example.com url and an empty deploy type
+    const starter =
+      "url: http://example.com\npermalink: :year/:month/:day/:title/\ndeploy:\n  type: ''\n";
+    const fresh = reader({ "_config.yml": starter, "package.json": pkg({ hexo: "^7" }) });
+    expect(await detectSite(fresh)).toEqual({ generator: "hexo", detected: "hexo" });
   });
 
   it.each([
@@ -285,5 +319,87 @@ describe("jekyllSuggestions", () => {
     ["https://"],
   ])("rejects the hostile url %j", (url) => {
     expect(jekyllSuggestions({ url })).toEqual({});
+  });
+});
+
+describe("hexoConfigValues", () => {
+  it("reads the top-level url, root and permalink, ignoring indented keys", () => {
+    const text = [
+      "url: https://h.example # site",
+      "root: '/blog/'",
+      'permalink: ":year/:title/"',
+      "theme_config:",
+      "  url: https://nested.example",
+      "  permalink: :category/:title/",
+      "# root: /old/",
+    ].join("\n");
+    expect(hexoConfigValues(text)).toEqual({
+      url: "https://h.example",
+      root: "/blog/",
+      permalink: ":year/:title/",
+    });
+    expect(hexoConfigValues("theme:\n  root: /x/\n")).toEqual({});
+  });
+});
+
+describe("hexoSuggestions", () => {
+  const url = "https://h.example";
+
+  it.each([
+    [{ url }, "https://h.example/{yyyy}/{mm}/{dd}/{slug}/"],
+    [{ url: `${url}/`, root: "/" }, "https://h.example/{yyyy}/{mm}/{dd}/{slug}/"],
+    [{ url, permalink: ":year/:month/:title.html" }, "https://h.example/{yyyy}/{mm}/{slug}.html"],
+    [{ url, permalink: "/posts/:name/" }, "https://h.example/posts/{slug}/"],
+    [{ url, root: "/blog/" }, "https://h.example/blog/{yyyy}/{mm}/{dd}/{slug}/"],
+    [{ url: `${url}/blog`, root: "/blog/" }, "https://h.example/blog/{yyyy}/{mm}/{dd}/{slug}/"],
+    [{ url: `${url}/blog/` }, "https://h.example/blog/{yyyy}/{mm}/{dd}/{slug}/"],
+    [{ url, root: "blog", permalink: ":title/" }, "https://h.example/blog/{slug}/"],
+  ])("builds the post URL template from %j", (values, urlTemplate) => {
+    expect(hexoSuggestions(values)).toEqual({ urlTemplate });
+  });
+
+  it.each([
+    [":year/:i_month/:title/"],
+    [":category/:title/"],
+    [":year/:post_title/"],
+    [":id/"],
+    [":hash/"],
+    ["{evil}/:title/"],
+    ['"><script>/:title/'],
+  ])("pre-fills nothing for the permalink %j", (permalink) => {
+    expect(hexoSuggestions({ url, permalink })).toEqual({});
+  });
+
+  it.each([
+    [{}],
+    [{ url: "http://example.com" }],
+    [{ url: "https://user:pw@h.example" }],
+    [{ url: "https://h.example/a b" }],
+    [{ url: "https://h.example?x=1" }],
+    [{ url, root: '/"><script>/' }],
+  ])("pre-fills nothing for %j", (values) => {
+    expect(hexoSuggestions(values)).toEqual({});
+  });
+});
+
+describe("hexoDeploysWithGit", () => {
+  it("finds type: git in a top-level deploy mapping or list", () => {
+    expect(hexoDeploysWithGit("deploy:\n  type: git\n  repo: x\n")).toBe(true);
+    expect(hexoDeploysWithGit('deploy: # push\n\n  # first\n  repo: x\n  type: "git"\n')).toBe(
+      true,
+    );
+    expect(hexoDeploysWithGit("deploy:\n  - type: heroku\n  - type: git\n")).toBe(true);
+    expect(hexoDeploysWithGit("deploy:\r\n\ttype: git\r\n")).toBe(true);
+  });
+
+  it("ignores other deploy types, indented deploy keys and nested type keys", () => {
+    expect(hexoDeploysWithGit("deploy:\n  type: ''\n")).toBe(false);
+    expect(hexoDeploysWithGit("deploy:\n  type: heroku\n")).toBe(false);
+    expect(hexoDeploysWithGit("theme:\n  deploy:\n    type: git\n")).toBe(false);
+    expect(hexoDeploysWithGit("deploy:\n  repo:\n    type: git\n")).toBe(false);
+    expect(hexoDeploysWithGit("deploy:\ntype: git\n")).toBe(false);
+    expect(hexoDeploysWithGit("deploy: git\n")).toBe(false);
+    expect(hexoDeploysWithGit("# deploy:\n#   type: git\n")).toBe(false);
+    expect(hexoDeploysWithGit(null)).toBe(false);
   });
 });

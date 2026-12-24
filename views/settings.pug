@@ -20,6 +20,7 @@ block content
 
     - const jekyll = values.generator === 'jekyll'
     - const eleventy = values.generator === 'eleventy'
+    - const hexo = values.generator === 'hexo'
 
     fieldset.field
       legend Site
@@ -35,6 +36,10 @@ block content
       if eleventy
         .field-meta
           span Notes appear in the blog list only if their folder adds your site's posts tag, as the base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.
+      //- Found at setup in the site's _config.yml (util/siteDetection.js hexoDeploysWithGit)
+      if hexoDeploys
+        .alert(role="alert")
+          | Your _config.yml deploys this site from a computer with hexo deploy, so a commit alone won't update it. After publishing, run hexo deploy, or build the site from the repository instead, such as with GitHub Actions.
 
     +contentDirField(values.contentDir)
 
@@ -78,10 +83,10 @@ block content
             |
             code= photoExample.src
             | .
-            unless jekyll
+            unless jekyll || hexo
               |  With the page bundle layout, photos sit next to index.md instead.
 
-    //- Jekyll and Eleventy read YAML (routes/index.js yamlOnly, util/publishing.js offersToml)
+    //- Jekyll, Eleventy and Hexo read YAML (routes/index.js yamlOnly, util/publishing.js offersToml)
     fieldset.field
       legend Front matter
       unless yamlOnly
@@ -145,7 +150,7 @@ block content
         .field-meta
           span To check, look for addPreprocessor("drafts" in your eleventy.config.js, as in the base blog; without it, a draft would be published.
 
-    //- Hugo and Jekyll keep drafts off the site, and Eleventy when the box above is saved ticked
+    //- Hugo, Jekyll and Hexo keep drafts off the site, and Eleventy when the box above is saved ticked
     if drafts
       .field
         label.choice

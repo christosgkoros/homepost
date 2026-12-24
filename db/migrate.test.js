@@ -54,6 +54,10 @@ describe("listMigrations", () => {
     expect(await listMigrations()).toContain("014_front_matter_keys.sql");
     expect(await listMigrations()).toContain("015_description_key.sql");
   });
+
+  it("includes the Hexo generator migration", async () => {
+    expect(await listMigrations()).toContain("016_hexo_generator.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -181,6 +185,10 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     ).rejects.toThrow(/check constraint/);
     await pool.query("UPDATE settings SET generator = 'jekyll' WHERE user_id = $1", [user.id]);
     await pool.query("UPDATE settings SET generator = 'eleventy' WHERE user_id = $1", [user.id]);
+    await pool.query(
+      "UPDATE settings SET generator = 'hexo', hexo_deploys = true WHERE user_id = $1",
+      [user.id],
+    );
     const {
       rows: [checks],
     } = await pool.query(

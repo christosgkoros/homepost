@@ -6,7 +6,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy one. You can change both later in Settings.
+      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy one, source/_posts for a Hexo one. You can change both later in Settings.
 
     if errors
       .alert(role="alert")
@@ -14,13 +14,15 @@ block content
           div= message
 
     //- A detected site with no preset (routes/setup.js DETECTED_SITES); continuing is still allowed
-    - const looksLike = detectedSite && `This looks like ${detectedSite.article || "a"} ${detectedSite.label} site`
-    if detectedSite && detectedSite.settings
-      p.muted(role="status")
-        | #{looksLike}. Homepost has no #{detectedSite.label} preset yet; Other Markdown site works with these settings: #{detectedSite.settings.join(", ")}. Set the file layout, front matter and photo folder in Settings after this step.
-    else if detectedSite
+    if detectedSite
       .alert(role="alert")
-        | #{looksLike}, which Homepost has no preset for yet. #{detectedSite.reason} Publishing with Other Markdown site will probably break your site's build. You can still continue if your site is lenient, or #[a(href=issuesUrl rel="noopener noreferrer" target="_blank") ask for #{detectedSite.label} support].
+        | This looks like #{detectedSite.article || "a"} #{detectedSite.label} site, which Homepost has no preset for yet. #{detectedSite.reason} Publishing with Other Markdown site will probably break your site's build. You can still continue if your site is lenient, or #[a(href=issuesUrl rel="noopener noreferrer" target="_blank") ask for #{detectedSite.label} support].
+
+    //- Found in a Hexo _config.yml (util/siteDetection.js hexoDeploysWithGit); kept for /settings
+    if hexoDeploys
+      input(type="hidden" name="hexo_deploys" value="on")
+      .alert(role="alert")
+        | Your _config.yml deploys this site from a computer with hexo deploy, so a commit alone won't update it. After publishing, run hexo deploy, or build the site from the repository instead, such as with GitHub Actions.
 
     //- Suggested from the repo's files (util/siteDetection.js); parsed by util/publishing.js parseSetupForm
     fieldset.field
@@ -30,16 +32,16 @@ block content
           input(type="radio" name="generator" value=site.value checked=generator === site.value)
           |  #{site.label}
       .field-meta
-        span Picked from the files in your repository. If the folder below is content, _posts or content/blog, it follows the site you pick.
+        span Picked from the files in your repository. If the folder below is content, _posts, content/blog or source/_posts, it follows the site you pick.
 
     +contentDirField(value)
 
-    //- Read from a Jekyll _config.yml; used only when Jekyll is picked
+    //- Read from a Jekyll or Hexo _config.yml; used only when that site is picked
     if imageUrl || urlTemplate
       input(type="hidden" name="image_url" value=imageUrl)
       input(type="hidden" name="url_template" value=urlTemplate)
       .field-meta
-        span From your _config.yml, for Jekyll:
+        span From your _config.yml, for #{generator === 'hexo' ? 'Hexo' : 'Jekyll'}:
           if imageUrl
             |  photo links will start with #{imageUrl}.
           if urlTemplate

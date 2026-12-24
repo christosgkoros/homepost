@@ -64,7 +64,11 @@ async function hasRepo(req, res, next) {
     const { generator, draft, siteSkipsDrafts } = publishingSettings(req.publishing, config);
     res.locals.drafts = supportsDrafts(generator, siteSkipsDrafts);
     // The help text under the box names the key that keeps a draft off this site
-    const DRAFT_KEYS = { jekyll: "published: false", eleventy: "draft: true" };
+    const DRAFT_KEYS = {
+      jekyll: "published: false",
+      hexo: "published: false",
+      eleventy: "draft: true",
+    };
     res.locals.draftKey = DRAFT_KEYS[generator] || "draft = true";
     res.locals.draft = res.locals.drafts && chosenDraft(req, draft);
     res.locals.aiEnabled = await hasAi(req);
@@ -455,6 +459,8 @@ async function renderSettings(req, res, values, extra = {}) {
     tagsKeys: TAGS_KEYS,
     descriptionKeys: DESCRIPTION_KEYS,
     drafts: supportsDrafts(values.generator, values.siteSkipsDrafts),
+    // Found at setup (util/siteDetection.js hexoDeploys); shown while Hexo is picked
+    hexoDeploys: values.generator === "hexo" && req.publishing.hexoDeploys === true,
     defaultImageDir: defaults.imageDir,
     defaultImageUrl: defaults.imageUrl,
     mastodonConnection: req.mastodonConnection,
