@@ -200,9 +200,69 @@ describe("generator defaults", () => {
         dateKey: "date",
         tagsKey: "tags",
       },
+      zola: {
+        contentDir: "content/blog",
+        pathTemplate: "{slug}.md",
+        frontMatter: "toml",
+        imageDir: "static/images",
+        imageUrl: "/images",
+        extraFrontMatter: [],
+        dateKey: "date",
+        tagsKey: "tags",
+      },
       other: hugo,
     });
     expect(p.defaultsFor("astro")).toBe(p.GENERATOR_DEFAULTS.hugo);
+  });
+
+  it("gives Zola drafts, TOML and YAML, and every layout", () => {
+    expect(p.GENERATORS).toContainEqual({ value: "zola", label: "Zola" });
+    expect(p.supportsDrafts("zola")).toBe(true);
+    expect(p.offersToml("zola")).toBe(true);
+    expect(p.offersPageBundle("zola")).toBe(true);
+    expect(p.publishingSettings({ generator: "zola", draft: true }, {})).toMatchObject({
+      generator: "zola",
+      contentDir: "content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "toml",
+      draft: true,
+    });
+    const form = {
+      generator: "zola",
+      content_dir: "content/blog",
+      path_preset: "{slug}.md",
+      front_matter: "yaml",
+    };
+    expect(p.parseSettingsForm(form, "zola").errors).toEqual([]);
+  });
+
+  it("saves a Zola setup with its tags key: none when the config has no tags taxonomy", () => {
+    const body = {
+      generator: "zola",
+      content_dir: "content/blog",
+      url_template: "https://z.example/blog/{slug}/",
+    };
+    expect(p.parseSetupForm(body)).toEqual({
+      values: {
+        generator: "zola",
+        contentDir: "content/blog",
+        pathTemplate: "{slug}.md",
+        frontMatter: "toml",
+        imageDir: "static/images",
+        imageUrl: "/images",
+        extraFrontMatter: [],
+        urlTemplate: "https://z.example/blog/{slug}/",
+        siteSkipsDrafts: false,
+        hexoDeploys: false,
+        tagsKey: "tags",
+      },
+      errors: [],
+    });
+    expect(p.parseSetupForm({ ...body, zola_no_tags: "on" }).values.tagsKey).toBe("none");
+    // Only Zola sets the tags key at setup, so the others keep the saved one
+    const hugo = p.parseSetupForm({ ...body, generator: "hugo", zola_no_tags: "on" }).values;
+    expect(hugo.tagsKey).toBeNull();
+    expect(hugo.urlTemplate).toBeNull();
   });
 
   it("fills a Jekyll row's NULLs with Jekyll's defaults, but NULL extra front matter is none", () => {
@@ -859,23 +919,24 @@ describe("settings validation", () => {
     expect(changed).toEqual(["contentDir", "pathTemplate", "frontMatter", "imageDir"]);
   });
 
-  it("accepts the five site generators and rejects anything else", () => {
+  it("accepts the six site generators and rejects anything else", () => {
     const form = {
       content_dir: "content",
       path_preset: "{slug}.md",
       front_matter: "yaml",
       draft: "on",
     };
-    for (const generator of ["hugo", "jekyll", "eleventy", "hexo", "other"]) {
+    for (const generator of ["hugo", "jekyll", "eleventy", "hexo", "zola", "other"]) {
       const { values, errors } = p.parseSettingsForm({ ...form, generator });
       expect(errors).toEqual([]);
       expect(values.generator).toBe(generator);
-      // Hugo, Jekyll and Hexo keep a ticked draft box (a crafted form on another site can't save one)
-      expect(values.draft).toBe(["hugo", "jekyll", "hexo"].includes(generator));
+      // Hugo, Jekyll, Hexo and Zola keep a ticked draft box (a crafted form on another site can't
+      // save one)
+      expect(values.draft).toBe(["hugo", "jekyll", "hexo", "zola"].includes(generator));
     }
     for (const generator of [undefined, "", "astro", ["hugo"]]) {
       expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
-        "Choose Hugo, Jekyll, Eleventy, Hexo or Other Markdown site.",
+        "Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.",
       ]);
     }
   });

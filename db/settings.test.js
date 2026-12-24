@@ -213,9 +213,10 @@ describe("createSettings", () => {
       urlTemplate: null,
       siteSkipsDrafts: true,
       hexoDeploys: true,
+      tagsKey: "none",
     });
     expect(pool.queries[0].sql).toMatch(
-      /url_template = COALESCE\(\$9, url_template\), site_skips_drafts = \$10, hexo_deploys = \$11/,
+      /url_template = COALESCE\(\$9, url_template\), site_skips_drafts = \$10, hexo_deploys = \$11,\s+tags_key = COALESCE\(\$12, tags_key\)/,
     );
     expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1$/);
     expect(pool.queries[0].params).toEqual([
@@ -230,8 +231,9 @@ describe("createSettings", () => {
       "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
       false,
       false,
+      null,
     ]);
-    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true, true]);
+    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true, true, "none"]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {

@@ -119,6 +119,46 @@ function hexoDeploysWithGit(text) {
   });
 }
 
+// Zola's config.toml (or zola.toml), read line by line (no TOML parser). Top-level keys come
+// before the first [table] header.
+const TABLE_HEADER = /^[ \t]*\[/;
+const TAGS_TAXONOMY = /\bname[ \t]*=[ \t]*(["'])tags\1/;
+function zolaTopLevel(text) {
+  const lines = configLines(text);
+  const first = lines.findIndex((line) => TABLE_HEADER.test(line));
+  return (first === -1 ? lines : lines.slice(0, first)).join("\n");
+}
+
+// Whether the config defines a tags taxonomy: taxonomies = [{ name = "tags", ... }] at the top
+// level, over one or more lines, or a [[taxonomies]] table with name = "tags"
+function zolaHasTagsTaxonomy(text) {
+  const inline = /^[ \t]*taxonomies[ \t]*=[ \t]*\[([^\]]*)\]/m.exec(zolaTopLevel(text));
+  if (inline && TAGS_TAXONOMY.test(inline[1])) return true;
+  let inTaxonomy = false;
+  for (const line of configLines(text)) {
+    if (TABLE_HEADER.test(line)) inTaxonomy = /^[ \t]*\[\[[ \t]*taxonomies[ \t]*\]\]/.test(line);
+    else if (inTaxonomy && /^[ \t]*name[ \t]*=[ \t]*(["'])tags\1/.test(line)) return true;
+  }
+  return false;
+}
+
+// What a Zola config pre-fills: { urlTemplate } from base_url + /blog/{slug}/ (the default
+// content/blog section with {slug}.md pages) when urlTemplateError accepts it, and
+// zolaNoTags: true when it defines no tags taxonomy. A config that couldn't be read gives {}.
+function zolaSuggestions(text) {
+  if (typeof text !== "string") return {};
+  const suggestions = {};
+  const match = /^[ \t]*base_url[ \t]*=[ \t]*(["'])([^"'\n]*)\1/m.exec(zolaTopLevel(text));
+  const base = trimTrailingSlashes(match?.[2] ?? "");
+  // An https origin with an optional plain path: no query, placeholders or spaces of its own
+  if (/^https:\/\/[^/?#{}\s]+(\/[\w.~/-]*)?$/.test(base)) {
+    const urlTemplate = `${base}/blog/{slug}/`;
+    if (!urlTemplateError(urlTemplate)) suggestions.urlTemplate = urlTemplate;
+  }
+  if (!zolaHasTagsTaxonomy(text)) suggestions.zolaNoTags = true;
+  return suggestions;
+}
+
 // The names in package.json dependencies and devDependencies; a file that fails to parse is none
 function packageNames(text) {
   try {
@@ -166,11 +206,12 @@ const OTHER_SIGNALS = [
 ];
 
 // reader is { listRoot, readFile } (util/githubApp.js repoReader): { generator, detected,
-// imageUrl?, urlTemplate?, siteSkipsDrafts?, hexoDeploys? }. siteSkipsDrafts is true for an
-// Eleventy site whose config adds the base blog's drafts preprocessor, hexoDeploys for a Hexo site
-// deployed with hexo deploy. detected is what the repo looks like (hugo, jekyll, hexo, eleventy,
-// astro, zola, nextjs, docusaurus, pelican), or null for nothing, which suggests Hugo. generator
-// is the /settings value to pick: hugo, jekyll, eleventy, hexo, or other for the rest. A Hugo config
+// imageUrl?, urlTemplate?, siteSkipsDrafts?, hexoDeploys?, zolaNoTags? }. siteSkipsDrafts is true
+// for an Eleventy site whose config adds the base blog's drafts preprocessor, hexoDeploys for a
+// Hexo site deployed with hexo deploy, zolaNoTags for a Zola site with no tags taxonomy. detected
+// is what the repo looks like (hugo, jekyll, hexo, eleventy, astro, zola, nextjs, docusaurus,
+// pelican), or null for nothing, which suggests Hugo. generator is the /settings value to pick:
+// hugo, jekyll, eleventy, hexo, zola, or other for the rest. A Hugo config
 // wins over everything. Files over 64 KB and files that fail to read count as missing. Only a failing
 // listRoot rejects.
 async function detectSite(reader) {
@@ -191,12 +232,17 @@ async function detectSite(reader) {
 
   const hugo = { generator: "hugo", detected: "hugo" };
   if (HUGO_CONFIGS.some((name) => files.has(name))) return hugo;
+  // Zola's config: zola.toml, or a config.toml with base_url. Its text, or null if unreadable.
   let zolaConfig = files.has("zola.toml");
+  let zolaText = null;
   for (const name of files.keys()) {
     if (!OLD_HUGO_CONFIG.test(name)) continue;
     const text = (await read(name)) ?? "";
     if (/baseURL/.test(text)) return hugo;
-    if (name === "config.toml" && /^[ \t]*base_url[ \t]*=/m.test(text)) zolaConfig = true;
+    if (name === "config.toml" && /^[ \t]*base_url[ \t]*=/m.test(text)) {
+      zolaConfig = true;
+      zolaText = text;
+    }
   }
 
   const packages = files.has("package.json") ? packageNames(await read("package.json")) : new Set();
@@ -218,7 +264,10 @@ async function detectSite(reader) {
       ...jekyllSuggestions(jekyllConfigValues(config)),
     };
   }
-  if (zolaConfig) return { generator: "other", detected: "zola" };
+  if (zolaConfig) {
+    const text = files.has("zola.toml") ? await read("zola.toml") : zolaText;
+    return { generator: "zola", detected: "zola", ...zolaSuggestions(text) };
+  }
   const other = OTHER_SIGNALS.find(
     (site) =>
       site.files.some((name) => files.has(name)) ||
@@ -252,5 +301,6 @@ module.exports = {
   hexoConfigValues,
   hexoSuggestions,
   hexoDeploysWithGit,
+  zolaSuggestions,
   JEKYLL_PERMALINK,
 };

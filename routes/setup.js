@@ -23,10 +23,6 @@ const DETECTED_SITES = {
     reason:
       "Astro checks each post against the site's schema, and the blog template needs pubDate and description, which Homepost doesn't write.",
   },
-  zola: {
-    label: "Zola",
-    reason: "Zola needs tags under [taxonomies] in the front matter, not as a top-level list.",
-  },
   nextjs: {
     label: "Next.js",
     reason: "Next.js blogs each read their own front matter fields, often from .mdx files.",
@@ -160,6 +156,7 @@ function createSetupRouter({ config, settings, githubApp }) {
         urlTemplate: site.urlTemplate || "",
         siteSkipsDrafts: Boolean(site.siteSkipsDrafts),
         hexoDeploys: Boolean(site.hexoDeploys),
+        zolaNoTags: Boolean(site.zolaNoTags),
       });
     } catch (err) {
       next(err);
@@ -185,6 +182,7 @@ function createSetupRouter({ config, settings, githubApp }) {
             urlTemplate: text("url_template"),
             siteSkipsDrafts: text("site_skips_drafts") === "on",
             hexoDeploys: text("hexo_deploys") === "on",
+            zolaNoTags: text("zola_no_tags") === "on",
           },
           errors,
         );

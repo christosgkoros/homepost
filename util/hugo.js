@@ -28,7 +28,11 @@ function yamlString(text) {
 // Eleventy site, like other sites, gets no line at all.
 function draftLine(isDraft, generator, format, siteSkipsDrafts = false) {
   let field;
-  if (generator === "hugo" || (generator === "eleventy" && siteSkipsDrafts)) {
+  if (
+    generator === "hugo" ||
+    generator === "zola" ||
+    (generator === "eleventy" && siteSkipsDrafts)
+  ) {
     field = ["draft", isDraft];
   } else if ((generator === "jekyll" || generator === "hexo") && isDraft) {
     field = ["published", false];
@@ -63,9 +67,64 @@ function extraLines(fields, format) {
     .join("");
 }
 
+// Zola's own page front matter keys among the ones Homepost writes (getzola.org/documentation/
+// content/page). Zola fails the build on any other top-level key, so the rest go under [extra].
+const ZOLA_TOP_LEVEL = ["title", "description", "date", "draft"];
+const FIELD_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+// A Zola value: a string, a boolean, a list of strings, or { datetime } for the date. Zola reads
+// an RFC 3339 datetime, written bare in TOML (as its docs do) and quoted in YAML.
+function zolaValue(value, format) {
+  if (typeof value === "boolean") return String(value);
+  if (value?.datetime) {
+    return format === "yaml" ? yamlString(value.datetime) : value.datetime;
+  }
+  if (Array.isArray(value)) {
+    const items = value.map(String);
+    return format === "yaml" ? `[${items.map(yamlString).join(", ")}]` : JSON.stringify(items);
+  }
+  return format === "yaml" ? yamlString(String(value)) : JSON.stringify(String(value));
+}
+
+// Zola's front matter: title, description, date and draft at the top level, then the tags in a
+// [taxonomies] table (none when there are no tags, so a site without the taxonomy still builds),
+// then any other key under [extra]: a date or description key Zola doesn't know, and the extra
+// front matter fields
+function formatZola(data, isDraft, format, extraFields, { dateKey, tagsKey, description }) {
+  const top = [];
+  const extra = [];
+  const add = (key, value) => (ZOLA_TOP_LEVEL.includes(key) ? top : extra).push([key, value]);
+  if (data.title) add("title", data.title);
+  if (description.text !== null) add(description.key, description.text);
+  add(dateKey, { datetime: data.date.toISOString().replace(/\.\d{3}Z$/, "Z") });
+  add("draft", Boolean(isDraft));
+  const tags = tagsKey === "none" ? [] : formatTags(data.tags);
+  const taxonomies = tags.length ? [[tagsKey, tags]] : [];
+  for (const { key, value } of extraFields) {
+    if (typeof key === "string" && FIELD_KEY.test(key)) extra.push([key, value]);
+  }
+  const lines = (pairs, indent) =>
+    pairs
+      .map(([key, value]) =>
+        format === "yaml"
+          ? `${indent}${key}: ${zolaValue(value, format)}\n`
+          : `${key} = ${zolaValue(value, format)}\n`,
+      )
+      .join("");
+  const table = (name, pairs) => {
+    if (!pairs.length) return "";
+    return format === "yaml" ? `${name}:\n${lines(pairs, "  ")}` : `[${name}]\n${lines(pairs)}`;
+  };
+  const fence = format === "yaml" ? "---" : "+++";
+  return `${fence}
+${lines(top, "")}${table("taxonomies", taxonomies)}${table("extra", extra)}${fence}
+${data.note}
+`;
+}
+
 // JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines.
 // An untitled note has no title line. generator is "hugo" (the default), "jekyll", "eleventy",
-// "hexo" or "other". extraFields are written after Homepost's own keys, see extraLines. options are
+// "hexo", "zola" (see formatZola) or "other". extraFields are written after Homepost's own keys, see extraLines. options are
 // { siteSkipsDrafts, dateKey, tagsKey }: the Eleventy setting (see draftLine), and the key names
 // for the date and the tags (util/publishing.js DATE_KEYS, TAGS_KEYS), "none" writing no tags,
 // and descriptionKey (DESCRIPTION_KEYS), null writing no description (see noteExcerpt).
@@ -87,6 +146,13 @@ function formatOutput(
   const hasTags = tagsKey !== "none";
   // The description, after the title, is the note's first sentence in plain text
   const description = DESCRIPTION_KEYS.includes(descriptionKey) ? noteExcerpt(data.note) : null;
+  if (generator === "zola") {
+    return formatZola(data, isDraft, format, extraFields, {
+      dateKey,
+      tagsKey,
+      description: { key: descriptionKey, text: description },
+    });
+  }
   if (format === "yaml") {
     const title = data.title ? `title: ${yamlString(data.title)}\n` : "";
     const desc = description === null ? "" : `${descriptionKey}: ${yamlString(description)}\n`;

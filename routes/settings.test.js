@@ -508,6 +508,19 @@ describe("/settings", () => {
     expect(res.text).not.toContain("hexo deploy");
   });
 
+  it("offers Zola every layout, TOML and YAML, and drafts, and says it needs _index.md", async () => {
+    settingsRow.generator = "zola";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('value="{slug}/index.md"');
+    expect(res.text).toMatch(/value="toml" checked/);
+    expect(res.text).toContain('value="yaml"');
+    expect(res.text).toContain("Flat (default):");
+    expect(res.text).toContain('name="draft"');
+    expect(res.text).toContain("the content folder needs an _index.md section file");
+    settingsRow.generator = "hugo";
+    expect((await request(signedIn()).get("/settings")).text).not.toContain("_index.md");
+  });
+
   it("warns a Hexo site deployed with hexo deploy, and only while Hexo is picked", async () => {
     Object.assign(settingsRow, { generator: "hexo", hexo_deploys: true });
     const hexo = await request(signedIn()).get("/settings");
@@ -648,7 +661,7 @@ describe("/settings", () => {
   it("rejects an unknown site generator and saves nothing", async () => {
     const res = await save({ ...VALID, generator: "astro" });
     expect(res.status).toBe(400);
-    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy, Hexo or Other Markdown site.");
+    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.");
     expect(updates).toEqual([]);
   });
 

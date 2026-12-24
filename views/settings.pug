@@ -21,6 +21,7 @@ block content
     - const jekyll = values.generator === 'jekyll'
     - const eleventy = values.generator === 'eleventy'
     - const hexo = values.generator === 'hexo'
+    - const zola = values.generator === 'zola'
 
     fieldset.field
       legend Site
@@ -36,6 +37,9 @@ block content
       if eleventy
         .field-meta
           span Notes appear in the blog list only if their folder adds your site's posts tag, as the base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.
+      if zola
+        .field-meta
+          span Zola builds pages only in a section, so the content folder needs an _index.md section file. Tags go under [taxonomies], and only if your config defines a tags taxonomy; other keys go under [extra].
       //- Found at setup in the site's _config.yml (util/siteDetection.js hexoDeploysWithGit)
       if hexoDeploys
         .alert(role="alert")
@@ -150,7 +154,7 @@ block content
         .field-meta
           span To check, look for addPreprocessor("drafts" in your eleventy.config.js, as in the base blog; without it, a draft would be published.
 
-    //- Hugo, Jekyll and Hexo keep drafts off the site, and Eleventy when the box above is saved ticked
+    //- Hugo, Jekyll, Hexo and Zola keep drafts off the site, and Eleventy when the box above is saved ticked
     if drafts
       .field
         label.choice

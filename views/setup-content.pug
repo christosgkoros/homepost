@@ -6,7 +6,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy one, source/_posts for a Hexo one. You can change both later in Settings.
+      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy or Zola one, source/_posts for a Hexo one. You can change both later in Settings.
 
     if errors
       .alert(role="alert")
@@ -24,6 +24,12 @@ block content
       .alert(role="alert")
         | Your _config.yml deploys this site from a computer with hexo deploy, so a commit alone won't update it. After publishing, run hexo deploy, or build the site from the repository instead, such as with GitHub Actions.
 
+    //- Found in a Zola config (util/siteDetection.js zolaSuggestions); used only when Zola is picked
+    if zolaNoTags
+      input(type="hidden" name="zola_no_tags" value="on")
+      .alert(role="alert")
+        | Your Zola config defines no tags taxonomy, and Zola fails to build a page with tags it doesn't define, so notes will be saved without tags. To use tags, add taxonomies = [{ name = "tags" }] to your config, then choose tags as the tags key in Settings.
+
     //- Suggested from the repo's files (util/siteDetection.js); parsed by util/publishing.js parseSetupForm
     fieldset.field
       legend Site
@@ -35,17 +41,23 @@ block content
         span Picked from the files in your repository. If the folder below is content, _posts, content/blog or source/_posts, it follows the site you pick.
 
     +contentDirField(value)
+    .field-meta
+      span For Zola, the content folder needs an _index.md section file, or Zola won't build its pages.
 
-    //- Read from a Jekyll or Hexo _config.yml; used only when that site is picked
+    //- Read from a Jekyll or Hexo _config.yml or a Zola config; used only when that site is picked
     if imageUrl || urlTemplate
       input(type="hidden" name="image_url" value=imageUrl)
       input(type="hidden" name="url_template" value=urlTemplate)
       .field-meta
-        span From your _config.yml, for #{generator === 'hexo' ? 'Hexo' : 'Jekyll'}:
-          if imageUrl
-            |  photo links will start with #{imageUrl}.
-          if urlTemplate
+        if generator === 'zola'
+          span From your Zola config:
             |  Post links will look like #{urlTemplate}.
+        else
+          span From your _config.yml, for #{generator === 'hexo' ? 'Hexo' : 'Jekyll'}:
+            if imageUrl
+              |  photo links will start with #{imageUrl}.
+            if urlTemplate
+              |  Post links will look like #{urlTemplate}.
 
     //- Found in an Eleventy config (util/siteDetection.js); used only when Eleventy is picked
     if siteSkipsDrafts
