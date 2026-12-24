@@ -220,6 +220,12 @@ A note
     }
   });
 
+  it("writes published: false for a Hexo draft and no line for a published Hexo note", () => {
+    expect(formatOutput(note, true, "yaml", "hexo")).toContain("\npublished: false\n");
+    expect(formatOutput(note, true, "yaml", "hexo")).not.toContain("draft");
+    expect(formatOutput(note, false, "yaml", "hexo")).not.toMatch(/draft|published/);
+  });
+
   it("ignores the Eleventy setting for Hugo and Jekyll", () => {
     for (const generator of ["hugo", "jekyll"]) {
       for (const isDraft of [true, false]) {

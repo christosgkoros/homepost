@@ -190,6 +190,16 @@ describe("generator defaults", () => {
         dateKey: "date",
         tagsKey: "tags",
       },
+      hexo: {
+        contentDir: "source/_posts",
+        pathTemplate: "{slug}.md",
+        frontMatter: "yaml",
+        imageDir: "source/images",
+        imageUrl: "/images",
+        extraFrontMatter: [],
+        dateKey: "date",
+        tagsKey: "tags",
+      },
       other: hugo,
     });
     expect(p.defaultsFor("astro")).toBe(p.GENERATOR_DEFAULTS.hugo);
@@ -728,6 +738,63 @@ describe("settings validation", () => {
     expect(p.offersToml("hugo")).toBe(true);
   });
 
+  it("refuses TOML and page bundles for Hexo, and keeps its draft default", () => {
+    const form = { generator: "hexo", content_dir: "source/_posts", path_preset: "{slug}.md" };
+    expect(p.parseSettingsForm({ ...form, front_matter: "toml" }).errors).toEqual([
+      "Hexo reads YAML front matter, not TOML, so choose YAML.",
+    ]);
+    const bundle = { ...form, front_matter: "yaml", path_preset: "{slug}/index.md" };
+    expect(p.parseSettingsForm(bundle).errors).toEqual([
+      "Hexo keeps a post's photos in a folder named after it, not in a page bundle, so choose a layout other than Page bundle.",
+    ]);
+    const { values, errors } = p.parseSettingsForm({ ...form, front_matter: "yaml", draft: "on" });
+    expect(errors).toEqual([]);
+    expect(values).toMatchObject({ generator: "hexo", pathTemplate: "{slug}.md", draft: true });
+    expect(p.offersToml("hexo")).toBe(false);
+    expect(p.offersPageBundle("hexo")).toBe(false);
+    expect(p.supportsDrafts("hexo")).toBe(true);
+    expect(p.pathLayouts("source/_posts", new Date(), "hexo").map((l) => l.label)).toEqual([
+      "By date",
+      "Flat (default)",
+      "Date-prefixed",
+    ]);
+  });
+
+  it("fills in Hexo's defaults, with drafts", () => {
+    expect(p.publishingSettings({ generator: "hexo", draft: true }, {})).toMatchObject({
+      generator: "hexo",
+      contentDir: "source/_posts",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "source/images",
+      imageUrl: "/images",
+      draft: true,
+    });
+  });
+
+  it("keeps the post URL template and hexo deploy from the setup form for Hexo only", () => {
+    const body = {
+      content_dir: "_posts",
+      url_template: "https://h.example/{slug}/",
+      image_url: "/x/images",
+      hexo_deploys: "on",
+    };
+    const { values, errors } = p.parseSetupForm({ ...body, generator: "hexo" });
+    expect(errors).toEqual([]);
+    // _posts is Jekyll's default folder, so it follows the site type
+    expect(values).toMatchObject({
+      contentDir: "source/_posts",
+      urlTemplate: "https://h.example/{slug}/",
+      imageUrl: "/images",
+      hexoDeploys: true,
+    });
+    const other = p.parseSetupForm({ ...body, generator: "other" }).values;
+    expect(other).toMatchObject({ urlTemplate: null, hexoDeploys: false });
+    expect(
+      p.parseSetupForm({ ...body, generator: "hexo", url_template: "http://x" }).errors,
+    ).toEqual(["The post URL template must be an https URL."]);
+  });
+
   it("refuses TOML for Eleventy and allows its page bundles", () => {
     const form = {
       generator: "eleventy",
@@ -792,23 +859,23 @@ describe("settings validation", () => {
     expect(changed).toEqual(["contentDir", "pathTemplate", "frontMatter", "imageDir"]);
   });
 
-  it("accepts the four site generators and rejects anything else", () => {
+  it("accepts the five site generators and rejects anything else", () => {
     const form = {
       content_dir: "content",
       path_preset: "{slug}.md",
       front_matter: "yaml",
       draft: "on",
     };
-    for (const generator of ["hugo", "jekyll", "eleventy", "other"]) {
+    for (const generator of ["hugo", "jekyll", "eleventy", "hexo", "other"]) {
       const { values, errors } = p.parseSettingsForm({ ...form, generator });
       expect(errors).toEqual([]);
       expect(values.generator).toBe(generator);
-      // Hugo and Jekyll keep a ticked draft box (a crafted form on another site can't save one)
-      expect(values.draft).toBe(generator === "hugo" || generator === "jekyll");
+      // Hugo, Jekyll and Hexo keep a ticked draft box (a crafted form on another site can't save one)
+      expect(values.draft).toBe(["hugo", "jekyll", "hexo"].includes(generator));
     }
     for (const generator of [undefined, "", "astro", ["hugo"]]) {
       expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
-        "Choose Hugo, Jekyll, Eleventy or Other Markdown site.",
+        "Choose Hugo, Jekyll, Eleventy, Hexo or Other Markdown site.",
       ]);
     }
   });

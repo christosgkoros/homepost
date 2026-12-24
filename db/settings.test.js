@@ -52,6 +52,7 @@ describe("createSettings", () => {
         date_key: "pubDate",
         tags_key: "none",
         description_key: "summary",
+        hexo_deploys: true,
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -74,13 +75,15 @@ describe("createSettings", () => {
       dateKey: "pubDate",
       tagsKey: "none",
       descriptionKey: "summary",
+      hexoDeploys: true,
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key, hexo_deploys\s+FROM settings/,
     );
+    expect((await createSettings(fakePool([{}])).get("1")).hexoDeploys).toBe(false);
     expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
     // NULL means the generator's default key names, and no description
     expect(await createSettings(fakePool([{}])).get("1")).toMatchObject({
@@ -209,9 +212,10 @@ describe("createSettings", () => {
       extraFrontMatter: [],
       urlTemplate: null,
       siteSkipsDrafts: true,
+      hexoDeploys: true,
     });
     expect(pool.queries[0].sql).toMatch(
-      /url_template = COALESCE\(\$9, url_template\), site_skips_drafts = \$10/,
+      /url_template = COALESCE\(\$9, url_template\), site_skips_drafts = \$10, hexo_deploys = \$11/,
     );
     expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1$/);
     expect(pool.queries[0].params).toEqual([
@@ -225,8 +229,9 @@ describe("createSettings", () => {
       '[{"key":"layout","value":"post"}]',
       "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
       false,
+      false,
     ]);
-    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true]);
+    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true, true]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {

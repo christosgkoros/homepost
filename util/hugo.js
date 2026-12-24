@@ -22,6 +22,7 @@ function yamlString(text) {
 // The front matter line that keeps a draft off the site, or none. Hugo always writes its draft
 // key. Jekyll has no draft key: a draft gets published: false and a published note no line, and
 // the file stays in its content folder (not _drafts/) so publishing it later is a one-line edit.
+// Hexo does the same: its front matter docs list published, and it leaves out unpublished posts.
 // An Eleventy site that leaves out draft: true pages (siteSkipsDrafts) gets draft: true or
 // draft: false, which eleventy-base-blog's data schema (a boolean or nothing) accepts; any other
 // Eleventy site, like other sites, gets no line at all.
@@ -29,8 +30,9 @@ function draftLine(isDraft, generator, format, siteSkipsDrafts = false) {
   let field;
   if (generator === "hugo" || (generator === "eleventy" && siteSkipsDrafts)) {
     field = ["draft", isDraft];
-  } else if (generator === "jekyll" && isDraft) field = ["published", false];
-  else return "";
+  } else if ((generator === "jekyll" || generator === "hexo") && isDraft) {
+    field = ["published", false];
+  } else return "";
   const [key, value] = field;
   return format === "yaml" ? `${key}: ${value}\n` : `  ${key} = ${value}\n`;
 }
@@ -62,8 +64,8 @@ function extraLines(fields, format) {
 }
 
 // JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines.
-// An untitled note has no title line. generator is "hugo" (the default), "jekyll", "eleventy" or
-// "other". extraFields are written after Homepost's own keys, see extraLines. options are
+// An untitled note has no title line. generator is "hugo" (the default), "jekyll", "eleventy",
+// "hexo" or "other". extraFields are written after Homepost's own keys, see extraLines. options are
 // { siteSkipsDrafts, dateKey, tagsKey }: the Eleventy setting (see draftLine), and the key names
 // for the date and the tags (util/publishing.js DATE_KEYS, TAGS_KEYS), "none" writing no tags,
 // and descriptionKey (DESCRIPTION_KEYS), null writing no description (see noteExcerpt).

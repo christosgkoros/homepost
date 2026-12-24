@@ -21,7 +21,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
            generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,
-           description_key
+           description_key, hexo_deploys
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -52,6 +52,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         tagsKey: row.tags_key ?? null,
         // NULL means no description line
         descriptionKey: row.description_key ?? null,
+        // NULL means false: setup found no hexo deploy (git) in the site's _config.yml
+        hexoDeploys: row.hexo_deploys === true,
       };
     },
 
@@ -194,8 +196,9 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     },
 
     // The /setup/content step (util/publishing.js parseSetupForm): the site type, its folder and
-    // that type's defaults, and whether detection found the site leaves out draft: true pages.
-    // A null post URL template keeps the saved one; branch and draft stay.
+    // that type's defaults, whether detection found the site leaves out draft: true pages, and
+    // whether it found a Hexo site deployed with hexo deploy. A null post URL template keeps the
+    // saved one; branch and draft stay.
     async saveSetup(
       userId,
       {
@@ -208,12 +211,13 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         extraFrontMatter,
         urlTemplate,
         siteSkipsDrafts,
+        hexoDeploys,
       },
     ) {
       await db().query(
         `UPDATE settings SET generator = $2, content_dir = $3, path_template = $4,
            front_matter = $5, image_dir = $6, image_url = $7, extra_front_matter = $8::jsonb,
-           url_template = COALESCE($9, url_template), site_skips_drafts = $10
+           url_template = COALESCE($9, url_template), site_skips_drafts = $10, hexo_deploys = $11
          WHERE user_id = $1`,
         [
           userId,
@@ -226,6 +230,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           extraFrontMatter?.length ? JSON.stringify(extraFrontMatter) : null,
           urlTemplate || null,
           Boolean(siteSkipsDrafts),
+          Boolean(hexoDeploys),
         ],
       );
     },

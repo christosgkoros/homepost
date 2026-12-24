@@ -494,6 +494,43 @@ describe("/settings", () => {
     expect(res.text).not.toContain("untitled note");
   });
 
+  it("offers Hexo only its layouts and YAML, with drafts as published: false", async () => {
+    settingsRow.generator = "hexo";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).not.toContain('value="{slug}/index.md"');
+    expect(res.text).not.toContain('value="toml"');
+    expect(res.text).toMatch(/value="yaml" checked/);
+    expect(res.text).toMatch(/value="\{slug\}\.md" checked/);
+    expect(res.text).toContain("Flat (default):");
+    expect(res.text).toContain('placeholder="source/images"');
+    expect(res.text).toContain('name="draft"');
+    expect(res.text).not.toContain("photos sit next to index.md");
+    expect(res.text).not.toContain("hexo deploy");
+  });
+
+  it("warns a Hexo site deployed with hexo deploy, and only while Hexo is picked", async () => {
+    Object.assign(settingsRow, { generator: "hexo", hexo_deploys: true });
+    const hexo = await request(signedIn()).get("/settings");
+    expect(hexo.text).toContain(
+      "Your _config.yml deploys this site from a computer with hexo deploy, so a commit alone won't update it.",
+    );
+    settingsRow.generator = "hugo";
+    expect((await request(signedIn()).get("/settings")).text).not.toContain("hexo deploy");
+  });
+
+  it("refuses TOML and page bundles for Hexo and saves nothing", async () => {
+    settingsRow.generator = "hexo";
+    const res = await save({
+      ...FRESH,
+      generator: "hexo",
+      front_matter: "toml",
+      path_preset: "{slug}/index.md",
+    });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Hexo reads YAML front matter, not TOML, so choose YAML.");
+    expect(res.text).toContain("photos in a folder named after it, not in a page bundle");
+  });
+
   it("asks only Eleventy whether the site leaves out drafts, with how to check", async () => {
     for (const generator of ["hugo", "jekyll", "other"]) {
       settingsRow.generator = generator;
@@ -555,6 +592,16 @@ describe("/settings", () => {
     return { page, res, content: commit.mock.calls[0][0][0].content };
   }
 
+  it("writes a Hexo draft as published: false, as the composer says", async () => {
+    Object.assign(settingsRow, { generator: "hexo", content_dir: "source/_posts" });
+    const { page, res, content } = await publishDraft();
+    expect(page.text).toContain("published: false");
+    expect(res.text).toContain("<h1>Saved as a draft</h1>");
+    expect(content).toMatch(/^---\ntitle: "Hi"\n/);
+    expect(content).toContain("published: false\n");
+    expect(content).not.toContain("draft");
+  });
+
   it("offers the composer's draft box on Eleventy only when the site leaves out drafts", async () => {
     Object.assign(settingsRow, { generator: "eleventy", content_dir: "content/blog" });
     settingsRow.site_skips_drafts = true;
@@ -601,7 +648,7 @@ describe("/settings", () => {
   it("rejects an unknown site generator and saves nothing", async () => {
     const res = await save({ ...VALID, generator: "astro" });
     expect(res.status).toBe(400);
-    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy or Other Markdown site.");
+    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy, Hexo or Other Markdown site.");
     expect(updates).toEqual([]);
   });
 

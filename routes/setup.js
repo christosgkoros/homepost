@@ -15,18 +15,8 @@ const { detectSite } = require("../util/siteDetection");
 const DETECT_TIMEOUT_MS = 5000;
 
 // What the folder step says about a detected site with no preset (util/siteDetection.js detected):
-// the Other Markdown site settings that work for it, or why Other mode probably breaks its build
+// why Other mode probably breaks its build
 const DETECTED_SITES = {
-  hexo: {
-    label: "Hexo",
-    contentDir: "source/_posts",
-    settings: [
-      "content folder source/_posts",
-      "file layout {slug}.md",
-      "YAML front matter",
-      "photo folder source/images, linked as /images",
-    ],
-  },
   astro: {
     label: "Astro",
     article: "an",
@@ -165,12 +155,11 @@ function createSetupRouter({ config, settings, githubApp }) {
         detectedSite,
         issuesUrl: ISSUES_URL,
         value:
-          saved && current.contentDir
-            ? current.contentDir
-            : detectedSite?.contentDir || defaultsFor(site.generator).contentDir,
+          saved && current.contentDir ? current.contentDir : defaultsFor(site.generator).contentDir,
         imageUrl: site.imageUrl || "",
         urlTemplate: site.urlTemplate || "",
         siteSkipsDrafts: Boolean(site.siteSkipsDrafts),
+        hexoDeploys: Boolean(site.hexoDeploys),
       });
     } catch (err) {
       next(err);
@@ -195,6 +184,7 @@ function createSetupRouter({ config, settings, githubApp }) {
             imageUrl: text("image_url"),
             urlTemplate: text("url_template"),
             siteSkipsDrafts: text("site_skips_drafts") === "on",
+            hexoDeploys: text("hexo_deploys") === "on",
           },
           errors,
         );
