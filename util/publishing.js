@@ -599,7 +599,6 @@ module.exports = {
   defaultsFor,
   offersPageBundle,
   offersToml,
-  switchGenerator,
   switchNotice,
   supportsDrafts,
   DEFAULT_CONTENT_DIR,

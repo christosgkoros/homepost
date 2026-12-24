@@ -228,8 +228,5 @@ async function safeFetch(input, options = {}) {
 }
 
 module.exports = safeFetch;
-module.exports.safeFetch = safeFetch;
 module.exports.isBlockedAddress = isBlockedAddress;
 module.exports.SafeFetchError = SafeFetchError;
-module.exports.DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
-module.exports.DEFAULT_MAX_BYTES = DEFAULT_MAX_BYTES;

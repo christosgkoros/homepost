@@ -96,9 +96,7 @@ function noteExcerpt(markdown) {
 
 module.exports = {
   noteExcerpt,
-  plainText,
   formatTitle,
-  applyLeadingZero,
   createDatePath,
   formatTags,
   isUsableTag,
