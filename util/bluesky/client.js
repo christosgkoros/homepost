@@ -119,6 +119,11 @@ async function resolveHandleFromWellKnown(handle, safeFetch) {
 }
 
 // The library's HandleResolver interface: resolve(handle) → DID, or null when unresolved
+/**
+ * @param {object} [options]
+ * @param {typeof defaultSafeFetch} [options.safeFetch]
+ * @param {(name: string) => Promise<string[][]>} [options.resolveTxt]
+ */
 function createHandleResolver({ safeFetch = defaultSafeFetch, resolveTxt } = {}) {
   const txt = resolveTxt || ((name) => dns.promises.resolveTxt(name));
   return {
@@ -133,13 +138,17 @@ function createHandleResolver({ safeFetch = defaultSafeFetch, resolveTxt } = {})
 
 /**
  * @param {object} options
- * @param {object} options.key private ES256 JWK with a `kid`, or an @atproto/jwk Key
+ * @param {object} options.key private ES256 JWK with a `kid`, or a Key from the atproto jwk package
+ *   (an "@" here would start a new JSDoc tag)
  * @param {object} options.stateStore { get, set, del } for pending authorizations
  * @param {object} options.sessionStore { get, set, del } for sessions, keyed by DID
- * @param {Function} options.requestLock (name, fn) => fn() run under a cross-process lock
+ * @param {import("@atproto/oauth-client-node").RuntimeLock} options.requestLock (name, fn) => fn()
+ *   run under a cross-process lock
  * @param {object} options.clientMetadata client metadata document; `scope` is always SCOPE
- * @param {Function} [options.safeFetch] defaults to util/safeFetch.js; override only in tests
- * @param {Function} [options.resolveTxt] defaults to node:dns; override only in tests
+ * @param {typeof defaultSafeFetch} [options.safeFetch] defaults to util/safeFetch.js; override
+ *   only in tests
+ * @param {(name: string) => Promise<string[][]>} [options.resolveTxt] defaults to node:dns;
+ *   override only in tests
  * @returns {Promise<import("@atproto/oauth-client-node").NodeOAuthClient>}
  */
 async function buildClient({

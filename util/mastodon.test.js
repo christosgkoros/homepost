@@ -447,13 +447,20 @@ describe("createMastodonClient", () => {
   });
 
   it("wraps network errors without leaking the token", async () => {
+    const cause = Object.assign(new Error("connect ECONNREFUSED"), { code: "timeout" });
     const fetch = vi.fn(async () => {
-      throw Object.assign(new Error("connect ECONNREFUSED"), { code: "timeout" });
+      throw cause;
     });
     const client = createMastodonClient({ fetch });
     const error = await client.postStatus(INSTANCE, "user-token", "hi").catch((e) => e);
     expect(error.message).toBe("Mastodon post failed: timeout");
     expect(error.message).not.toContain("user-token");
+    // The constructor used to drop the cause it was given (found by the type check)
+    expect(error.cause).toBe(cause);
+  });
+
+  it("leaves cause unset when there is none", () => {
+    expect("cause" in new MastodonError("x", { status: 500 })).toBe(false);
   });
 
   it("rejects a response that is not JSON", async () => {

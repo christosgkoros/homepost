@@ -48,7 +48,7 @@ async function exchangeCode({
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`GitHub token exchange failed with status ${res.status}`);
-  const body = await res.json();
+  const body = /** @type {{ access_token?: string, error?: string }} */ (await res.json());
   if (!body.access_token) {
     throw new Error(`GitHub token exchange failed: ${body.error || "no access token"}`);
   }
@@ -68,7 +68,9 @@ async function fetchProfile({ token, fetch = globalThis.fetch }) {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`GitHub user lookup failed with status ${res.status}`);
-  const user = await res.json();
+  const user = /** @type {{ id?: number, login?: string, name?: string, avatar_url?: string }} */ (
+    await res.json()
+  );
   if (!Number.isSafeInteger(user.id) || typeof user.login !== "string") {
     throw new Error("GitHub user lookup returned no id or login");
   }

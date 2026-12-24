@@ -13,6 +13,10 @@ async function listMigrations(dir = MIGRATIONS_DIR) {
 
 // Runs every migration not yet recorded in schema_migrations, each in its own transaction.
 // An advisory lock keeps two instances starting at once from running the same migration twice.
+/**
+ * @param {{ query: Function }} client
+ * @param {{ dir?: string, log?: (message: string) => void }} [options]
+ */
 async function migrate(client, { dir = MIGRATIONS_DIR, log = () => {} } = {}) {
   await client.query("SELECT pg_advisory_lock($1)", [LOCK_ID]);
   try {

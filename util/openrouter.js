@@ -13,6 +13,10 @@ const MODELS_TTL_MS = 60 * 60 * 1000;
 const KEY_INFO_FIELDS = ["label", "usage", "limit", "limit_remaining", "is_free_tier"];
 
 class OpenRouterError extends Error {
+  /**
+   * @param {string} message
+   * @param {{ status?: number, cause?: unknown }} [options]
+   */
   constructor(message, { status, cause } = {}) {
     super(message, cause ? { cause } : undefined);
     this.name = "OpenRouterError";
@@ -64,6 +68,11 @@ function createOpenRouterClient({
   let modelsCache = null; // { models, expiresAt }
 
   // Sends a request and returns the parsed JSON body; throws without including the body
+  /**
+   * @param {string} path
+   * @param {{ method?: string, key?: string, json?: object, action: string }} options
+   * @returns {Promise<any>}
+   */
   async function request(path, { method = "GET", key, json, action }) {
     const headers = { accept: "application/json" };
     let body;
@@ -114,7 +123,7 @@ function createOpenRouterClient({
     return data.key;
   }
 
-  /** @returns {Promise<{ label, usage, limit, limit_remaining, is_free_tier }>} */
+  /** @returns {Promise<Record<string, any>>} label, usage, limit, limit_remaining, is_free_tier */
   async function keyInfo(key) {
     if (!key) throw new Error("keyInfo needs a key");
     const data = await request("/key", { key, action: "key check" });

@@ -182,6 +182,11 @@ async function uploadPhotos(session, photos, signal) {
 function blueskyTarget({ getSession, langs }) {
   return {
     network: "Bluesky",
+    /**
+     * @param {object} data
+     * @param {string} link
+     * @param {{ signal?: AbortSignal, photos?: object[] }} [options]
+     */
     async post(data, link, { signal, photos = [] } = {}) {
       let response;
       let did;

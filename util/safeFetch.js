@@ -26,7 +26,7 @@ class SafeFetchError extends Error {
 }
 
 const blockedV4 = new net.BlockList();
-for (const [address, prefix] of [
+for (const [address, prefix] of /** @type {[string, number][]} */ ([
   ["0.0.0.0", 8], // "this network", includes the unspecified address
   ["10.0.0.0", 8], // private (RFC 1918)
   ["100.64.0.0", 10], // carrier-grade NAT (RFC 6598)
@@ -41,7 +41,7 @@ for (const [address, prefix] of [
   ["203.0.113.0", 24], // documentation
   ["224.0.0.0", 4], // multicast
   ["240.0.0.0", 4], // reserved, includes broadcast
-]) {
+])) {
   blockedV4.addSubnet(address, prefix, "ipv4");
 }
 
@@ -51,11 +51,11 @@ for (const [address, prefix] of [
 const globalV6 = new net.BlockList();
 globalV6.addSubnet("2000::", 3, "ipv6");
 const blockedV6 = new net.BlockList();
-for (const [address, prefix] of [
+for (const [address, prefix] of /** @type {[string, number][]} */ ([
   ["2001::", 32], // Teredo, can tunnel to arbitrary IPv4
   ["2001:db8::", 32], // documentation
   ["2002::", 16], // 6to4, embeds an IPv4 address that may be private
-]) {
+])) {
   blockedV6.addSubnet(address, prefix, "ipv6");
 }
 
@@ -219,7 +219,7 @@ async function safeFetch(input, options = {}) {
           res.on("error", fail);
         },
       );
-      req.on("error", (error) =>
+      req.on("error", (/** @type {NodeJS.ErrnoException} */ error) =>
         fail(new SafeFetchError("network", `Request failed: ${error.code || error.message}`)),
       );
       req.end(payload);

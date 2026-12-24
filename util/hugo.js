@@ -183,6 +183,13 @@ class ImageError extends Error {}
 // in the same commit. A refused photo throws an ImageError before anything is sent to GitHub.
 // Once committed, onPhotos gets the photos as committed (metadata stripped), for sharing:
 // [{ bytes, type, alt }] with type the detected MIME type.
+/**
+ * @param {object} data
+ * @param {object} target
+ * @param {object} publishing
+ * @param {object[]} [images]
+ * @param {{ onPhotos?: (photos: { bytes: Buffer, type: string, alt?: string }[]) => void }} [options]
+ */
 async function publishNote(data, target, publishing, images = [], { onPhotos } = {}) {
   const { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl } =
     publishing;

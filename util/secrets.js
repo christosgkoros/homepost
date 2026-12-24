@@ -99,6 +99,10 @@ function checkSecretsConfig({ kms_key_name, local_master_key, production }) {
 }
 
 // The KeyWrapper the config asks for (KMS wins over local), or null when neither is configured
+/**
+ * @param {object} config
+ * @param {{ kmsClient?: object }} [options]
+ */
 function keyWrapperFromConfig(config, { kmsClient } = {}) {
   checkSecretsConfig(config);
   if (config.kms_key_name) return new KmsKeyWrapper(config.kms_key_name, kmsClient);

@@ -73,6 +73,11 @@ async function uploadMastodonPhotos(client, instance, token, photos, signal) {
 function mastodonTarget({ instance, getToken, client, scopes = LEGACY_SCOPE }) {
   return {
     network: "Mastodon",
+    /**
+     * @param {object} data
+     * @param {string} link
+     * @param {{ signal?: AbortSignal, photos?: object[] }} [options]
+     */
     async post(data, link, { signal, photos = [] } = {}) {
       const token = await getToken();
       if (!token) throw new PostError("Not connected");

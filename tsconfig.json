@@ -1,0 +1,18 @@
+{
+  // Type checks the plain JavaScript with JSDoc; nothing is compiled. See docs/development.md.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "target": "es2024",
+    "lib": ["es2024"],
+    // package.json has no "type", so .js files are CommonJS
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["util/**/*.js", "db/**/*.js"],
+  "exclude": ["**/*.test.js"]
+}
