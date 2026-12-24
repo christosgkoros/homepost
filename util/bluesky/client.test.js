@@ -235,7 +235,9 @@ describe("buildClient", () => {
       clientMetadata: { ...CLIENT_METADATA, scope: "atproto transition:generic" },
       safeFetch: network.safeFetch,
     });
-    expect(client.clientMetadata.scope).toBe("atproto repo:app.bsky.feed.post?action=create");
+    expect(client.clientMetadata.scope).toBe(
+      "atproto repo:app.bsky.feed.post?action=create blob:image/*",
+    );
     expect(client.clientMetadata.scope).not.toContain("transition:");
   });
 
@@ -392,6 +394,16 @@ describe("grantedWithinScope", () => {
   it("accepts exactly the post-only scope, in any order", () => {
     expect(grantedWithinScope(SCOPE)).toBe(true);
     expect(grantedWithinScope(SCOPE.split(" ").reverse().join(" "))).toBe(true);
+  });
+
+  it("accepts a grant without blob uploads (posts go out without photos)", () => {
+    expect(grantedWithinScope("atproto repo:app.bsky.feed.post?action=create")).toBe(true);
+  });
+
+  it("refuses blob uploads beyond images", () => {
+    expect(grantedWithinScope("atproto repo:app.bsky.feed.post?action=create blob:*/*")).toBe(
+      false,
+    );
   });
 
   it("refuses anything broader, or without the repo permission", () => {

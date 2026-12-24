@@ -515,6 +515,28 @@ describe("photos", () => {
     expect(png.content.equals(PNG)).toBe(true);
   });
 
+  it("hands the committed photos, metadata stripped, with type and alt text to the networks", async () => {
+    const social = require("../util/social");
+    const share = vi.spyOn(social, "postEverywhere").mockResolvedValue([
+      {
+        network: "Bluesky",
+        ok: true,
+        url: "https://bsky.app/profile/x/post/1",
+        notes: ["Left out 1 photo over Bluesky's 1 MB limit"],
+      },
+    ]);
+    const { res, commit } = await publishPhotos(TWO);
+    const [, jpeg] = commit.mock.calls[0][0];
+    const [, , , { photos }] = share.mock.calls[0];
+    expect(photos).toEqual([
+      { bytes: jpeg.content, type: "image/jpeg", alt: "Waves at [sunset]" },
+      { bytes: PNG, type: "image/png", alt: "" },
+    ]);
+    expect(photos[0].bytes.includes("GPS")).toBe(false);
+    expect(res.text).toContain("Posted to Bluesky");
+    expect(res.text).toContain("Bluesky: Left out 1 photo over Bluesky's 1 MB limit");
+  });
+
   it("publishes a Jekyll note with Jekyll's defaults to _posts, its photo under assets/images", async () => {
     // What picking Jekyll on /settings from fresh Hugo defaults saves (util/publishing.js)
     const { GENERATOR_DEFAULTS } = require("../util/publishing");

@@ -302,6 +302,34 @@ describe("publishNote", () => {
     expect(message).toBe("Don't panic: v1.0!");
   });
 
+  it("hands the committed photos to onPhotos once the commit is made", async () => {
+    const order = [];
+    vi.spyOn(github, "commitFiles").mockImplementation(async () => void order.push("commit"));
+    // A GIF is committed as is; stripped JPEGs are checked in routes/compose.test.js
+    const gif = Buffer.from("GIF89a....");
+    const onPhotos = vi.fn(() => order.push("photos"));
+
+    await publishNote(
+      { ...note, date: new Date(2026, 0, 5) },
+      {},
+      toml,
+      [{ buffer: gif, alt: "Gif" }],
+      {
+        onPhotos,
+      },
+    );
+
+    expect(order).toEqual(["commit", "photos"]);
+    expect(onPhotos).toHaveBeenCalledWith([{ bytes: gif, type: "image/gif", alt: "Gif" }]);
+  });
+
+  it("doesn't call onPhotos when the commit fails", async () => {
+    vi.spyOn(github, "commitFiles").mockRejectedValue(new Error("conflict"));
+    const onPhotos = vi.fn();
+    await expect(publishNote(note, {}, toml, [], { onPhotos })).rejects.toThrow("conflict");
+    expect(onPhotos).not.toHaveBeenCalled();
+  });
+
   it("uses the user's folder, format and draft setting", async () => {
     const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };

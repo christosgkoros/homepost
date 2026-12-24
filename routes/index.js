@@ -158,8 +158,9 @@ function chosenNetworks(req, connected) {
 
 // Posts to the chosen networks the user has connected. A network that wasn't chosen is never
 // looked up, so its token isn't decrypted. The note is already committed, so nothing here may
-// fail the publish: a failure shows up as a failed post on the success page.
-async function shareNote(req, data, link, share) {
+// fail the publish: a failure shows up as a failed post on the success page. photos are the
+// committed photos ({ bytes, type, alt }), handed to every network.
+async function shareNote(req, data, link, share, photos = []) {
   const { mastodonStore: store, mastodonClient: client } = req.app.locals;
   const failed = [];
   // A lookup that fails is a failed post on that network only
@@ -181,7 +182,7 @@ async function shareNote(req, data, link, share) {
     targets.push(...(await lookup("Bluesky", () => blueskyTargets(req))));
   }
   // Awaited: on Cloud Run, work left running after the response may never finish
-  const posts = [...failed, ...(await social.postEverywhere(data, link, targets))];
+  const posts = [...failed, ...(await social.postEverywhere(data, link, targets, { photos }))];
   if (posts.some((post) => post.network === "Mastodon" && post.ok)) {
     await recordUse("Mastodon", () => store.markUsed(req.user.id));
   }
@@ -300,6 +301,8 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     const { installationId, repoId, repoFullName } = req.publishing;
     const draft = res.locals.draft;
     const settings = { ...publishingSettings(req.publishing, config), draft };
+    // The photos as committed, metadata stripped, for the networks
+    let photos = [];
     try {
       await publishNote(
         data,
@@ -311,6 +314,7 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
         },
         settings,
         images,
+        { onPhotos: (committed) => (photos = committed) },
       );
     } catch (error) {
       if (!(error instanceof publishNote.ImageError)) console.error(error);
@@ -319,7 +323,7 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
     // Drafts aren't on the site yet, so they get no link and aren't shared anywhere
     const link = draft ? "" : postUrl(settings.urlTemplate, data.date, data.title, data.note);
-    const posts = draft ? [] : await shareNote(req, data, link, share);
+    const posts = draft ? [] : await shareNote(req, data, link, share, photos);
     res.render("success", {
       pageTitle: draft ? "Saved as a draft" : "Published",
       published: data,

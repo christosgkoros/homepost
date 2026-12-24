@@ -5,6 +5,8 @@ const { MASTODON_LIMIT, MASTODON_KEEP } = require("./postLimits");
 const { stripPhotoRefs } = require("./images");
 
 const TIMEOUT_MS = 5000;
+// Uploading up to four photos first takes longer than a text post
+const PHOTO_TIMEOUT_MS = 20000;
 
 // Mastodon allows 500 characters; leave room for the link. Photo references stay in the blog post.
 function mastodonStatus(data, link) {
@@ -26,6 +28,7 @@ function mastodonStatus(data, link) {
 function mastodonTarget({ instance, getToken, client }) {
   return {
     network: "Mastodon",
+    // Photos aren't attached on Mastodon yet: its posts stay text-only
     async post(data, link) {
       const token = await getToken();
       if (!token) throw new PostError("Not connected");
@@ -81,7 +84,7 @@ function safeReason(error) {
   return "Could not reach the server";
 }
 
-async function postOne(target, data, link, timeoutMs) {
+async function postOne(target, data, link, photos, timeoutMs) {
   const controller = new AbortController();
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -92,22 +95,42 @@ async function postOne(target, data, link, timeoutMs) {
     }, timeoutMs);
   });
   try {
-    return await Promise.race([target.post(data, link, { signal: controller.signal }), timeout]);
+    const post = target.post(data, link, { signal: controller.signal, photos });
+    return await Promise.race([post, timeout]);
   } finally {
     clearTimeout(timer);
   }
 }
 
-// Posts to every target at once; each one gets { network, ok, url?, error? }
-async function postEverywhere(data, link, targets, { timeoutMs = TIMEOUT_MS } = {}) {
+// A target resolves to its post's URL, or to { url, notes } when it has something to say about
+// the post (such as photos it left out). Notes are fixed messages of our own.
+function postedResult(network, value) {
+  const { url, notes } = value && typeof value === "object" ? value : { url: value };
+  const result = { network, ok: true, url: safeUrl(url) };
+  if (Array.isArray(notes) && notes.length) result.notes = notes.map(String);
+  return result;
+}
+
+/**
+ * Posts to every target at once; each one gets { network, ok, url?, notes?, error? }.
+ * @param {object} data the note
+ * @param {string} link the post's URL on the blog, or ""
+ * @param {object[]} targets
+ * @param {object} [options]
+ * @param {{ bytes: Buffer, type: string, alt: string }[]} [options.photos] the published photos,
+ *   as committed (metadata stripped), handed to every target; Mastodon ignores them for now
+ * @param {number} [options.timeoutMs] per target; longer by default when there are photos
+ */
+async function postEverywhere(data, link, targets, { photos = [], timeoutMs } = {}) {
+  const timeout = timeoutMs ?? (photos.length ? PHOTO_TIMEOUT_MS : TIMEOUT_MS);
   const settled = await Promise.allSettled(
-    targets.map((target) => postOne(target, data, link, timeoutMs)),
+    targets.map((target) => postOne(target, data, link, photos, timeout)),
   );
   return settled.map((outcome, i) => {
     const { network } = targets[i];
     if (outcome.status === "fulfilled") {
       console.log(`Posted to ${network}`);
-      return { network, ok: true, url: safeUrl(outcome.value) };
+      return postedResult(network, outcome.value);
     }
     const error = safeReason(outcome.reason);
     console.error(`${network} post failed: ${error}`);
