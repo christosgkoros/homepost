@@ -316,7 +316,10 @@ describe("composer", () => {
     expect(html).toMatch(/value="publish" data-publish>.*value="suggest" data-suggest>/s);
     expect(html).toContain("Suggest title &amp; tags");
     expect(html).toContain(">Publish</span>");
-    expect(html).not.toContain("badge");
+    // The AI badges are there for composer.js to show, but hidden until it suggests
+    expect(html.match(/class="badge" data-ai-badge="(title|tags)" hidden>/g)).toHaveLength(2);
+    expect(html).not.toMatch(/class="badge"[^>]*data-ai-badge="[a-z]+">/);
+    expect(html).toContain('<div class="alert" role="alert" data-error hidden></div>');
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).toContain('src="/javascripts/composer.js"');
@@ -352,6 +355,7 @@ describe("composer", () => {
     const html = render("index", { user, title: "", note: "", tags: "" });
     expect(html).toContain("Title and tags are optional.");
     expect(html).toContain('data-ai="off"');
+    expect(html).not.toContain("badge");
     expect(html).not.toMatch(/name="title"[^>]*required/);
     expect(html).not.toMatch(/name="tags"[^>]*required/);
     expect(html).not.toContain("data-suggest");
@@ -449,7 +453,7 @@ describe("composer", () => {
       tags: "",
       error: "Could not publish",
     });
-    expect(html).toContain('<div class="alert" role="alert">Could not publish</div>');
+    expect(html).toContain('<div class="alert" role="alert" data-error>Could not publish</div>');
   });
 });
 

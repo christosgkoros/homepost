@@ -271,6 +271,21 @@ describe("composer with AI", () => {
     });
   });
 
+  it("renders the hidden badges and alert spot the script fills in place", async () => {
+    settings.hasOpenRouterKey.mockResolvedValue(true);
+    const page = await request(buildApp()).get("/");
+    expect(page.text).toMatch(/<span class="badge" data-ai-badge="title" hidden>AI<\/span>/);
+    expect(page.text).toMatch(/<span class="badge" data-ai-badge="tags" hidden>AI<\/span>/);
+    expect(page.text).toMatch(/<div class="alert" role="alert" data-error hidden><\/div>/);
+    expect(page.text).toContain("data-hint");
+
+    settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
+    fakeSuggestion();
+    const res = await suggest();
+    expect(res.text).toContain('<span class="badge" data-ai-badge="title">AI</span>');
+    expect(res.text).toContain("Review the suggestions, edit anything you like, then publish.");
+  });
+
   it("Suggest fills only the empty field", async () => {
     settings.hasOpenRouterKey.mockResolvedValue(true);
     settings.getOpenRouterKey.mockResolvedValue("sk-or-user");
