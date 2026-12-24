@@ -9,7 +9,7 @@ Today it is a **single-user** app: one Google account may sign in, and the blog 
 It is becoming an **open-source (AGPL-3.0) managed hosted service** that anyone can use for free:
 
 - Sign in with a **GitHub App** installed on one Hugo repo only. Publishing uses short-lived installation tokens scoped to that repo; no GitHub tokens are stored.
-- Connect **Mastodon** per instance through OAuth with the `write:statuses` scope, plus `profile` (read the connected account's own profile, to show who is connected) on instances that support it (Mastodon 4.3+). Nothing broader.
+- Connect **Mastodon** per instance through OAuth with the `write:statuses` and `write:media` scopes (post statuses and attach the note's photos), plus `profile` (read the connected account's own profile, to show who is connected) on instances that support it (Mastodon 4.3+). Nothing broader.
 - Optionally connect **OpenRouter** through OAuth (PKCE) for suggestions, and pick a model. It is the only AI provider for now: users never paste base URLs or API keys, and OpenRouter bills their own credits (or their own provider key through its BYOK).
 - Per-user secrets (Mastodon token, OpenRouter key) are stored in Postgres with envelope encryption: AES-256-GCM, a per-user data key wrapped by Cloud KMS, and `user_id` + field name as additional authenticated data.
 - Every server-side call to a user-supplied URL goes through SSRF guards (https only, no private/loopback/link-local addresses, no redirects, timeouts, size limits).
