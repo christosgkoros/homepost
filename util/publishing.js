@@ -28,6 +28,11 @@ const PATH_PRESETS = [
   { template: "{yyyy}-{mm}-{dd}-{slug}.md", label: "Date-prefixed" },
 ];
 
+// The front matter key names offered for a note's date and its tags (util/hugo.js formatOutput):
+// Astro's blog template uses pubDate, AstroPaper pubDatetime; none writes no tags at all
+const DATE_KEYS = ["date", "pubDate", "publishDate", "pubDatetime"];
+const TAGS_KEYS = ["tags", "categories", "keywords", "none"];
+
 // Each generator's defaults: what a NULL saved value means and what switching generator on
 // /settings fills in. Extra front matter is the exception for NULL: clearing it saves NULL, so a
 // NULL there always means none. Other Markdown sites get Hugo's.
@@ -38,6 +43,8 @@ const HUGO_DEFAULTS = {
   imageDir: DEFAULT_IMAGE_DIR,
   imageUrl: DEFAULT_IMAGE_URL,
   extraFrontMatter: [],
+  dateKey: "date",
+  tagsKey: "tags",
 };
 const GENERATOR_DEFAULTS = {
   hugo: HUGO_DEFAULTS,
@@ -48,6 +55,8 @@ const GENERATOR_DEFAULTS = {
     imageDir: "assets/images",
     imageUrl: "/assets/images",
     extraFrontMatter: [{ key: "layout", value: "post" }],
+    dateKey: "date",
+    tagsKey: "tags",
   },
   // As in 11ty/eleventy-base-blog: content/blog's blog.11tydata.js adds the posts tag and the
   // layout, and public/ is copied to the site root
@@ -58,6 +67,8 @@ const GENERATOR_DEFAULTS = {
     imageDir: "public/images",
     imageUrl: "/images",
     extraFrontMatter: [],
+    dateKey: "date",
+    tagsKey: "tags",
   },
   other: HUGO_DEFAULTS,
 };
@@ -70,6 +81,8 @@ const DEFAULT_FIELDS = {
   imageDir: "photo folder",
   imageUrl: "photo URL prefix",
   extraFrontMatter: "extra front matter",
+  dateKey: "date key",
+  tagsKey: "tags key",
 };
 
 // Jekyll can't keep images next to a post without a plugin. Jekyll reads only YAML front matter,
@@ -116,6 +129,8 @@ function publishingSettings(row, config) {
     imageDir: row?.imageDir || defaults.imageDir,
     imageUrl: row?.imageUrl || defaults.imageUrl,
     extraFrontMatter: Array.isArray(row?.extraFrontMatter) ? row.extraFrontMatter : [],
+    dateKey: DATE_KEYS.includes(row?.dateKey) ? row.dateKey : defaults.dateKey,
+    tagsKey: TAGS_KEYS.includes(row?.tagsKey) ? row.tagsKey : defaults.tagsKey,
   };
 }
 
@@ -252,7 +267,14 @@ function branchError(branch) {
 // layout: post. Stored as [{ key, value }] (jsonb keeps an array's order, not an object's), where
 // value is a string, a boolean or a list of strings. util/hugo.js formatOutput escapes them.
 const FIELD_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-const RESERVED_KEYS = ["title", "date", "tags", "draft", "published"];
+// Homepost's own keys: the title, the draft keys, and the chosen date and tags keys (see
+// reservedKeys). A date or tags name that isn't chosen, such as date when pubDate is, is free.
+const RESERVED_KEYS = ["title", "draft", "published"];
+function reservedKeys({ dateKey = "date", tagsKey = "tags" } = {}) {
+  return [...RESERVED_KEYS, dateKey, ...(tagsKey === "none" ? [] : [tagsKey])].map((key) =>
+    key.toLowerCase(),
+  );
+}
 const MAX_FIELDS = 20;
 const MAX_FIELD_VALUE = 200;
 const MAX_LIST_ITEMS = 20;
@@ -265,8 +287,9 @@ function unquote(text) {
 }
 
 // One `key: value` per line, blank lines skipped. true and false are booleans, [a, b] is a list
-// of strings, anything else a string with surrounding quotes trimmed: { fields, errors }
-function parseFrontMatterFields(text) {
+// of strings, anything else a string with surrounding quotes trimmed: { fields, errors }. keys are
+// the chosen { dateKey, tagsKey }, which an extra key can't repeat.
+function parseFrontMatterFields(text, keys = {}) {
   if (typeof text !== "string" || !text.trim()) return { fields: [], errors: [] };
   if (text.length > MAX_FIELDS_TEXT)
     return { fields: [], errors: ["The extra front matter is too long."] };
@@ -280,6 +303,7 @@ function parseFrontMatterFields(text) {
   const fields = [];
   const errors = [];
   const seen = new Set();
+  const reserved = reservedKeys(keys);
   for (const line of lines) {
     const colon = line.indexOf(":");
     if (colon === -1) {
@@ -297,7 +321,7 @@ function parseFrontMatterFields(text) {
       continue;
     }
     const lower = key.toLowerCase();
-    if (RESERVED_KEYS.includes(lower)) {
+    if (reserved.includes(lower)) {
       errors.push(`Homepost writes ${key} itself, so it can't be an extra front matter key.`);
       continue;
     }
@@ -456,8 +480,13 @@ function parseSettingsForm(body, from) {
   const custom = preset === "custom";
   const isPreset = PATH_PRESETS.some((p) => p.template === preset);
   const generator = text("generator");
+  // A form without the key choices (an older page) keeps the saved generator's defaults, which a
+  // generator switch then replaces
+  const keyDefaults = defaultsFor(isGenerator(from) ? from : generator);
+  const dateKey = text("date_key") || keyDefaults.dateKey;
+  const tagsKey = text("tags_key") || keyDefaults.tagsKey;
   const extraText = typeof body?.extra_front_matter === "string" ? body.extra_front_matter : "";
-  const extra = parseFrontMatterFields(extraText);
+  const extra = parseFrontMatterFields(extraText, { dateKey, tagsKey });
   // The box is offered for Eleventy only; the draft default needs it ticked in the same form
   const siteSkipsDrafts = generator === "eleventy" && body?.site_skips_drafts === "on";
   const values = {
@@ -474,6 +503,8 @@ function parseSettingsForm(body, from) {
     extraFrontMatter: extra.fields,
     // What was typed, shown again when the form has errors
     extraFrontMatterText: extraText,
+    dateKey,
+    tagsKey,
   };
   // Typed extra front matter with errors is shown again as it was, not replaced
   const changed = extra.errors.length ? [] : switchGenerator(values, from);
@@ -486,6 +517,8 @@ function parseSettingsForm(body, from) {
       : null,
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
     !offersToml(generator) && values.frontMatter === "toml" ? TOML_REFUSED[generator] : null,
+    DATE_KEYS.includes(values.dateKey) ? null : `Choose a date key: ${DATE_KEYS.join(", ")}.`,
+    TAGS_KEYS.includes(values.tagsKey) ? null : `Choose a tags key: ${TAGS_KEYS.join(", ")}.`,
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
     imageDirError(values.imageDir),
@@ -498,6 +531,8 @@ function parseSettingsForm(body, from) {
 module.exports = {
   GENERATORS,
   GENERATOR_DEFAULTS,
+  DATE_KEYS,
+  TAGS_KEYS,
   defaultsFor,
   offersPageBundle,
   offersToml,

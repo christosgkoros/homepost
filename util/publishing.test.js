@@ -20,6 +20,8 @@ describe("publishingSettings", () => {
       imageDir: "static/images",
       imageUrl: "/images",
       extraFrontMatter: [],
+      dateKey: "date",
+      tagsKey: "tags",
     });
     const nulls = {
       contentDir: null,
@@ -52,6 +54,8 @@ describe("publishingSettings", () => {
       imageDir: "public/images",
       imageUrl: "/images",
       extraFrontMatter: [],
+      dateKey: "date",
+      tagsKey: "tags",
     });
   });
 
@@ -68,6 +72,8 @@ describe("publishingSettings", () => {
       imageDir: "assets/images",
       imageUrl: "/myrepo/assets/images",
       extraFrontMatter: [{ key: "layout", value: "post" }],
+      dateKey: "pubDate",
+      tagsKey: "none",
     };
     expect(p.publishingSettings(row, { hugo_host: "https://x.example" })).toEqual(row);
   });
@@ -75,6 +81,21 @@ describe("publishingSettings", () => {
   it("has no extra front matter for NULL or anything but an array", () => {
     for (const extraFrontMatter of [null, undefined, {}, "layout: post"]) {
       expect(p.publishingSettings({ extraFrontMatter }, {}).extraFrontMatter).toEqual([]);
+    }
+  });
+
+  it("keeps the offered date and tags keys and falls back to date and tags", () => {
+    for (const dateKey of ["date", "pubDate", "publishDate", "pubDatetime"]) {
+      expect(p.publishingSettings({ dateKey }, {}).dateKey).toBe(dateKey);
+    }
+    for (const tagsKey of ["tags", "categories", "keywords", "none"]) {
+      expect(p.publishingSettings({ tagsKey }, {}).tagsKey).toBe(tagsKey);
+    }
+    for (const generator of ["hugo", "jekyll", "eleventy", "other"]) {
+      for (const bad of [null, undefined, "", "Date", "created", "tags: x"]) {
+        const row = { generator, dateKey: bad, tagsKey: bad };
+        expect(p.publishingSettings(row, {})).toMatchObject({ dateKey: "date", tagsKey: "tags" });
+      }
     }
   });
 
@@ -132,6 +153,8 @@ describe("generator defaults", () => {
       imageDir: "static/images",
       imageUrl: "/images",
       extraFrontMatter: [],
+      dateKey: "date",
+      tagsKey: "tags",
     };
     expect(p.GENERATOR_DEFAULTS).toEqual({
       hugo,
@@ -142,6 +165,8 @@ describe("generator defaults", () => {
         imageDir: "assets/images",
         imageUrl: "/assets/images",
         extraFrontMatter: [{ key: "layout", value: "post" }],
+        dateKey: "date",
+        tagsKey: "tags",
       },
       eleventy: {
         contentDir: "content/blog",
@@ -150,6 +175,8 @@ describe("generator defaults", () => {
         imageDir: "public/images",
         imageUrl: "/images",
         extraFrontMatter: [],
+        dateKey: "date",
+        tagsKey: "tags",
       },
       other: hugo,
     });
@@ -197,6 +224,8 @@ describe("switching generator", () => {
     imageDir,
     imageUrl,
     extraFrontMatter,
+    dateKey,
+    tagsKey,
   }) => ({
     contentDir,
     pathTemplate,
@@ -204,6 +233,8 @@ describe("switching generator", () => {
     imageDir,
     imageUrl,
     extraFrontMatter,
+    dateKey,
+    tagsKey,
   });
 
   it("gives exactly Jekyll's defaults from fresh Hugo defaults", () => {
@@ -482,6 +513,8 @@ describe("settings validation", () => {
       imageUrl: "",
       extraFrontMatter: [],
       extraFrontMatterText: "",
+      dateKey: "date",
+      tagsKey: "tags",
     });
     expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(4);
   });
@@ -571,6 +604,53 @@ describe("settings validation", () => {
       extraFrontMatter: [],
       extraFrontMatterText: "",
     });
+  });
+
+  it("reads the date and tags keys, refusing ones that aren't offered", () => {
+    const form = {
+      generator: "hugo",
+      content_dir: "c",
+      path_preset: "{slug}.md",
+      front_matter: "toml",
+    };
+    for (const dateKey of p.DATE_KEYS) {
+      for (const tagsKey of p.TAGS_KEYS) {
+        const { values, errors } = p.parseSettingsForm({
+          ...form,
+          date_key: dateKey,
+          tags_key: ` ${tagsKey} `,
+        });
+        expect(errors).toEqual([]);
+        expect(values).toMatchObject({ dateKey, tagsKey });
+      }
+    }
+    // A form without the selects keeps the defaults
+    expect(p.parseSettingsForm(form).values).toMatchObject({ dateKey: "date", tagsKey: "tags" });
+    const bad = p.parseSettingsForm({ ...form, date_key: "created", tags_key: "Tags" });
+    expect(bad.errors).toEqual([
+      "Choose a date key: date, pubDate, publishDate, pubDatetime.",
+      "Choose a tags key: tags, categories, keywords, none.",
+    ]);
+    expect(p.parseSettingsForm({ ...form, date_key: ["date"] }).values.dateKey).toBe("date");
+  });
+
+  it("refuses extra front matter that repeats the chosen date or tags key", () => {
+    const form = {
+      generator: "hugo",
+      content_dir: "c",
+      path_preset: "{slug}.md",
+      front_matter: "toml",
+    };
+    const parse = (fields) => p.parseSettingsForm({ ...form, ...fields });
+    expect(parse({ date_key: "publishDate", extra_front_matter: "publishDate: x" }).errors).toEqual(
+      ["Homepost writes publishDate itself, so it can't be an extra front matter key."],
+    );
+    expect(parse({ tags_key: "keywords", extra_front_matter: "keywords: [a]" }).errors).toEqual([
+      "Homepost writes keywords itself, so it can't be an extra front matter key.",
+    ]);
+    const freed = parse({ date_key: "pubDate", tags_key: "none", extra_front_matter: "tags: [n]" });
+    expect(freed.errors).toEqual([]);
+    expect(freed.values.extraFrontMatter).toEqual([{ key: "tags", value: ["n"] }]);
   });
 
   it("refuses Page bundle and TOML for Jekyll and allows them for Hugo and Other", () => {
@@ -768,6 +848,30 @@ describe("parseFrontMatterFields", () => {
     expect(ok(keys)).toHaveLength(20);
     expect(ok(`l: [${Array(20).fill("a").join(",")}]`)[0].value).toHaveLength(20);
     expect(ok(`s: ${"a".repeat(200)}`)[0].value).toHaveLength(200);
+  });
+
+  it("refuses the chosen date and tags keys, and frees the ones not chosen", () => {
+    const keys = { dateKey: "pubDate", tagsKey: "categories" };
+    expect(p.parseFrontMatterFields("pubDate: x", keys).errors).toEqual([
+      "Homepost writes pubDate itself, so it can't be an extra front matter key.",
+    ]);
+    expect(p.parseFrontMatterFields("PUBDATE: x", keys).errors[0]).toMatch(/writes PUBDATE/);
+    expect(p.parseFrontMatterFields("categories: [a]", keys).errors[0]).toMatch(
+      /writes categories itself/,
+    );
+    for (const own of ["title: x", "draft: true", "published: false"]) {
+      expect(p.parseFrontMatterFields(own, keys).errors).toHaveLength(1);
+    }
+    expect(p.parseFrontMatterFields("date: x\ntags: [a]", keys)).toEqual({
+      fields: [
+        { key: "date", value: "x" },
+        { key: "tags", value: ["a"] },
+      ],
+      errors: [],
+    });
+    // With no tags written, a fixed tags list is an extra key like any other
+    expect(p.parseFrontMatterFields("tags: [notes]", { tagsKey: "none" }).errors).toEqual([]);
+    expect(p.parseFrontMatterFields("date: x", { tagsKey: "none" }).errors).toHaveLength(1);
   });
 
   it("reports every bad line and saves none", () => {

@@ -198,7 +198,8 @@ A note
   });
 
   it("writes draft: true or false for an Eleventy site that leaves out drafts", () => {
-    expect(formatOutput(note, true, "yaml", "eleventy", [], true)).toBe(`---
+    const skips = { siteSkipsDrafts: true };
+    expect(formatOutput(note, true, "yaml", "eleventy", [], skips)).toBe(`---
 title: "Hello world"
 date: "2026-01-05T09:03:00.000Z"
 tags: ["hugo", "notes"]
@@ -206,7 +207,7 @@ draft: true
 ---
 A note
 `);
-    expect(formatOutput(note, false, "yaml", "eleventy", [], true)).toContain(
+    expect(formatOutput(note, false, "yaml", "eleventy", [], skips)).toContain(
       'tags: ["hugo", "notes"]\ndraft: false\n---',
     );
   });
@@ -222,7 +223,7 @@ A note
   it("ignores the Eleventy setting for Hugo and Jekyll", () => {
     for (const generator of ["hugo", "jekyll"]) {
       for (const isDraft of [true, false]) {
-        expect(formatOutput(note, isDraft, "yaml", generator, [], true)).toBe(
+        expect(formatOutput(note, isDraft, "yaml", generator, [], { siteSkipsDrafts: true })).toBe(
           formatOutput(note, isDraft, "yaml", generator),
         );
       }
@@ -236,6 +237,65 @@ A note
       expect(output).not.toContain("published");
       expect(output).toContain("tags");
     }
+  });
+});
+
+describe("formatOutput with other date and tags key names", () => {
+  const toml = (date, tags) => `+++
+  title = "Hello world"
+  ${date} = "2026-01-05T09:03:00.000Z"
+${tags}  draft = false
++++
+A note
+`;
+  const yaml = (date, tags) => `---
+title: "Hello world"
+${date}: "2026-01-05T09:03:00.000Z"
+${tags}draft: false
+---
+A note
+`;
+
+  it("writes date and tags, byte-identically, by default and when chosen", () => {
+    for (const format of ["toml", "yaml"]) {
+      for (const generator of ["hugo", "jekyll", "eleventy", "other"]) {
+        const before = formatOutput(note, false, format, generator);
+        const keys = { dateKey: "date", tagsKey: "tags" };
+        expect(formatOutput(note, false, format, generator, [], keys)).toBe(before);
+        expect(formatOutput(note, false, format, generator, [], {})).toBe(before);
+      }
+    }
+  });
+
+  it.each(["date", "pubDate", "publishDate", "pubDatetime"])("writes the date as %s", (dateKey) => {
+    expect(formatOutput(note, false, "toml", "hugo", [], { dateKey })).toBe(
+      toml(dateKey, '  tags = ["hugo","notes"]\n'),
+    );
+    expect(formatOutput(note, false, "yaml", "hugo", [], { dateKey })).toBe(
+      yaml(dateKey, 'tags: ["hugo", "notes"]\n'),
+    );
+  });
+
+  it.each(["tags", "categories", "keywords"])("writes the tags as %s", (tagsKey) => {
+    expect(formatOutput(note, false, "toml", "hugo", [], { tagsKey })).toBe(
+      toml("date", `  ${tagsKey} = ["hugo","notes"]\n`),
+    );
+    expect(formatOutput(note, false, "yaml", "hugo", [], { tagsKey })).toBe(
+      yaml("date", `${tagsKey}: ["hugo", "notes"]\n`),
+    );
+  });
+
+  it("writes no tags line for none", () => {
+    const keys = { dateKey: "pubDate", tagsKey: "none" };
+    expect(formatOutput(note, false, "toml", "hugo", [], keys)).toBe(toml("pubDate", ""));
+    expect(formatOutput(note, false, "yaml", "hugo", [], keys)).toBe(yaml("pubDate", ""));
+  });
+
+  it("writes the defaults for a key name that isn't offered, should one reach it", () => {
+    const keys = { dateKey: "x: 1\nevil", tagsKey: "y" };
+    expect(formatOutput(note, false, "yaml", "hugo", [], keys)).toBe(
+      formatOutput(note, false, "yaml"),
+    );
   });
 });
 
@@ -450,6 +510,14 @@ describe("publishNote", () => {
     const [{ content }] = commitFile.mock.calls[0][0];
     expect(content).toBe(formatOutput(note, false, "toml", undefined, extraFrontMatter));
     expect(content).toContain('  layout = "post"\n+++');
+  });
+
+  it("writes the saved date and tags key names", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    await publishNote(note, {}, { ...toml, dateKey: "pubDate", tagsKey: "none" });
+    const [{ content }] = commitFile.mock.calls[0][0];
+    expect(content).toContain('  pubDate = "2026-01-05T09:03:00.000Z"\n  draft = false\n');
+    expect(content).not.toContain("tags");
   });
 });
 

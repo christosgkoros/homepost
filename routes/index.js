@@ -9,6 +9,8 @@ const ai = require("../util/ai");
 const {
   DEFAULT_CONTENT_DIR,
   GENERATORS,
+  DATE_KEYS,
+  TAGS_KEYS,
   defaultsFor,
   offersToml,
   switchNotice,
@@ -448,6 +450,8 @@ async function renderSettings(req, res, values, extra = {}) {
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR, new Date(), values.generator),
     photoExample: photoExample(values, defaults),
     yamlOnly: !offersToml(values.generator),
+    dateKeys: DATE_KEYS,
+    tagsKeys: TAGS_KEYS,
     drafts: supportsDrafts(values.generator, values.siteSkipsDrafts),
     defaultImageDir: defaults.imageDir,
     defaultImageUrl: defaults.imageUrl,

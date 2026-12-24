@@ -20,7 +20,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
-           generator, image_dir, image_url, extra_front_matter, site_skips_drafts
+           generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -46,6 +46,9 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         extraFrontMatter: row.extra_front_matter ?? null,
         // NULL means false: the site may publish draft: true pages
         siteSkipsDrafts: row.site_skips_drafts === true,
+        // NULL means the generator's default (util/publishing.js publishingSettings)
+        dateKey: row.date_key ?? null,
+        tagsKey: row.tags_key ?? null,
       };
     },
 
@@ -156,12 +159,14 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         imageUrl,
         extraFrontMatter,
         siteSkipsDrafts,
+        dateKey,
+        tagsKey,
       },
     ) {
       await db().query(
         `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
            draft = $6, path_template = $7, generator = $8, image_dir = $9, image_url = $10,
-           extra_front_matter = $11::jsonb, site_skips_drafts = $12
+           extra_front_matter = $11::jsonb, site_skips_drafts = $12, date_key = $13, tags_key = $14
          WHERE user_id = $1`,
         [
           userId,
@@ -176,6 +181,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           imageUrl || null,
           extraFrontMatter?.length ? JSON.stringify(extraFrontMatter) : null,
           Boolean(siteSkipsDrafts),
+          dateKey || null,
+          tagsKey || null,
         ],
       );
     },

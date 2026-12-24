@@ -92,12 +92,26 @@ block content
         input(type="radio" name="front_matter" value="yaml" checked=yamlOnly || values.frontMatter === 'yaml')
         |  YAML (---)
 
+    //- Key names for the date and tags (util/publishing.js DATE_KEYS, TAGS_KEYS)
+    .field
+      label(for="date_key") Date key
+      select#date_key(name="date_key")
+        each key in dateKeys
+          option(value=key selected=values.dateKey === key)= key
+    .field
+      label(for="tags_key") Tags key
+      select#tags_key(name="tags_key")
+        each key in tagsKeys
+          option(value=key selected=values.tagsKey === key)= key === 'none' ? 'none (no tags)' : key
+      .field-meta
+        span The front matter names your site's templates read the date and tags from, such as pubDate on an Astro blog; most sites use date and tags.
+
     .field
       label(for="extra_front_matter") Extra front matter
         span.optional optional
       textarea#extra_front_matter(name="extra_front_matter" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="layout: post")= values.extraFrontMatterText
       .field-meta
-        span One key: value per line, added to every note, such as layout: post or categories: [notes]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, date, tags, draft and published are written by Homepost.
+        span One key: value per line, added to every note, such as layout: post or categories: [notes]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, the date and tags keys, draft and published are written by Homepost.
 
     .field
       label(for="url_template") Post URL
