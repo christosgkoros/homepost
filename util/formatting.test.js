@@ -2,7 +2,14 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { formatTitle, createDatePath, formatTags, timeSlug, noteSlug } = require("./formatting");
+const {
+  formatTitle,
+  createDatePath,
+  formatTags,
+  timeSlug,
+  noteSlug,
+  noteExcerpt,
+} = require("./formatting");
 
 describe("noteSlug", () => {
   const date = new Date(2026, 0, 5, 9, 3, 7);
@@ -112,5 +119,80 @@ describe("formatTags", () => {
 
   it("returns no tags when every tag is dropped", () => {
     expect(formatTags("🎉 --- #")).toEqual([]);
+  });
+});
+
+describe("noteExcerpt", () => {
+  it("keeps plain text with no full stop as it is", () => {
+    expect(noteExcerpt("Just a quick thought")).toBe("Just a quick thought");
+  });
+
+  it("keeps the first sentence, ending in . ! or ?", () => {
+    expect(noteExcerpt("First one. Second one.")).toBe("First one.");
+    expect(noteExcerpt("Wow! That worked.")).toBe("Wow!");
+    expect(noteExcerpt("Really?! Yes.")).toBe("Really?!");
+    expect(noteExcerpt("Only one.")).toBe("Only one.");
+    expect(noteExcerpt("Line one.\nLine two.")).toBe("Line one.");
+  });
+
+  it("doesn't end a sentence at a dot inside a URL or a number", () => {
+    expect(noteExcerpt("I moved to example.com today. More soon.")).toBe(
+      "I moved to example.com today.",
+    );
+    expect(noteExcerpt("See https://example.com/a.b for v1.2 notes")).toBe(
+      "See https://example.com/a.b for v1.2 notes",
+    );
+  });
+
+  it("cuts a long text at a word boundary, at most 160 characters with …", () => {
+    const words = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
+    expect(words.length).toBeGreaterThan(400);
+    const excerpt = noteExcerpt(words);
+    expect(excerpt.length).toBeLessThanOrEqual(160);
+    expect(excerpt.endsWith("…")).toBe(true);
+    expect(words.startsWith(excerpt.slice(0, -1))).toBe(true);
+    expect(words[excerpt.length - 1]).toBe(" ");
+    // A long first sentence is cut too
+    expect(noteExcerpt(`${words}. Next.`)).toBe(excerpt);
+    // Exactly 160 is kept whole
+    const exact = "a".repeat(160);
+    expect(noteExcerpt(exact)).toBe(exact);
+    // One long word is cut where it has to be
+    expect(noteExcerpt("a".repeat(400))).toBe(`${"a".repeat(159)}…`);
+  });
+
+  it("reduces links to their text and removes images, photo references and HTML", () => {
+    expect(noteExcerpt("Read [my post](https://example.com/a.b) now. Then more.")).toBe(
+      "Read my post now.",
+    );
+    expect(
+      noteExcerpt('![A cat](photo:1) Look at <b>this</b> cat.\n\n![](/images/a.jpg "x")'),
+    ).toBe("Look at this cat.");
+    expect(noteExcerpt("Before ![alt](photo:2) after")).toBe("Before after");
+  });
+
+  it("removes heading, quote and emphasis markers but keeps _ inside words", () => {
+    expect(noteExcerpt("# Big news\n\nThis is **very** _good_ and ~~bad~~ `code`.")).toBe(
+      "Big news This is very good and bad code.",
+    );
+    expect(noteExcerpt("> Quoted *line* here")).toBe("Quoted line here");
+    expect(noteExcerpt("Set snake_case_name now")).toBe("Set snake_case_name now");
+  });
+
+  it("collapses whitespace", () => {
+    expect(noteExcerpt("  lots\n\n of \t  space  ")).toBe("lots of space");
+  });
+
+  it("keeps emoji whole, counting them as one character", () => {
+    expect(noteExcerpt("Party time 🎉! More later.")).toBe("Party time 🎉!");
+    const emoji = "🎉".repeat(200);
+    expect(noteExcerpt(emoji)).toBe(`${"🎉".repeat(159)}…`);
+  });
+
+  it("gives an empty string for a note with only photos, or nothing", () => {
+    expect(noteExcerpt("![A](photo:1)\n\n![B](photo:2)")).toBe("");
+    expect(noteExcerpt('![A](/images/a.jpg "A")')).toBe("");
+    expect(noteExcerpt("")).toBe("");
+    expect(noteExcerpt(undefined)).toBe("");
   });
 });

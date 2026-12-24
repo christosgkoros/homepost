@@ -58,7 +58,45 @@ function noteSlug(title, note, date) {
   return slug ? `${slug}-${timeSlug(date)}` : timeSlug(date);
 }
 
+const EXCERPT_MAX = 160;
+
+// The note's text without Markdown: images (photo:<n> references too) and HTML tags removed,
+// links reduced to their text, heading, quote and emphasis markers removed (an _ inside a word,
+// as in snake_case, stays), whitespace collapsed. Each pattern is linear: no nested repeats.
+function plainText(markdown) {
+  return String(markdown ?? "")
+    .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, " ")
+    .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/<[^<>\n]*>/g, " ")
+    .replace(/^[ \t]*(?:#{1,6}|>)[ \t]*/gm, "")
+    .replace(/[*~`]+/g, "")
+    .replace(/(^|[^\p{L}\p{N}])_+/gu, "$1")
+    .replace(/_+(?![\p{L}\p{N}])/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// A short plain-text description of a note for its front matter: the first sentence (up to . ! or
+// ? followed by a space or the end), or at most EXCERPT_MAX characters cut at a word boundary
+// with …. Lengths count code points, so an emoji is never split. A note with no text (only
+// photos) gives "".
+function noteExcerpt(markdown) {
+  const text = plainText(markdown);
+  const end = /[.!?]+(?=\s|$)/.exec(text);
+  const sentence = end ? text.slice(0, end.index + end[0].length) : text;
+  const chars = Array.from(sentence);
+  if (chars.length <= EXCERPT_MAX) return sentence;
+  let cut = chars.slice(0, EXCERPT_MAX - 1);
+  if (!/\s/.test(chars[EXCERPT_MAX - 1])) {
+    const space = cut.findLastIndex((c) => /\s/.test(c));
+    if (space > 0) cut = cut.slice(0, space);
+  }
+  return `${cut.join("").trimEnd()}…`;
+}
+
 module.exports = {
+  noteExcerpt,
+  plainText,
   formatTitle,
   applyLeadingZero,
   createDatePath,
