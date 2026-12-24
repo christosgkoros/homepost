@@ -12,10 +12,10 @@
 const dns = require("node:dns");
 const defaultSafeFetch = require("../safeFetch");
 
-// Post-only: create app.bsky.feed.post records and nothing else. `atproto` is required by
-// every atproto OAuth session. Never `transition:generic`, which grants full account access.
-// Grammar: https://atproto.com/specs/permission
-const SCOPE = "atproto repo:app.bsky.feed.post?action=create";
+// Post-only: create app.bsky.feed.post records, and upload the images they embed, and nothing
+// else. `atproto` is required by every atproto OAuth session. Never `transition:generic`, which
+// grants full account access. Grammar: https://atproto.com/specs/permission
+const SCOPE = "atproto repo:app.bsky.feed.post?action=create blob:image/*";
 
 const HANDLE_TIMEOUT_MS = 3000;
 const HANDLE_MAX_BYTES = 10 * 1024;
@@ -48,7 +48,8 @@ function supportsScope(metadata) {
 
 /**
  * Whether the scope a server granted is post-only: it holds the repo permission we asked for and
- * nothing outside SCOPE (no transition:generic, nothing broader).
+ * nothing outside SCOPE (no transition:generic, nothing broader). A grant without blob:image/*
+ * still counts: its posts go out without photos (util/bluesky/post.js).
  */
 function grantedWithinScope(granted) {
   if (typeof granted !== "string") return false;

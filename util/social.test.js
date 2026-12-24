@@ -199,6 +199,42 @@ describe("postEverywhere", () => {
     ]);
   });
 
+  it("hands the photos to every network and keeps a network's notes", async () => {
+    const photos = [{ bytes: Buffer.from("img"), type: "image/png", alt: "A cat" }];
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(json({ id: "1", url: "https://mastodon.example/@me/1" }));
+    const other = target("Other", async () => ({
+      url: "https://other.example/p/2",
+      notes: ["Left out 1 photo"],
+    }));
+
+    const results = await postEverywhere(note, LINK, [mastodon(fetch), other], { photos });
+
+    expect(other.post).toHaveBeenCalledWith(note, LINK, expect.objectContaining({ photos }));
+    expect(results).toEqual([
+      { network: "Mastodon", ok: true, url: "https://mastodon.example/@me/1" },
+      { network: "Other", ok: true, url: "https://other.example/p/2", notes: ["Left out 1 photo"] },
+    ]);
+    // Mastodon stays text-only: one status, no media upload
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toMatch(/\/api\/v1\/statuses$/);
+  });
+
+  it("gives photo posts longer before timing out", async () => {
+    vi.useFakeTimers();
+    const slow = target(
+      "Slow",
+      () => new Promise((resolve) => setTimeout(() => resolve(LINK), 8000)),
+    );
+    const photos = [{ bytes: Buffer.from("img"), type: "image/png", alt: "" }];
+
+    const pending = postEverywhere(note, LINK, [slow], { photos });
+    await vi.advanceTimersByTimeAsync(8000);
+
+    expect(await pending).toEqual([{ network: "Slow", ok: true, url: LINK }]);
+  });
+
   it("returns nothing when no network is connected", async () => {
     expect(await postEverywhere(note, LINK, [])).toEqual([]);
   });

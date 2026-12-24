@@ -1,6 +1,6 @@
 const { formatTags, noteSlug } = require("./formatting");
 const { notePath, publishingSettings } = require("./publishing");
-const { prepareImages, withImages } = require("./images");
+const { prepareImages, withImages, detectImageType, IMAGE_TYPES } = require("./images");
 // Called through the module object so tests can replace commitFiles
 const github = require("./github");
 
@@ -84,7 +84,9 @@ class ImageError extends Error {}
 // extraFrontMatter }, see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each
 // is checked and stripped by util/images.js, linked at the end of the note, and committed with it
 // in the same commit. A refused photo throws an ImageError before anything is sent to GitHub.
-async function publishNote(data, target, publishing, images = []) {
+// Once committed, onPhotos gets the photos as committed (metadata stripped), for sharing:
+// [{ bytes, type, alt }] with type the detected MIME type.
+async function publishNote(data, target, publishing, images = [], { onPhotos } = {}) {
   const { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl } =
     publishing;
   const extraFields = publishing.extraFrontMatter || [];
@@ -95,7 +97,7 @@ async function publishNote(data, target, publishing, images = []) {
     : {};
   if (error) throw new ImageError(error);
   const note = { ...data, note: withImages(data.note, files) };
-  return github.commitFiles(
+  const result = await github.commitFiles(
     [
       { path, content: formatOutput(note, draft, frontMatter, generator, extraFields) },
       ...files.map((file) => ({ path: file.path, content: file.content })),
@@ -103,6 +105,14 @@ async function publishNote(data, target, publishing, images = []) {
     data.title || "Add an untitled note",
     target,
   );
+  onPhotos?.(
+    files.map(({ content, alt }) => ({
+      bytes: content,
+      type: IMAGE_TYPES[detectImageType(content)].mime,
+      alt,
+    })),
+  );
+  return result;
 }
 
 // The landing page's sample: the hero's note as publishNote writes it with the default settings,

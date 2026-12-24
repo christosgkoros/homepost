@@ -22,6 +22,8 @@ block content
             | Posted to #{result.network}
             if result.url
               |  #[a(href=result.url target="_blank" rel="noopener") View]
+          each note in result.notes || []
+            li.failed #{result.network}: #{note}
         else
           li.failed Couldn't post to #{result.network}: #{result.error}
     .done-actions

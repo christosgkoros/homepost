@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { blueskyTarget, postRecord, linkFacets, truncateGraphemes, TEXT_LIMIT } = require("./post");
+const {
+  blueskyTarget,
+  postRecord,
+  linkFacets,
+  truncateGraphemes,
+  TEXT_LIMIT,
+  IMAGE_MAX_BYTES,
+} = require("./post");
 const { PostError } = require("../postError");
 
 const DID = "did:plc:abcdefghijklmnopqrstuvwx";
@@ -88,6 +95,16 @@ describe("postRecord", () => {
     expect(record.embed.external.description).toBe("A note");
   });
 
+  it("embeds images instead of the link card", () => {
+    const blob = { $type: "blob", ref: { $link: "bafk" }, mimeType: "image/png", size: 3 };
+    const record = postRecord(note, LINK, { images: [{ alt: "A cat", blob }] });
+    expect(record.embed).toEqual({
+      $type: "app.bsky.embed.images",
+      images: [{ alt: "A cat", image: blob }],
+    });
+    expect(postRecord(note, LINK, { images: [] }).embed.$type).toBe("app.bsky.embed.external");
+  });
+
   it("sets langs only when given", () => {
     expect(postRecord(note, LINK)).not.toHaveProperty("langs");
     expect(postRecord(note, LINK, { langs: [] })).not.toHaveProperty("langs");
@@ -161,6 +178,136 @@ describe("blueskyTarget", () => {
     const session = fakeSession(json({ error: "InternalServerError", message: "body" }, 500));
     const rejection = blueskyTarget({ getSession: async () => session }).post(note, LINK);
     await expect(rejection).rejects.toThrow(/^HTTP 500$/);
+  });
+
+  describe("with photos", () => {
+    const POST_URL = `https://bsky.app/profile/${encodeURIComponent(DID)}/post/3lrkey22`;
+    const blobFor = (n) => ({
+      $type: "blob",
+      ref: { $link: `bafk${n}` },
+      mimeType: "image/jpeg",
+      size: n,
+    });
+    const photo = (n, alt = `Photo ${n}`, size = 10) => ({
+      bytes: Buffer.alloc(size, n),
+      type: n % 2 ? "image/jpeg" : "image/png",
+      alt,
+    });
+
+    // A session whose uploads answer with upload(path's call number) and whose createRecord succeeds
+    function photoSession(upload = (n) => json({ blob: blobFor(n) })) {
+      let uploads = 0;
+      return {
+        did: DID,
+        fetchHandler: vi.fn(async (path) =>
+          path === "/xrpc/com.atproto.repo.uploadBlob"
+            ? upload(++uploads)
+            : json({ uri: `at://${DID}/app.bsky.feed.post/3lrkey22` }),
+        ),
+      };
+    }
+    const callsTo = (session, path) => session.fetchHandler.mock.calls.filter(([p]) => p === path);
+    const recordOf = (session) =>
+      JSON.parse(callsTo(session, "/xrpc/com.atproto.repo.createRecord")[0][1].body).record;
+
+    it("uploads each photo and embeds them with their alt text instead of the link card", async () => {
+      const session = photoSession();
+      const target = blueskyTarget({ getSession: async () => session });
+      const { signal } = new AbortController();
+      const photos = [photo(1, " Waves at sunset "), photo(2, "")];
+
+      expect(await target.post(note, LINK, { signal, photos })).toBe(POST_URL);
+      const uploads = callsTo(session, "/xrpc/com.atproto.repo.uploadBlob");
+      expect(uploads).toHaveLength(2);
+      expect(uploads[0][1]).toMatchObject({ method: "POST", signal, body: photos[0].bytes });
+      expect(uploads[0][1].headers).toEqual({ "content-type": "image/jpeg" });
+      expect(uploads[1][1].headers).toEqual({ "content-type": "image/png" });
+      expect(recordOf(session).embed).toEqual({
+        $type: "app.bsky.embed.images",
+        images: [
+          { alt: "Waves at sunset", image: blobFor(1) },
+          { alt: "", image: blobFor(2) },
+        ],
+      });
+    });
+
+    it("leaves out a photo over Bluesky's size limit and says so", async () => {
+      const session = photoSession();
+      const target = blueskyTarget({ getSession: async () => session });
+      const photos = [photo(1, "Big", IMAGE_MAX_BYTES + 1), photo(2, "Small", IMAGE_MAX_BYTES)];
+
+      expect(await target.post(note, LINK, { photos })).toEqual({
+        url: POST_URL,
+        notes: ["Left out 1 photo over Bluesky's 1 MB limit"],
+      });
+      const uploads = callsTo(session, "/xrpc/com.atproto.repo.uploadBlob");
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0][1].body).toBe(photos[1].bytes);
+      expect(recordOf(session).embed.images).toEqual([{ alt: "Small", image: blobFor(1) }]);
+    });
+
+    it("keeps the link card when every photo is over the limit", async () => {
+      const session = photoSession();
+      const photos = [photo(1, "Big", IMAGE_MAX_BYTES + 1), photo(2, "Big", IMAGE_MAX_BYTES + 1)];
+      const result = await blueskyTarget({ getSession: async () => session }).post(note, LINK, {
+        photos,
+      });
+      expect(result.notes).toEqual(["Left out 2 photos over Bluesky's 1 MB limit"]);
+      expect(callsTo(session, "/xrpc/com.atproto.repo.uploadBlob")).toHaveLength(0);
+      expect(recordOf(session).embed.$type).toBe("app.bsky.embed.external");
+    });
+
+    it("embeds at most 4 photos", async () => {
+      const session = photoSession();
+      const photos = [1, 2, 3, 4, 5].map((n) => photo(n));
+      const result = await blueskyTarget({ getSession: async () => session }).post(note, LINK, {
+        photos,
+      });
+      expect(result.notes).toEqual(["Left out 1 photo: Bluesky takes 4"]);
+      expect(recordOf(session).embed.images).toHaveLength(4);
+    });
+
+    it("shares the text with the link card when an upload fails, and says so", async () => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const session = photoSession((n) =>
+        n === 2
+          ? json({ error: "InternalServerError", message: "secret" }, 500)
+          : json({ blob: blobFor(n) }),
+      );
+      const result = await blueskyTarget({ getSession: async () => session }).post(note, LINK, {
+        photos: [photo(1), photo(2)],
+      });
+      expect(result).toEqual({ url: POST_URL, notes: ["Shared without photos: an upload failed"] });
+      expect(recordOf(session)).toEqual(postRecord(note, LINK));
+      expect(errors.mock.calls.flat().join(" ")).not.toContain("secret");
+      errors.mockRestore();
+    });
+
+    it("suggests reconnecting when uploads are refused (a grant without blob uploads)", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const session = photoSession(() => json({ error: "InsufficientScope" }, 403));
+      const result = await blueskyTarget({ getSession: async () => session }).post(note, LINK, {
+        photos: [photo(1)],
+      });
+      expect(result.notes).toEqual([
+        "Shared without photos: an upload failed. Reconnect Bluesky on Settings to fix it",
+      ]);
+      expect(recordOf(session).embed.$type).toBe("app.bsky.embed.external");
+      vi.restoreAllMocks();
+    });
+
+    it("shares the text when an upload throws", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const session = photoSession(() => {
+        throw new TypeError("fetch failed");
+      });
+      const result = await blueskyTarget({ getSession: async () => session }).post(note, LINK, {
+        photos: [photo(1)],
+      });
+      expect(result.notes).toEqual(["Shared without photos: an upload failed"]);
+      expect(recordOf(session)).toEqual(postRecord(note, LINK));
+      vi.restoreAllMocks();
+    });
   });
 
   it("returns no URL when the PDS answers with an odd record URI", async () => {

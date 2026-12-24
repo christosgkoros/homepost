@@ -195,7 +195,9 @@ describe("landing", () => {
     expect(panel).toContain(
       "<strong>Mastodon:</strong> post statuses (the write:statuses scope). When you connect, it reads your account name to show which account is connected.",
     );
-    expect(panel).toContain("<strong>Bluesky:</strong> create posts, nothing else.");
+    expect(panel).toContain(
+      "<strong>Bluesky:</strong> create posts and upload the photos in them, nothing else.",
+    );
     expect(panel).toContain(
       "<strong>GitHub:</strong> one repository, the one you install the App on",
     );
