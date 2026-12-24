@@ -8,7 +8,7 @@ extends layout
 block content
   .landing.privacy
     h1 Privacy
-    p.landing-note Last updated: 23 December 2026
+    p.landing-note Last updated: 24 December 2026
 
     p Homepost keeps as little about you as it can to post your notes. This page says what that is, who else sees it and how to delete it.
 
@@ -49,7 +49,7 @@ block content
           |  A note's text, title and tags go straight to your repository as a commit (and, when you share it, to the networks you pick). Homepost doesn't keep a copy. Drafts are committed to your repository too.
         li
           strong GitHub tokens.
-          |  Each publish asks GitHub for a short-lived token for your one repository and uses it for that commit only.
+          |  Each publish asks GitHub for a short-lived token for your one repository and uses it for that commit only. When you pick the folder for your notes, a short-lived read-only token lists the files at the top of your repository and reads _config.yml, Gemfile or an older Hugo config.* there, if they exist, to guess whether the site uses Hugo or Jekyll. Nothing it reads is kept, apart from the settings you then save.
 
     section.landing-section
       h2 How secrets are protected
