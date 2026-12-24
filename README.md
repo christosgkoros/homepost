@@ -16,7 +16,7 @@
 | ------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Install the GitHub App on the one repository that holds your blog. | A short note, from any browser, your phone included. | The note is committed to your repository as a Markdown file, your site rebuilds the way it already does, and the post is shared on Mastodon and Bluesky with a link back. |
 
-Notes can carry photos, which are committed with the note and attached to the Mastodon and Bluesky posts. Drafts are committed but not shared. By default notes go under `content/` as `{yyyy}/{mm}/{dd}/{slug}.md`, linked as `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`; Jekyll gets its own conventions, and all of it can be changed on `/settings`.
+Notes can carry photos, which are committed with the note and attached to the Mastodon and Bluesky posts. Drafts are committed but not shared. By default notes go under `content/` as `{yyyy}/{mm}/{dd}/{slug}.md`, linked as `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`; Jekyll gets its own conventions, and all of it can be changed on `/settings`. Eleventy, Hexo and Zola have presets too; for other generators, [`docs/other-sites.md`](docs/other-sites.md) has recipes for the ones that work as an "Other Markdown site" and lists the ones that don't yet.
 
 ## It's just a Markdown file
 

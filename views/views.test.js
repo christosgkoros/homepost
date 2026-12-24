@@ -78,6 +78,45 @@ describe("setup-content", () => {
     expect(html).toContain("content for a Hugo site, _posts for a Jekyll one");
     expect(html).toContain("Hugo keeps pages in content");
     expect(html).toContain("Jekyll keeps posts in _posts.");
+    expect(html).not.toContain("docs/other-sites.md");
+  });
+
+  it("links the recipes for other sites from a detection notice", () => {
+    const html = render("setup-content", {
+      repoFullName: "mona/blog",
+      value: "content",
+      generator: "other",
+      detectedSite: { label: "Pelican", reason: "Pelican uses its own metadata lines." },
+      issuesUrl: "https://github.com/christosgkoros/homepost/issues",
+    });
+    expect(html).toContain(
+      `See <a href="${OTHER_SITES_URL}" rel="noopener noreferrer" target="_blank">which sites work in Other mode</a>.`,
+    );
+  });
+});
+
+const OTHER_SITES_URL = "https://github.com/christosgkoros/homepost/blob/main/docs/other-sites.md";
+
+describe("settings", () => {
+  const settingsFor = (generator) =>
+    render("settings", {
+      values: { generator, contentDir: "content", pathTemplate: "{slug}.md" },
+      generators: [],
+      pathLayouts: [],
+      dateKeys: ["date"],
+      tagsKeys: ["tags"],
+      descriptionKeys: [],
+    });
+
+  it("links the recipes for other sites when Other is picked", () => {
+    expect(settingsFor("other")).toContain(
+      `<a href="${OTHER_SITES_URL}" rel="noopener noreferrer" target="_blank">recipes for other sites</a>`,
+    );
+  });
+
+  it("doesn't link them for Hugo or Jekyll", () => {
+    expect(settingsFor("hugo")).not.toContain(OTHER_SITES_URL);
+    expect(settingsFor("jekyll")).not.toContain(OTHER_SITES_URL);
   });
 });
 
