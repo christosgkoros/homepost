@@ -112,7 +112,7 @@ describe("the Mastodon section of /settings", () => {
   it("shows the handle and a disconnect button when connected", async () => {
     connection = { instance: INSTANCE, handle: "@mona@mastodon.example" };
     const html = await settingsPage();
-    expect(html).toContain("<strong>@mona@mastodon.example</strong>");
+    expect(html).toContain("Connected as <strong>@mona@mastodon.example</strong>");
     expect(html).toContain('action="/settings/mastodon/disconnect"');
     expect(html).not.toContain('name="instance"');
   });
@@ -120,7 +120,7 @@ describe("the Mastodon section of /settings", () => {
   it("shows the instance when the connection has no profile scope to read the handle", async () => {
     connection = { instance: INSTANCE, handle: "", scopes: "write:statuses" };
     const html = await settingsPage();
-    expect(html).toContain("Connected on<strong>mastodon.example</strong>");
+    expect(html).toContain("Connected on <strong>mastodon.example</strong>");
   });
 
   it.each([
