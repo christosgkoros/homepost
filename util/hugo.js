@@ -13,26 +13,38 @@ function yamlString(text) {
   );
 }
 
+// The front matter line that keeps a draft off the site, or none. Hugo always writes its draft
+// key. Jekyll has no draft key: a draft gets published: false and a published note no line, and
+// the file stays in its content folder (not _drafts/) so publishing it later is a one-line edit.
+// Other sites get no line at all.
+function draftLine(isDraft, generator, format) {
+  let field;
+  if (generator === "hugo") field = ["draft", isDraft];
+  else if (generator === "jekyll" && isDraft) field = ["published", false];
+  else return "";
+  const [key, value] = field;
+  return format === "yaml" ? `${key}: ${value}\n` : `  ${key} = ${value}\n`;
+}
+
 // JSON strings and string arrays are valid TOML values and escape quotes, backslashes and newlines.
-// An untitled note has no title line.
-function formatOutput(data, isDraft, format = "toml") {
+// An untitled note has no title line. generator is "hugo" (the default), "jekyll" or "other".
+function formatOutput(data, isDraft, format = "toml", generator = "hugo") {
   const body = `${data.note}
 `;
+  const draft = draftLine(isDraft, generator, format);
   if (format === "yaml") {
     const title = data.title ? `title: ${yamlString(data.title)}\n` : "";
     return `---
 ${title}date: ${yamlString(data.date.toISOString())}
 tags: [${formatTags(data.tags).map(yamlString).join(", ")}]
-draft: ${isDraft}
----
+${draft}---
 ${body}`;
   }
   const title = data.title ? `  title = ${JSON.stringify(data.title)}\n` : "";
   return `+++
 ${title}  date = ${JSON.stringify(data.date.toISOString())}
   tags = ${JSON.stringify(formatTags(data.tags))}
-  draft = ${isDraft}
-+++
+${draft}+++
 ${body}`;
 }
 
@@ -40,12 +52,13 @@ ${body}`;
 class ImageError extends Error {}
 
 // target is { repo, token, author, branch }, see github.commitFiles.
-// publishing is { contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl }, see util/publishing.js
-// publishingSettings. images is [{ buffer, alt }]: each is checked and stripped by
-// util/images.js, linked at the end of the note, and committed with it in the same commit.
-// A refused photo throws an ImageError before anything is sent to GitHub.
+// publishing is { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl },
+// see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each is checked and
+// stripped by util/images.js, linked at the end of the note, and committed with it in the same
+// commit. A refused photo throws an ImageError before anything is sent to GitHub.
 async function publishNote(data, target, publishing, images = []) {
-  const { contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl } = publishing;
+  const { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl } =
+    publishing;
   const path = notePath(contentDir, pathTemplate, data.date, data.title, data.note);
   const slug = noteSlug(data.title, data.note, data.date);
   const { files = [], error } = images.length
@@ -55,7 +68,7 @@ async function publishNote(data, target, publishing, images = []) {
   const note = { ...data, note: withImages(data.note, files) };
   return github.commitFiles(
     [
-      { path, content: formatOutput(note, draft, frontMatter) },
+      { path, content: formatOutput(note, draft, frontMatter, generator) },
       ...files.map((file) => ({ path: file.path, content: file.content })),
     ],
     data.title || "Add an untitled note",

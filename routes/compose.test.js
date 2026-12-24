@@ -249,8 +249,62 @@ describe("saving one note as a draft", () => {
     expect(ticked(res.text)).toBe(true);
   });
 
-  it.each(["jekyll", "other"])("has no draft box on a %s site", async (generator) => {
-    row = { ...row, generator, draft: true };
+  it("names Hugo's draft key under the box", async () => {
+    const res = await request(buildApp()).get("/");
+    expect(res.text).toContain("Drafts get draft = true, no post link, and aren't shared.");
+  });
+
+  it("has a draft box on a Jekyll site that names published: false", async () => {
+    row = { ...row, generator: "jekyll", draft: true };
+    const res = await request(buildApp()).get("/");
+    expect(res.status).toBe(200);
+    expect(ticked(res.text)).toBe(true);
+    expect(res.text).toContain('name="draftChoice"');
+    expect(res.text).toContain("Drafts get published: false, no post link, and aren't shared.");
+    expect(res.text).not.toContain("draft = true");
+  });
+
+  it("saves a ticked note on a Jekyll site as published: false, and shares it nowhere", async () => {
+    row = { ...row, generator: "jekyll", contentDir: "_posts", frontMatter: "yaml" };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      draft: "on",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    const [{ path, content }] = commit.mock.calls[0][0];
+    // Drafts stay in the content folder, not _drafts/
+    expect(path).toMatch(/^_posts\//);
+    expect(content).toContain("\npublished: false\n");
+    expect(content).not.toContain("draft");
+    expect(res.text).toContain("Saved as a draft");
+    expect(res.text).not.toContain("View post");
+    expect(postStatus).not.toHaveBeenCalled();
+  });
+
+  it("publishes an unticked note on a Jekyll site with no published line, and shares it", async () => {
+    row = {
+      ...row,
+      generator: "jekyll",
+      draft: true,
+      frontMatter: "yaml",
+      urlTemplate: "https://blog.example/{slug}/",
+    };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    const content = commit.mock.calls[0][0][0].content;
+    expect(content).not.toContain("published");
+    expect(content).not.toContain("draft");
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).toContain("https://blog.example/hello/");
+    expect(postStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no draft box on an Other site", async () => {
+    row = { ...row, generator: "other", draft: true };
     const res = await request(buildApp()).get("/");
     expect(res.status).toBe(200);
     expect(res.text).not.toMatch(box);
@@ -258,32 +312,22 @@ describe("saving one note as a draft", () => {
     expect(res.text).not.toContain('name="draftChoice"');
   });
 
-  it.each(["jekyll", "other"])(
-    "publishes a note sent with draft=on on a %s site, with its link and sharing",
-    async (generator) => {
-      row = { ...row, generator, draft: true, urlTemplate: "https://blog.example/{slug}/" };
-      const { res, commit, postStatus } = await publishShared({
-        draftChoice: "1",
-        draft: "on",
-        shareChoice: "1",
-        share: "Mastodon",
-      });
-      // The file is unchanged for now: Jekyll and other sites ignore its draft = false line
-      expect(commit.mock.calls[0][0][0].content).toContain("draft = false\n");
-      expect(res.text).toContain("<h1>Published</h1>");
-      expect(res.text).not.toContain("Saved as a draft");
-      expect(res.text).toContain("https://blog.example/hello/");
-      expect(postStatus).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(postStatus.mock.calls[0])).toContain("https://blog.example/hello/");
-    },
-  );
-
-  it("publishes on a Jekyll site with a saved draft setting and no draft box sent", async () => {
-    row = { ...row, generator: "jekyll", draft: true };
-    const { res, commit, postStatus } = await publishShared({});
-    expect(commit.mock.calls[0][0][0].content).toContain("draft = false\n");
+  it("publishes a note sent with draft=on on an Other site, with its link and sharing", async () => {
+    row = { ...row, generator: "other", draft: true, urlTemplate: "https://blog.example/{slug}/" };
+    const { res, commit, postStatus } = await publishShared({
+      draftChoice: "1",
+      draft: "on",
+      shareChoice: "1",
+      share: "Mastodon",
+    });
+    const content = commit.mock.calls[0][0][0].content;
+    expect(content).not.toContain("draft");
+    expect(content).not.toContain("published");
     expect(res.text).toContain("<h1>Published</h1>");
+    expect(res.text).not.toContain("Saved as a draft");
+    expect(res.text).toContain("https://blog.example/hello/");
     expect(postStatus).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(postStatus.mock.calls[0])).toContain("https://blog.example/hello/");
   });
 });
 

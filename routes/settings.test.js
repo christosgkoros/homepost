@@ -197,20 +197,36 @@ describe("/settings", () => {
     );
   });
 
-  it.each(["jekyll", "other"])("hides the draft box on a %s site", async (generator) => {
-    settingsRow.generator = generator;
+  it("hides the draft box on an Other site", async () => {
+    settingsRow.generator = "other";
     settingsRow.draft = true;
     const res = await request(signedIn()).get("/settings");
-    expect(res.text).toMatch(new RegExp(`name="generator" value="${generator}" checked`));
+    expect(res.text).toMatch(/name="generator" value="other" checked/);
     expect(res.text).not.toContain('name="draft"');
     expect(res.text).not.toContain("Save new notes as drafts by default");
   });
 
-  it("saves Jekyll, and never a draft default with it", async () => {
+  it("shows the draft box on a Jekyll site, ticked from the setting", async () => {
+    settingsRow.generator = "jekyll";
+    settingsRow.draft = true;
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/name="generator" value="jekyll" checked/);
+    expect(res.text).toMatch(/<input[^>]*name="draft"[^>]* checked/);
+    expect(res.text).toContain("Save new notes as drafts by default");
+  });
+
+  it("saves Jekyll with its draft default", async () => {
     const res = await save({ ...VALID, generator: "jekyll" });
     expect(res.status).toBe(302);
-    expect(updates[0][5]).toBe(false);
+    expect(updates[0][5]).toBe(true);
     expect(updates[0][7]).toBe("jekyll");
+  });
+
+  it("saves Other, and never a draft default with it", async () => {
+    const res = await save({ ...VALID, generator: "other" });
+    expect(res.status).toBe(302);
+    expect(updates[0][5]).toBe(false);
+    expect(updates[0][7]).toBe("other");
   });
 
   it("rejects an unknown site generator and saves nothing", async () => {

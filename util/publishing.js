@@ -31,10 +31,10 @@ function defaultUrlTemplate(host) {
   return host ? `${host.replace(/\/+$/, "")}/notes/{yyyy}/{mm}/{dd}/{slug}/` : "";
 }
 
-// Only Hugo honours draft = true for now: Jekyll and other sites would publish the file anyway,
-// so they get no draft choice and every note is published
+// Hugo keeps draft = true off the site and Jekyll published: false (see util/hugo.js draftLine).
+// Other sites would publish the file anyway, so they get no draft choice and every note is published.
 function supportsDrafts(generator) {
-  return generator === "hugo";
+  return generator === "hugo" || generator === "jekyll";
 }
 
 // The saved row (db/settings.js get) with defaults filled in. A NULL template means the
