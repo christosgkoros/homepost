@@ -19,6 +19,7 @@ block content
           |  #{switched}
 
     - const jekyll = values.generator === 'jekyll'
+    - const eleventy = values.generator === 'eleventy'
 
     fieldset.field
       legend Site
@@ -31,6 +32,9 @@ block content
       if jekyll
         .field-meta
           span Most Jekyll themes show an untitled note's file name as its title, so give notes a title.
+      if eleventy
+        .field-meta
+          span Notes appear in the blog list only if their folder adds your site's posts tag, as the base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.
 
     +contentDirField(values.contentDir)
 
@@ -77,15 +81,15 @@ block content
             unless jekyll
               |  With the page bundle layout, photos sit next to index.md instead.
 
-    //- Jekyll reads only YAML (util/publishing.js offersToml)
+    //- Jekyll and Eleventy read YAML (routes/index.js yamlOnly, util/publishing.js offersToml)
     fieldset.field
       legend Front matter
-      unless jekyll
+      unless yamlOnly
         label.choice
           input(type="radio" name="front_matter" value="toml" checked=values.frontMatter !== 'yaml')
           |  TOML (+++)
       label.choice
-        input(type="radio" name="front_matter" value="yaml" checked=jekyll || values.frontMatter === 'yaml')
+        input(type="radio" name="front_matter" value="yaml" checked=yamlOnly || values.frontMatter === 'yaml')
         |  YAML (---)
 
     .field

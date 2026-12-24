@@ -5,8 +5,10 @@ const FRONT_MATTER = ["toml", "yaml"];
 const GENERATORS = [
   { value: "hugo", label: "Hugo" },
   { value: "jekyll", label: "Jekyll" },
+  { value: "eleventy", label: "Eleventy (Build Awesome)" },
   { value: "other", label: "Other Markdown site" },
 ];
+const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy or Other Markdown site.";
 const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
@@ -47,6 +49,16 @@ const GENERATOR_DEFAULTS = {
     imageUrl: "/assets/images",
     extraFrontMatter: [{ key: "layout", value: "post" }],
   },
+  // As in 11ty/eleventy-base-blog: content/blog's blog.11tydata.js adds the posts tag and the
+  // layout, and public/ is copied to the site root
+  eleventy: {
+    contentDir: "content/blog",
+    pathTemplate: "{slug}.md",
+    frontMatter: "yaml",
+    imageDir: "public/images",
+    imageUrl: "/images",
+    extraFrontMatter: [],
+  },
   other: HUGO_DEFAULTS,
 };
 const defaultsFor = (generator) => GENERATOR_DEFAULTS[isGenerator(generator) ? generator : "hugo"];
@@ -60,10 +72,16 @@ const DEFAULT_FIELDS = {
   extraFrontMatter: "extra front matter",
 };
 
-// Jekyll can't keep images next to a post without a plugin, and reads only YAML front matter
+// Jekyll can't keep images next to a post without a plugin. Jekyll reads only YAML front matter,
+// and Eleventy reads YAML by default (TOML needs a custom front matter engine).
 const isPageBundle = (template) => template.endsWith("/index.md");
 const offersPageBundle = (generator) => generator !== "jekyll";
-const offersToml = (generator) => generator !== "jekyll";
+const offersToml = (generator) => generator !== "jekyll" && generator !== "eleventy";
+// Why /settings refuses TOML for the generators offersToml leaves it out for
+const TOML_REFUSED = {
+  jekyll: "Jekyll reads only YAML front matter, so choose YAML.",
+  eleventy: "Eleventy reads YAML front matter by default, so choose YAML.",
+};
 
 // Without a saved template, links follow the HUGO_HOST pattern of the single-user setup
 function defaultUrlTemplate(host) {
@@ -378,7 +396,7 @@ function parseSetupForm(body) {
     urlTemplate: urlTemplate || null,
   };
   const errors = [
-    isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
+    isGenerator(generator) ? null : CHOOSE_GENERATOR,
     contentDirError(values.contentDir),
     imageUrlError(imageUrl),
     urlTemplateError(urlTemplate),
@@ -449,16 +467,14 @@ function parseSettingsForm(body, from) {
   // Typed extra front matter with errors is shown again as it was, not replaced
   const changed = extra.errors.length ? [] : switchGenerator(values, from);
   const errors = [
-    isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
+    isGenerator(generator) ? null : CHOOSE_GENERATOR,
     contentDirError(values.contentDir),
     custom ? pathTemplateError(values.pathTemplate) : isPreset ? null : "Choose a file layout.",
     !offersPageBundle(generator) && isPageBundle(values.pathTemplate)
       ? "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle."
       : null,
     FRONT_MATTER.includes(values.frontMatter) ? null : "Choose TOML or YAML front matter.",
-    !offersToml(generator) && values.frontMatter === "toml"
-      ? "Jekyll reads only YAML front matter, so choose YAML."
-      : null,
+    !offersToml(generator) && values.frontMatter === "toml" ? TOML_REFUSED[generator] : null,
     urlTemplateError(values.urlTemplate),
     branchError(values.branch),
     imageDirError(values.imageDir),

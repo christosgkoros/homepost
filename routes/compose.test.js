@@ -559,6 +559,28 @@ describe("photos", () => {
     }
   });
 
+  it("publishes an Eleventy note with its defaults to content/blog, its photo under public/images", async () => {
+    const { GENERATOR_DEFAULTS } = require("../util/publishing");
+    row = { ...row, generator: "eleventy", ...GENERATOR_DEFAULTS.eleventy, draft: true };
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 8, 30) });
+    try {
+      const { res, commit } = await publishPhotos([[1, JPEG, "Gate"]], {
+        title: "Squeaky gate fixed",
+        note: "Oiled it.",
+      });
+      expect(res.text).toContain("<h1>Published</h1>");
+      const [note, photo] = commit.mock.calls[0][0];
+      expect(note.path).toBe("content/blog/squeaky-gate-fixed.md");
+      expect(note.content).toMatch(/^---\ntitle: "Squeaky gate fixed"\n/);
+      // No draft or published line, and no extra front matter: the folder's data file adds those
+      expect(note.content).not.toMatch(/draft|published|layout/);
+      expect(photo.path).toBe("public/images/2026/05/12/squeaky-gate-fixed-1.jpg");
+      expect(note.content).toContain("![Gate](/images/2026/05/12/squeaky-gate-fixed-1.jpg)");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("commits each photo where the body references its slot, and posts the text without them", async () => {
     const github = require("../util/github");
     const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});

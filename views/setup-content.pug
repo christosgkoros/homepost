@@ -6,7 +6,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one. You can change both later in Settings.
+      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy one. You can change both later in Settings.
 
     if errors
       .alert(role="alert")
@@ -30,7 +30,7 @@ block content
           input(type="radio" name="generator" value=site.value checked=generator === site.value)
           |  #{site.label}
       .field-meta
-        span Picked from the files in your repository. If the folder below is content or _posts, it follows the site you pick.
+        span Picked from the files in your repository. If the folder below is content, _posts or content/blog, it follows the site you pick.
 
     +contentDirField(value)
 
