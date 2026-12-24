@@ -41,7 +41,7 @@ describe("listMigrations", () => {
   });
 
   it("includes the site generator migration", async () => {
-    expect(await listMigrations()).toContain("008_generator.sql");
+    expect(await listMigrations()).toContain("009_generator.sql");
   });
 });
 
