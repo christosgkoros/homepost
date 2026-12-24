@@ -8,7 +8,7 @@ import {
 } from "./ai.js";
 
 // Records each request and answers with the given status and a suggestion
-function fakeFetch(status = 200) {
+function fakeFetch(status = 200, tags = ["a", "b"]) {
   const calls = [];
   const fetch = async (url, init) => {
     calls.push({
@@ -18,7 +18,7 @@ function fakeFetch(status = 200) {
     });
     const body =
       status === 200
-        ? { choices: [{ message: { content: JSON.stringify({ title: "T", tags: ["a", "b"] }) } }] }
+        ? { choices: [{ message: { content: JSON.stringify({ title: "T", tags }) } }] }
         : { error: { message: "Upstream secret detail" } };
     return new Response(JSON.stringify(body), {
       status,
@@ -31,6 +31,13 @@ function fakeFetch(status = 200) {
 const note = () => ({ note: "A note about things", title: "", tags: "" });
 
 describe("populateWithAI", () => {
+  it("drops suggested tags with no letter or digit", async () => {
+    const { fetch } = fakeFetch(200, ["🎉", "---", "🎉party", "日本"]);
+    const data = await populateWithAI(note(), { apiKey: "sk-or-user" }, { fetch });
+
+    expect(data.tags).toBe("🎉party 日本");
+  });
+
   it("calls OpenRouter with the user's key, attribution headers and the default model", async () => {
     const { fetch, calls } = fakeFetch();
     const data = await populateWithAI(note(), { apiKey: "sk-or-user" }, { fetch });
