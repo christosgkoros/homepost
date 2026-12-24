@@ -31,8 +31,14 @@ function createDatePath(date) {
   return `${year}/${month}/${day}`;
 }
 
+// A tag needs at least one letter or digit: one that is only emoji or punctuation slugifies to
+// nothing, which fails a Zola build, and is never a usable hashtag
+function isUsableTag(tag) {
+  return /[\p{L}\p{N}]/u.test(tag);
+}
+
 function formatTags(tags) {
-  return tags.split(/\s+/).filter((tag) => tag !== "");
+  return tags.split(/\s+/).filter(isUsableTag);
 }
 
 // The time a note was written as HHmmss, in the same time zone as createDatePath
@@ -57,6 +63,7 @@ module.exports = {
   applyLeadingZero,
   createDatePath,
   formatTags,
+  isUsableTag,
   timeSlug,
   noteSlug,
 };

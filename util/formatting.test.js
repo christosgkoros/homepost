@@ -105,4 +105,12 @@ describe("formatTags", () => {
     expect(formatTags("")).toEqual([]);
     expect(formatTags("   ")).toEqual([]);
   });
+
+  it("drops tags with no letter or digit and keeps the rest as they are", () => {
+    expect(formatTags("🎉 --- # 🎉party 日本 c++")).toEqual(["🎉party", "日本", "c++"]);
+  });
+
+  it("returns no tags when every tag is dropped", () => {
+    expect(formatTags("🎉 --- #")).toEqual([]);
+  });
 });

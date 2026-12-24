@@ -1,5 +1,6 @@
 const { OpenAI } = require("openai");
 const { stripPhotoRefs } = require("./images");
+const { isUsableTag } = require("./formatting");
 
 // OpenRouter is the only provider. Its URL is fixed, never user-supplied, so no SSRF guard here.
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -68,7 +69,8 @@ async function populateWithAI(data, user = {}, deps = {}) {
     data.title = result.title;
   }
   if (data.tags === "") {
-    data.tags = result.tags.join(" ");
+    // Emoji- or punctuation-only tags would be dropped at publish anyway; don't suggest them
+    data.tags = result.tags.filter(isUsableTag).join(" ");
   }
 
   return data;

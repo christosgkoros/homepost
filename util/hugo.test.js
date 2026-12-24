@@ -129,6 +129,24 @@ A note
   });
 });
 
+describe("formatOutput of a note whose tags have no letters or digits", () => {
+  const symbols = { ...note, tags: "🎉 --- #" };
+
+  it("writes an empty TOML tag list", () => {
+    expect(frontMatter(formatOutput(symbols, false)).fields.tags).toBe("[]");
+  });
+
+  it("writes an empty YAML tag list", () => {
+    expect(formatOutput(symbols, false, "yaml").split("\n")[3]).toBe("tags: []");
+  });
+
+  it("keeps the tags that have one", () => {
+    expect(frontMatter(formatOutput({ ...note, tags: "🎉 🎉party" }, false)).fields.tags).toBe(
+      '["🎉party"]',
+    );
+  });
+});
+
 describe("formatOutput by site generator", () => {
   it.each(["toml", "yaml"])(
     "writes Hugo's draft key byte-identically, Hugo being the default (%s)",
