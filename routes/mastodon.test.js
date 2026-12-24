@@ -47,13 +47,14 @@ beforeEach(async () => {
     deleteConnection: vi.fn(async () => {}),
   };
   client = {
+    scopesFor: vi.fn(async () => "write:statuses profile"),
     registerApp: vi.fn(async () => APP),
     authorizeUrl: vi.fn(
-      (instance, { clientId, redirectUri, state }) =>
-        `${instance}/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope: "write:statuses", state })}`,
+      (instance, { clientId, redirectUri, state, scopes }) =>
+        `${instance}/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope: scopes, state })}`,
     ),
     exchangeCode: vi.fn(async () => "user-token"),
-    verifyCredentials: vi.fn(async () => ({ id: "9", handle: "@mona@mastodon.example" })),
+    accountHandle: vi.fn(async () => "@mona@mastodon.example"),
     revokeToken: vi.fn(async () => {}),
   };
   app.locals.mastodonStore = store;
@@ -111,9 +112,15 @@ describe("the Mastodon section of /settings", () => {
   it("shows the handle and a disconnect button when connected", async () => {
     connection = { instance: INSTANCE, handle: "@mona@mastodon.example" };
     const html = await settingsPage();
-    expect(html).toContain("<strong>@mona@mastodon.example</strong>");
+    expect(html).toContain("Connected as <strong>@mona@mastodon.example</strong>");
     expect(html).toContain('action="/settings/mastodon/disconnect"');
     expect(html).not.toContain('name="instance"');
+  });
+
+  it("shows the instance when the connection has no profile scope to read the handle", async () => {
+    connection = { instance: INSTANCE, handle: "", scopes: "write:statuses" };
+    const html = await settingsPage();
+    expect(html).toContain("Connected on <strong>mastodon.example</strong>");
   });
 
   it.each([
@@ -143,7 +150,9 @@ describe("GET /settings/mastodon/connect", () => {
     const res = await screen("@mona@mastodon.example");
     expect(res.status).toBe(200);
     expect(res.text).toContain("Connect Mastodon on mastodon.example");
-    expect(res.text).toContain("Homepost will be able to post statuses, and nothing else.");
+    expect(res.text).toContain(
+      "Homepost will be able to post statuses and read your own profile, to show which account is connected. Nothing else.",
+    );
     expect(res.text).toContain("You can disconnect any time.");
     expect(res.text).toContain(
       'href="https://github.com/christosgkoros/homepost/blob/main/SECURITY.md"',
@@ -191,15 +200,33 @@ describe("POST /settings/mastodon/connect", () => {
   it("registers or reuses the app, keeps a one-time state and redirects to the instance", async () => {
     const res = await connect();
     expect(res.status).toBe(302);
-    expect(client.registerApp).toHaveBeenCalledWith(INSTANCE, expect.stringMatching(CALLBACK));
-    const { state, instance } = session.mastodonOAuth;
+    expect(client.scopesFor).toHaveBeenCalledWith(INSTANCE);
+    expect(client.registerApp).toHaveBeenCalledWith(
+      INSTANCE,
+      expect.stringMatching(CALLBACK),
+      "write:statuses profile",
+    );
+    const { state, instance, scopes } = session.mastodonOAuth;
     expect(instance).toBe(INSTANCE);
+    expect(scopes).toBe("write:statuses profile");
     expect(state).toMatch(/^[\w-]{43}$/);
     const location = new URL(res.headers.location);
     expect(location.origin + location.pathname).toBe(`${INSTANCE}/oauth/authorize`);
     expect(location.searchParams.get("state")).toBe(state);
-    expect(location.searchParams.get("scope")).toBe("write:statuses");
+    expect(location.searchParams.get("scope")).toBe("write:statuses profile");
     expect(location.searchParams.get("redirect_uri")).toMatch(CALLBACK);
+  });
+
+  it("asks an instance without the profile scope for write:statuses only", async () => {
+    client.scopesFor.mockResolvedValue("write:statuses");
+    await csrf();
+    const res = await connect(INSTANCE);
+    expect(client.registerApp).toHaveBeenCalledWith(
+      INSTANCE,
+      expect.stringMatching(CALLBACK),
+      "write:statuses",
+    );
+    expect(new URL(res.headers.location).searchParams.get("scope")).toBe("write:statuses");
   });
 
   it("sends an invalid instance back to settings without calling anything", async () => {
@@ -242,22 +269,45 @@ describe("GET /settings/mastodon/callback", () => {
       ...APP,
       redirectUri: expect.stringMatching(CALLBACK),
       code: "the-code",
+      scopes: "write:statuses profile",
     });
-    expect(client.verifyCredentials).toHaveBeenCalledWith(INSTANCE, "user-token");
+    expect(client.accountHandle).toHaveBeenCalledWith(
+      INSTANCE,
+      "user-token",
+      "write:statuses profile",
+    );
     expect(store.saveConnection).toHaveBeenCalledWith("1", {
       instance: INSTANCE,
       handle: "@mona@mastodon.example",
       token: "user-token",
+      scopes: "write:statuses profile",
     });
     expect(session.mastodonOAuth).toBeUndefined();
   });
 
-  it("accepts each state only once", async () => {
+  it("uses each state once: a repeated callback gets the first outcome and does nothing", async () => {
     const state = await started();
     await callback(`code=the-code&state=${state}`);
     const again = await callback(`code=the-code&state=${state}`);
-    expect(again.headers.location).toBe("/settings?mastodon=state");
+    expect(again.headers.location).toBe("/settings?mastodon=connected");
+    expect(client.exchangeCode).toHaveBeenCalledTimes(1);
     expect(store.saveConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats a failure as a failure, not as an expired link", async () => {
+    const state = await started();
+    client.accountHandle.mockRejectedValue(new MastodonError("Mastodon account check failed"));
+    await callback(`code=the-code&state=${state}`);
+    const again = await callback(`code=the-code&state=${state}`);
+    expect(again.headers.location).toBe("/settings?mastodon=failed");
+    expect(client.exchangeCode).toHaveBeenCalledTimes(1);
+  });
+
+  it("still calls a different, unknown state expired after a callback", async () => {
+    const state = await started();
+    await callback(`code=the-code&state=${state}`);
+    const other = await callback("code=the-code&state=someone-elses");
+    expect(other.headers.location).toBe("/settings?mastodon=state");
   });
 
   it.each([
@@ -296,7 +346,7 @@ describe("GET /settings/mastodon/callback", () => {
 
   it("revokes the new token when the account check fails, and stores nothing", async () => {
     const state = await started();
-    client.verifyCredentials.mockRejectedValue(new MastodonError("Mastodon account check failed"));
+    client.accountHandle.mockRejectedValue(new MastodonError("Mastodon account check failed"));
     const res = await callback(`code=the-code&state=${state}`);
     expect(res.headers.location).toBe("/settings?mastodon=failed");
     expect(store.saveConnection).not.toHaveBeenCalled();
@@ -318,14 +368,22 @@ describe("POST /settings/mastodon/disconnect", () => {
   }
 
   beforeEach(() => {
-    connection = { instance: INSTANCE, handle: "@mona@mastodon.example" };
+    connection = {
+      instance: INSTANCE,
+      handle: "@mona@mastodon.example",
+      scopes: "write:statuses profile",
+    };
   });
 
   it("revokes the token at the instance, then deletes it", async () => {
     const res = await disconnect();
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe("/settings?mastodon=disconnected");
-    expect(store.findApp).toHaveBeenCalledWith(INSTANCE, expect.stringMatching(CALLBACK));
+    expect(store.findApp).toHaveBeenCalledWith(
+      INSTANCE,
+      expect.stringMatching(CALLBACK),
+      "write:statuses profile",
+    );
     expect(client.revokeToken).toHaveBeenCalledWith(INSTANCE, { ...APP, token: "user-token" });
     expect(store.deleteConnection).toHaveBeenCalledWith("1");
   });

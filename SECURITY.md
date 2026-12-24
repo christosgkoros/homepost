@@ -47,7 +47,7 @@ A copy of the database on its own exposes none of the tokens.
 
 ## Mastodon
 
-- Connecting uses OAuth on your instance and asks for the **`write:statuses` scope only** ([`util/mastodon.js`](util/mastodon.js), [`routes/mastodon.js`](routes/mastodon.js)). The service can post statuses; it can't read your timeline, messages or followers.
+- Connecting uses OAuth on your instance and asks for the **`write:statuses` scope**, plus **`profile`** on instances that support it (Mastodon 4.3+) ([`util/mastodon.js`](util/mastodon.js), [`routes/mastodon.js`](routes/mastodon.js)). The service can post statuses and read your own profile, to show which account is connected; it can't read your timeline, messages or followers. On older instances it asks for `write:statuses` only and shows the instance instead of your handle.
 - **Disconnecting revokes the token** at your instance, then deletes it and the connection. Revoking is best effort: if the instance can't be reached, the token is still deleted here ([`routes/mastodon.js`](routes/mastodon.js), [`db/mastodon.js`](db/mastodon.js)).
 
 ## AI suggestions

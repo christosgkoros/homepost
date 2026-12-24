@@ -4,6 +4,7 @@
 // name are its additional authenticated data. App client secrets are plaintext by decision: they
 // belong to the service and grant no account access by themselves.
 const TOKEN_FIELD = "mastodon_token";
+const { SCOPE } = require("../util/mastodon");
 
 /**
  * @param {import("pg").Pool|null} pool
@@ -18,28 +19,31 @@ function createMastodonStore(pool, secrets = require("../util/secrets")) {
   const toApp = (row) => row && { clientId: row.client_id, clientSecret: row.client_secret };
 
   return {
-    async findApp(instance, redirectUri) {
+    // The app registered on this instance for this redirect URI and scopes
+    async findApp(instance, redirectUri, scopes = SCOPE) {
       const { rows } = await db().query(
-        "SELECT client_id, client_secret FROM mastodon_apps WHERE instance = $1 AND redirect_uri = $2",
-        [instance, redirectUri],
+        `SELECT client_id, client_secret FROM mastodon_apps
+         WHERE instance = $1 AND redirect_uri = $2 AND scopes = $3`,
+        [instance, redirectUri, scopes],
       );
       return toApp(rows[0]) || null;
     },
 
     // Returns the stored app; if another request saved one for this instance first, that one wins
-    async saveApp({ instance, redirectUri, clientId, clientSecret }) {
+    async saveApp({ instance, redirectUri, scopes = SCOPE, clientId, clientSecret }) {
       const { rows } = await db().query(
-        `INSERT INTO mastodon_apps (instance, redirect_uri, client_id, client_secret)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (instance, redirect_uri) DO NOTHING
+        `INSERT INTO mastodon_apps (instance, redirect_uri, scopes, client_id, client_secret)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (instance, redirect_uri, scopes) DO NOTHING
          RETURNING client_id, client_secret`,
-        [instance, redirectUri, clientId, clientSecret],
+        [instance, redirectUri, scopes, clientId, clientSecret],
       );
-      return toApp(rows[0]) || this.findApp(instance, redirectUri);
+      return toApp(rows[0]) || this.findApp(instance, redirectUri, scopes);
     },
 
-    // Saves the instance, handle and encrypted token together, replacing any earlier connection
-    async saveConnection(userId, { instance, handle, token }) {
+    // Saves the instance, handle, scopes and encrypted token together, replacing any earlier
+    // connection. handle is "" when the token has no profile scope to read it with.
+    async saveConnection(userId, { instance, handle, token, scopes = SCOPE }) {
       const sealed = await secrets.encryptSecret(userId, TOKEN_FIELD, token);
       await db().query(
         `WITH secret AS (
@@ -49,11 +53,11 @@ function createMastodonStore(pool, secrets = require("../util/secrets")) {
              SET iv = EXCLUDED.iv, ciphertext = EXCLUDED.ciphertext, tag = EXCLUDED.tag,
                  key_version = EXCLUDED.key_version, updated_at = now()
          )
-         INSERT INTO mastodon_connections (user_id, instance, account_handle)
-         VALUES ($1, $7, $8)
+         INSERT INTO mastodon_connections (user_id, instance, account_handle, scopes)
+         VALUES ($1, $7, $8, $9)
          ON CONFLICT (user_id) DO UPDATE
            SET instance = EXCLUDED.instance, account_handle = EXCLUDED.account_handle,
-               connected_at = now(), last_used_at = NULL`,
+               scopes = EXCLUDED.scopes, connected_at = now(), last_used_at = NULL`,
         [
           String(userId),
           TOKEN_FIELD,
@@ -63,19 +67,26 @@ function createMastodonStore(pool, secrets = require("../util/secrets")) {
           sealed.key_version,
           instance,
           handle,
+          scopes,
         ],
       );
     },
 
-    // { instance, handle, lastUsedAt } without the token, or null when the user has not connected
+    // { instance, handle, scopes, lastUsedAt } without the token, or null when not connected
     async getConnection(userId) {
       const { rows } = await db().query(
-        "SELECT instance, account_handle, last_used_at FROM mastodon_connections WHERE user_id = $1",
+        `SELECT instance, account_handle, scopes, last_used_at FROM mastodon_connections
+         WHERE user_id = $1`,
         [String(userId)],
       );
       const row = rows[0];
       return row
-        ? { instance: row.instance, handle: row.account_handle, lastUsedAt: row.last_used_at }
+        ? {
+            instance: row.instance,
+            handle: row.account_handle,
+            scopes: row.scopes,
+            lastUsedAt: row.last_used_at,
+          }
         : null;
     },
 

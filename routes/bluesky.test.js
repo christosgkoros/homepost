@@ -238,7 +238,7 @@ describe("the Bluesky section of /settings", () => {
     oauthSessions.set(`1:${DID}`, {});
     handles.set(`1:${DID}`, "alice.example.com");
     const html = await settingsPage();
-    expect(html).toContain("<strong>alice.example.com</strong>");
+    expect(html).toContain("Connected as <strong>alice.example.com</strong>");
     expect(html).not.toContain('name="handle"');
     expect(html).toMatch(
       /action="\/settings\/bluesky\/disconnect" method="POST"><input type="hidden" name="_csrf" value="[\w-]{43}"/,

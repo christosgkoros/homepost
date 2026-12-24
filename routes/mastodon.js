@@ -1,10 +1,12 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { createState, stateMatches } = require("../auth/github");
-const { normaliseInstance } = require("../util/mastodon");
+const { normaliseInstance, SCOPE } = require("../util/mastodon");
+const { rememberOutcome, repeatedOutcome } = require("../util/oauthCallback");
 const { limiters } = require("../util/rateLimit");
 
-// Connecting a Mastodon account from /settings, through OAuth with the write:statuses scope.
+// Connecting a Mastodon account from /settings, through OAuth with the write:statuses scope, plus
+// profile where the instance supports it (util/mastodon.js scopesFor).
 // app.locals.mastodonStore is db/mastodon.js and app.locals.mastodonClient is util/mastodon.js
 // (set in app.js, stubbed in tests). Tokens are never logged or put in the session; errors from
 // util/mastodon.js carry no bodies or tokens, so their messages are safe to log.
@@ -15,6 +17,7 @@ router.use(limiters.pages, isAuthenticated);
 const redirectUri = (req) => `${req.protocol}://${req.get("host")}/settings/mastodon/callback`;
 
 const back = (res, outcome) => res.redirect(`/settings?mastodon=${outcome}`);
+const DONE = "mastodonOAuthDone"; //the last callback's outcome, see util/oauthCallback.js
 
 // The form on /settings comes here first: what connecting grants, then Continue posts to
 // /connect below. It calls no instance, so it sits before the Mastodon rate limit.
@@ -29,7 +32,7 @@ router.get("/connect", (req, res) => {
     pageTitle: "Connect Mastodon",
     heading: `Connect Mastodon on ${new URL(instance).host}`,
     points: [
-      "Homepost will be able to post statuses, and nothing else.",
+      "Homepost will be able to post statuses and read your own profile, to show which account is connected. Nothing else.",
       "You can disconnect any time.",
     ],
     continueAction: "/settings/mastodon/connect",
@@ -49,14 +52,16 @@ router.post("/connect", async (req, res) => {
     return back(res, "instance");
   }
   let app;
+  let scopes;
   try {
-    app = await client.registerApp(instance, redirectUri(req));
+    scopes = await client.scopesFor(instance);
+    app = await client.registerApp(instance, redirectUri(req), scopes);
   } catch (err) {
     console.error(`Mastodon connect failed: ${err.message}`);
     return back(res, "failed");
   }
   const state = createState();
-  req.session.mastodonOAuth = { state, instance };
+  req.session.mastodonOAuth = { state, instance, scopes };
   req.session.save((err) => {
     if (err) {
       console.error(`Mastodon connect failed: ${err.message}`);
@@ -67,6 +72,7 @@ router.post("/connect", async (req, res) => {
         clientId: app.clientId,
         redirectUri: redirectUri(req),
         state,
+        scopes,
       }),
     );
   });
@@ -76,29 +82,37 @@ router.get("/callback", async (req, res) => {
   const { mastodonClient: client, mastodonStore: store } = req.app.locals;
   const pending = req.session.mastodonOAuth;
   delete req.session.mastodonOAuth; //each state is good for one callback only
-  if (!pending || !stateMatches(pending.state, req.query.state)) return back(res, "state");
-  if (req.query.error === "access_denied") return back(res, "denied");
-  if (req.query.error || typeof req.query.code !== "string") return back(res, "failed");
+  if (!pending || !stateMatches(pending.state, req.query.state)) {
+    return back(res, repeatedOutcome(req.session, DONE, req.query.state) || "state");
+  }
+  const finish = (outcome) => {
+    rememberOutcome(req.session, DONE, pending.state, outcome);
+    back(res, outcome);
+  };
+  if (req.query.error === "access_denied") return finish("denied");
+  if (req.query.error || typeof req.query.code !== "string") return finish("failed");
 
   const { instance } = pending;
+  const scopes = pending.scopes || SCOPE;
   let app;
   let token;
   try {
-    app = await client.registerApp(instance, redirectUri(req)); //the one stored at connect
+    app = await client.registerApp(instance, redirectUri(req), scopes); //the one stored at connect
     token = await client.exchangeCode(instance, {
       ...app,
       redirectUri: redirectUri(req),
       code: req.query.code,
+      scopes,
     });
-    const account = await client.verifyCredentials(instance, token);
-    await store.saveConnection(req.user.id, { instance, handle: account.handle, token });
+    const handle = await client.accountHandle(instance, token, scopes);
+    await store.saveConnection(req.user.id, { instance, handle, token, scopes });
   } catch (err) {
     console.error(`Mastodon connect failed: ${err.message}`);
     // Nothing was stored, so don't leave a working token behind at the instance either
     if (token) await client.revokeToken(instance, { ...app, token }).catch(() => {});
-    return back(res, "failed");
+    return finish("failed");
   }
-  back(res, "connected");
+  finish("connected");
 });
 
 // Revokes the signed-in user's token at their instance, best effort: a failure is logged (the
@@ -110,7 +124,7 @@ async function revokeMastodonToken(req) {
   if (!connection) return false;
   try {
     const token = await store.getToken(req.user.id);
-    const app = await store.findApp(connection.instance, redirectUri(req));
+    const app = await store.findApp(connection.instance, redirectUri(req), connection.scopes);
     if (token && app) await client.revokeToken(connection.instance, { ...app, token });
   } catch (err) {
     console.error(`Mastodon token revocation failed: ${err.message}`);

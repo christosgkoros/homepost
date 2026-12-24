@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMastodonClient, normaliseInstance, MastodonError, SCOPE } from "./mastodon.js";
+import {
+  createMastodonClient,
+  normaliseInstance,
+  MastodonError,
+  SCOPE,
+  PROFILE_SCOPES,
+} from "./mastodon.js";
 import safeFetch from "./safeFetch.js";
 
 const INSTANCE = "https://mastodon.example";
@@ -30,9 +36,12 @@ function memoryApps() {
   const rows = new Map();
   return {
     rows,
-    findApp: vi.fn(async (instance, redirectUri) => rows.get(`${instance} ${redirectUri}`) || null),
-    saveApp: vi.fn(async ({ instance, redirectUri, clientId, clientSecret }) => {
-      const id = `${instance} ${redirectUri}`;
+    findApp: vi.fn(
+      async (instance, redirectUri, scopes = SCOPE) =>
+        rows.get(`${instance} ${redirectUri} ${scopes}`) || null,
+    ),
+    saveApp: vi.fn(async ({ instance, redirectUri, scopes = SCOPE, clientId, clientSecret }) => {
+      const id = `${instance} ${redirectUri} ${scopes}`;
       if (!rows.has(id)) rows.set(id, { clientId, clientSecret });
       return rows.get(id);
     }),
@@ -110,6 +119,87 @@ describe("createMastodonClient", () => {
       scopes: "write:statuses",
     });
     expect(apps.saveApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for profile only where the instance's OAuth metadata lists it", async () => {
+    const metadata = (scopes) =>
+      fakeInstance({
+        "GET /.well-known/oauth-authorization-server": { json: { scopes_supported: scopes } },
+      }).fetch;
+    const withProfile = createMastodonClient({ fetch: metadata(["read", "profile", "write"]) });
+    expect(await withProfile.scopesFor(INSTANCE)).toBe("write:statuses profile");
+    expect(PROFILE_SCOPES).toBe("write:statuses profile");
+    const without = createMastodonClient({ fetch: metadata(["read", "write"]) });
+    expect(await without.scopesFor(INSTANCE)).toBe("write:statuses");
+    // Mastodon before 4.3 has no metadata document: 404
+    const old = createMastodonClient({ fetch: fakeInstance({}).fetch });
+    expect(await old.scopesFor(INSTANCE)).toBe("write:statuses");
+    const down = createMastodonClient({ fetch: vi.fn().mockRejectedValue(new Error("down")) });
+    expect(await down.scopesFor(INSTANCE)).toBe("write:statuses");
+  });
+
+  it("registers a separate app for each set of scopes, with those scopes", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /api/v1/apps": { json: { client_id: "cid", client_secret: "cs" } },
+    });
+    const apps = memoryApps();
+    const client = createMastodonClient({ fetch, apps });
+    await client.registerApp(INSTANCE, REDIRECT); //an app from before, write:statuses only
+    await client.registerApp(INSTANCE, REDIRECT, PROFILE_SCOPES);
+    await client.registerApp(INSTANCE, REDIRECT, PROFILE_SCOPES);
+    expect(calls.map((c) => c.form.scopes)).toEqual(["write:statuses", "write:statuses profile"]);
+    expect(apps.findApp).toHaveBeenLastCalledWith(INSTANCE, REDIRECT, PROFILE_SCOPES);
+  });
+
+  it("asks for the given scopes when authorizing and exchanging the code", async () => {
+    const { fetch, calls } = fakeInstance({
+      "POST /oauth/token": { json: { access_token: "user-token" } },
+    });
+    const client = createMastodonClient({ fetch });
+    const url = new URL(
+      client.authorizeUrl(INSTANCE, {
+        clientId: "cid",
+        redirectUri: REDIRECT,
+        state: "s",
+        scopes: PROFILE_SCOPES,
+      }),
+    );
+    expect(url.searchParams.get("scope")).toBe("write:statuses profile");
+    await client.exchangeCode(INSTANCE, {
+      clientId: "cid",
+      clientSecret: "cs",
+      redirectUri: REDIRECT,
+      code: "c",
+      scopes: PROFILE_SCOPES,
+    });
+    expect(calls[0].form.scope).toBe("write:statuses profile");
+  });
+
+  it("reads the handle with the profile scope, and only checks the token without it", async () => {
+    const { fetch, calls } = fakeInstance({
+      "GET /api/v1/accounts/verify_credentials": { json: { id: "42", username: "me" } },
+      "GET /api/v1/apps/verify_credentials": { json: { name: "Homepost" } },
+    });
+    const client = createMastodonClient({ fetch });
+    expect(await client.accountHandle(INSTANCE, "t", PROFILE_SCOPES)).toBe("@me@mastodon.example");
+    expect(await client.accountHandle(INSTANCE, "t", SCOPE)).toBe("");
+    expect(calls.map((c) => c.key)).toEqual([
+      "GET /api/v1/accounts/verify_credentials",
+      "GET /api/v1/apps/verify_credentials",
+    ]);
+    expect(calls[1].headers.authorization).toBe("Bearer t");
+  });
+
+  it("fails the token check without the body", async () => {
+    const { fetch } = fakeInstance({
+      "GET /api/v1/apps/verify_credentials": { status: 401, json: { error: "secret detail" } },
+    });
+    const err = await createMastodonClient({ fetch })
+      .accountHandle(INSTANCE, "t", SCOPE)
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(MastodonError);
+    expect(err.message).toBe("Mastodon token check failed: HTTP 401");
+    expect(err.message).not.toContain("secret detail");
   });
 
   it("registers separately per redirect URI", async () => {
