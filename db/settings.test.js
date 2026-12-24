@@ -45,6 +45,8 @@ describe("createSettings", () => {
         ai_model: "anthropic/claude-x",
         blog_description: null,
         generator: "jekyll",
+        image_dir: "assets/images",
+        image_url: null,
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -60,11 +62,15 @@ describe("createSettings", () => {
       aiModel: "anthropic/claude-x",
       blogDescription: null,
       generator: "jekyll",
+      imageDir: "assets/images",
+      imageUrl: null,
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
-    expect(pool.queries[0].sql).toMatch(/repo_last_used_at,\s+generator\s+FROM settings/);
+    expect(pool.queries[0].sql).toMatch(
+      /repo_last_used_at,\s+generator, image_dir, image_url\s+FROM settings/,
+    );
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 
@@ -103,12 +109,31 @@ describe("createSettings", () => {
     const pool = fakePool();
     const values = { contentDir: "posts", frontMatter: "yaml", urlTemplate: "", branch: "" };
     await createSettings(pool).savePublishing("1", { ...values, draft: true, generator: "hugo" });
-    await createSettings(pool).savePublishing("1", { ...values, pathTemplate: "{slug}.md" });
+    await createSettings(pool).savePublishing("1", {
+      ...values,
+      pathTemplate: "{slug}.md",
+      imageDir: "assets/images",
+      imageUrl: "/assets/images",
+    });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
-    expect(pool.queries[0].sql).toMatch(/path_template = \$7, generator = \$8 WHERE user_id = \$1/);
-    expect(pool.queries[0].params).toEqual(["1", "posts", "yaml", "", null, true, null, "hugo"]);
+    expect(pool.queries[0].sql).toMatch(
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10\s+WHERE user_id = \$1/,
+    );
+    expect(pool.queries[0].params).toEqual([
+      "1",
+      "posts",
+      "yaml",
+      "",
+      null,
+      true,
+      null,
+      "hugo",
+      null,
+      null,
+    ]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
     expect(pool.queries[1].params[7]).toBeNull();
+    expect(pool.queries[1].params.slice(8)).toEqual(["assets/images", "/assets/images"]);
   });
 
   it("saves the content folder picked on /setup/content", async () => {

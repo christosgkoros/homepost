@@ -43,6 +43,10 @@ describe("listMigrations", () => {
   it("includes the site generator migration", async () => {
     expect(await listMigrations()).toContain("009_generator.sql");
   });
+
+  it("includes the photo folder migration", async () => {
+    expect(await listMigrations()).toContain("010_image_settings.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -141,6 +145,8 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       content_dir: "content/notes",
       path_template: null,
       generator: null,
+      image_dir: null,
+      image_url: null,
       front_matter: "toml",
       draft: false,
       ai_model: null,

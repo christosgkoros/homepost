@@ -41,6 +41,30 @@ block content
       .field-meta
         span Use {yyyy}, {mm}, {dd} and {slug}; it must include {slug} and end in .md. Publishing the same title on the same day updates the same file.
 
+    .field
+      label(for="image_dir") Photo folder
+        span.optional optional
+      input#image_dir(type="text" name="image_dir" value=values.imageDir autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=defaultImageDir)
+      .field-meta
+        span Relative to the repository root. Photos go in a folder for each day inside it; leave empty for #{defaultImageDir}.
+
+    .field
+      label(for="image_url") Photo URL prefix
+        span.optional optional
+      input#image_url(type="text" name="image_url" value=values.imageUrl autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=defaultImageUrl)
+      .field-meta
+        span Where your site serves the photo folder, starting with /; leave empty for #{defaultImageUrl}.
+      if photoExample
+        .field-meta
+          span
+            | Today's photo would go to
+            |
+            code= photoExample.path
+            |  and be linked as
+            |
+            code= photoExample.src
+            | . With the page bundle layout, photos sit next to index.md instead.
+
     fieldset.field
       legend Front matter
       label.choice

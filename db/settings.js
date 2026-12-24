@@ -20,7 +20,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       const { rows } = await db().query(
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
-           generator
+           generator, image_dir, image_url
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -40,6 +40,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         blogDescription: row.blog_description,
         repoLastUsedAt: row.repo_last_used_at,
         generator: row.generator,
+        imageDir: row.image_dir,
+        imageUrl: row.image_url,
       };
     },
 
@@ -134,14 +136,25 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     },
 
     // Values from util/publishing.js parseSettingsForm; an empty branch means the default branch
-    // and an empty path template the default file layout
+    // and an empty path template, photo folder or photo URL prefix the default one
     async savePublishing(
       userId,
-      { contentDir, pathTemplate, frontMatter, urlTemplate, branch, draft, generator },
+      {
+        contentDir,
+        pathTemplate,
+        frontMatter,
+        urlTemplate,
+        branch,
+        draft,
+        generator,
+        imageDir,
+        imageUrl,
+      },
     ) {
       await db().query(
         `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
-           draft = $6, path_template = $7, generator = $8 WHERE user_id = $1`,
+           draft = $6, path_template = $7, generator = $8, image_dir = $9, image_url = $10
+         WHERE user_id = $1`,
         [
           userId,
           contentDir,
@@ -151,6 +164,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           draft,
           pathTemplate || null,
           generator || null,
+          imageDir || null,
+          imageUrl || null,
         ],
       );
     },

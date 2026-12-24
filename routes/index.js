@@ -7,6 +7,8 @@ const social = require("../util/social");
 const ai = require("../util/ai");
 const {
   DEFAULT_CONTENT_DIR,
+  DEFAULT_IMAGE_DIR,
+  DEFAULT_IMAGE_URL,
   GENERATORS,
   publishingSettings,
   parseSettingsForm,
@@ -14,6 +16,8 @@ const {
   pathLayouts,
   postUrl,
   suggestedContentDir,
+  imageDirError,
+  imageUrlError,
 } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
@@ -22,7 +26,7 @@ const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
 const { REPO_URL } = require("../util/version");
-const { MAX_IMAGES } = require("../util/images");
+const { MAX_IMAGES, imageLocation } = require("../util/images");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -410,6 +414,14 @@ const BLUESKY_NOTICES = {
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
+// Where today's first photo of a note called "My note" would go and how it would be linked,
+// outside a page bundle; undefined while either field is invalid. Empty fields mean the defaults.
+function photoExample({ imageDir, imageUrl }, date = new Date()) {
+  if (imageDirError(imageDir) || imageUrlError(imageUrl)) return undefined;
+  const options = { imageDir: imageDir || undefined, imageUrl: imageUrl || undefined };
+  return imageLocation("note.md", date, "my-note-1.jpg", options);
+}
+
 async function renderSettings(req, res, values, extra = {}) {
   const outcome = req.query.mastodon;
   const openrouterOutcome = req.query.openrouter;
@@ -419,6 +431,9 @@ async function renderSettings(req, res, values, extra = {}) {
     values: { ...values, contentDir },
     generators: GENERATORS,
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR),
+    photoExample: photoExample(values),
+    defaultImageDir: DEFAULT_IMAGE_DIR,
+    defaultImageUrl: DEFAULT_IMAGE_URL,
     mastodonConnection: req.mastodonConnection,
     mastodonError: Object.hasOwn(MASTODON_ERRORS, outcome) ? MASTODON_ERRORS[outcome] : undefined,
     mastodonNotice: Object.hasOwn(MASTODON_NOTICES, outcome)
@@ -435,10 +450,16 @@ async function renderSettings(req, res, values, extra = {}) {
   });
 }
 
-// A NULL folder isn't shown as saved: the choice suggests Hugo's content root
+// A NULL folder isn't shown as saved: the choice suggests Hugo's content root. NULL photo
+// settings are shown empty, with the defaults as placeholders.
 router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
-    const values = { ...publishingSettings(req.publishing, config), contentDir: undefined };
+    const values = {
+      ...publishingSettings(req.publishing, config),
+      contentDir: undefined,
+      imageDir: req.publishing.imageDir || "",
+      imageUrl: req.publishing.imageUrl || "",
+    };
     await renderSettings(req, res, values, { saved: "saved" in req.query });
   } catch (err) {
     next(err);

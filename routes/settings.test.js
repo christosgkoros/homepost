@@ -129,6 +129,8 @@ describe("/settings", () => {
         true,
         "{slug}/index.md",
         "hugo",
+        null,
+        null,
       ],
     ]);
 
@@ -140,8 +142,48 @@ describe("/settings", () => {
     const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
     expect(res.status).toBe(302);
     expect(updates).toEqual([
-      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo"],
+      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo", null, null],
     ]);
+  });
+
+  it("shows empty photo fields with the defaults and where today's photo would go", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain("Photo folder");
+    expect(res.text).toContain("Photo URL prefix");
+    expect(res.text).toMatch(/name="image_dir" value="" [^>]*placeholder="static\/images"/);
+    expect(res.text).toMatch(/name="image_url" value="" [^>]*placeholder="\/images"/);
+    expect(res.text).toMatch(
+      /<code>static\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code> and be linked as\s*<code>\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code>/,
+    );
+  });
+
+  it("shows the saved photo folder and prefix in the example", async () => {
+    settingsRow.image_dir = "assets/images";
+    settingsRow.image_url = "/myrepo/assets/images";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('name="image_dir" value="assets/images"');
+    expect(res.text).toContain('name="image_url" value="/myrepo/assets/images"');
+    expect(res.text).toMatch(/<code>assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code>/);
+    expect(res.text).toMatch(/<code>\/myrepo\/assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg/);
+  });
+
+  it("saves a photo folder and URL prefix", async () => {
+    const res = await save({ ...VALID, image_dir: "assets/images/", image_url: "/assets/images" });
+    expect(res.status).toBe(302);
+    expect(updates[0].slice(8)).toEqual(["assets/images", "/assets/images"]);
+  });
+
+  it("rejects an invalid photo folder or prefix, keeping what was typed, and saves nothing", async () => {
+    const res = await save({ ...VALID, image_dir: "/abs", image_url: "images" });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("The photo folder must be relative (no leading /).");
+    expect(res.text).toContain(
+      "The photo URL prefix must start with /, such as /images or /assets/images.",
+    );
+    expect(res.text).toContain('name="image_dir" value="/abs"');
+    expect(res.text).not.toContain("Today&#39;s photo would go to");
+    expect(res.text).not.toContain("Today's photo would go to");
+    expect(updates).toEqual([]);
   });
 
   it("offers the site choice first, with Hugo checked for a NULL generator", async () => {
