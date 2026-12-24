@@ -60,8 +60,9 @@ The production key is generated and stored in Secret Manager by the owner, not i
 | Command              | What it does                                            |
 | -------------------- | ------------------------------------------------------- |
 | `npm start`          | Dev server with reload (http://localhost:3000)          |
-| `npm run check`      | Formatting check, lint and tests (run this one)         |
+| `npm run check`      | Formatting check, lint, tests and audit (run this one)  |
 | `npm test`           | Tests with Vitest, with a coverage floor                |
+| `npm run audit`      | Fail on high or critical production advisories          |
 | `npm run test:watch` | Tests in watch mode                                     |
 | `npm run lint`       | ESLint                                                  |
 | `npm run format`     | Format everything with Prettier                         |
@@ -77,5 +78,11 @@ TEST_DATABASE_URL=postgres://notes:notes@localhost:5432/notes npm test
 
 `npm test` also enforces a coverage floor: it fails when line, branch, function or statement coverage drops below the `thresholds` in [`vitest.config.mjs`](../vitest.config.mjs).
 Raise those numbers when coverage goes up; never lower them.
+
+`npm run audit` ([`scripts/audit.mjs`](../scripts/audit.mjs)) runs `npm audit --omit=dev` and fails on any `high` or `critical` advisory in production dependencies that [`audit-allowlist.json`](../audit-allowlist.json) does not accept. It also fails when an allowance is past its `reviewBy` date, and when the npm registry can't be reached (it says so; rerun later). To accept an advisory you can't fix yet:
+
+1. Open a `task` issue that tracks the fix.
+2. Add `{ "ghsa": "GHSA-…", "package": "<name>", "reason": "<why, with the issue link>", "reviewBy": "<YYYY-MM-DD, at most 60 days out>" }` to `audit-allowlist.json`; the failing audit prints the GHSA id and package.
+3. When the date passes, fix the advisory or review it again and move the date.
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.
