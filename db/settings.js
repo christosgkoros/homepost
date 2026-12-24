@@ -197,8 +197,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
 
     // The /setup/content step (util/publishing.js parseSetupForm): the site type, its folder and
     // that type's defaults, whether detection found the site leaves out draft: true pages, and
-    // whether it found a Hexo site deployed with hexo deploy. A null post URL template keeps the
-    // saved one; branch and draft stay.
+    // whether it found a Hexo site deployed with hexo deploy. A null post URL template or tags key
+    // keeps the saved one (only Zola sets the tags key); branch and draft stay.
     async saveSetup(
       userId,
       {
@@ -212,12 +212,14 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         urlTemplate,
         siteSkipsDrafts,
         hexoDeploys,
+        tagsKey,
       },
     ) {
       await db().query(
         `UPDATE settings SET generator = $2, content_dir = $3, path_template = $4,
            front_matter = $5, image_dir = $6, image_url = $7, extra_front_matter = $8::jsonb,
-           url_template = COALESCE($9, url_template), site_skips_drafts = $10, hexo_deploys = $11
+           url_template = COALESCE($9, url_template), site_skips_drafts = $10, hexo_deploys = $11,
+           tags_key = COALESCE($12, tags_key)
          WHERE user_id = $1`,
         [
           userId,
@@ -231,6 +233,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           urlTemplate || null,
           Boolean(siteSkipsDrafts),
           Boolean(hexoDeploys),
+          tagsKey || null,
         ],
       );
     },

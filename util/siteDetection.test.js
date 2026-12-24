@@ -9,7 +9,45 @@ const {
   hexoConfigValues,
   hexoSuggestions,
   hexoDeploysWithGit,
+  zolaSuggestions,
 } = require("./siteDetection");
+
+describe("zolaSuggestions", () => {
+  it("finds a tags taxonomy inline or in [[taxonomies]] tables, at the top level only", () => {
+    const url = 'base_url = "https://z.example"\n';
+    const withTags = [
+      `${url}taxonomies = [{name="tags"}]`,
+      `${url}taxonomies = [ { name = 'tags' } ]`,
+      `${url}[[taxonomies]]\nname = "categories"\n[[taxonomies]]\nname = "tags"\nfeed = true\n`,
+    ];
+    for (const text of withTags) {
+      expect(zolaSuggestions(text)).toEqual({ urlTemplate: "https://z.example/blog/{slug}/" });
+    }
+    const withoutTags = [
+      `${url}taxonomies = [{ name = "categories" }]`,
+      `${url}# taxonomies = [{ name = "tags" }]`,
+      `${url}taxonomies = []\n[extra]\nmenu = [{ name = "tags" }]`,
+      `${url}[[taxonomies]]\nname = "categories"\n[extra]\nname = "tags"\n`,
+    ];
+    for (const text of withoutTags) expect(zolaSuggestions(text).zolaNoTags).toBe(true);
+  });
+
+  it("pre-fills the post URL only from an https base_url the validators accept", () => {
+    const tags = '\ntaxonomies = [{ name = "tags" }]';
+    expect(zolaSuggestions(`base_url = "http://z.example"${tags}`)).toEqual({});
+    expect(zolaSuggestions(`base_url = "https://z.example/a b"${tags}`)).toEqual({});
+    expect(zolaSuggestions(`base_url = "https://z.example/{x}"${tags}`)).toEqual({});
+    // base_url in a table isn't the site's
+    expect(zolaSuggestions(`[extra]\nbase_url = "https://z.example"${tags}`)).toEqual({
+      zolaNoTags: true,
+    });
+    expect(zolaSuggestions(`base_url = 'https://z.example/b/'${tags}`)).toEqual({
+      urlTemplate: "https://z.example/b/blog/{slug}/",
+    });
+    // An unreadable config suggests nothing, not "no tags"
+    expect(zolaSuggestions(null)).toEqual({});
+  });
+});
 
 // A repo root: { name: text }, or { name: { size, text, fail } } for big or failing files
 function reader(files) {
@@ -203,7 +241,6 @@ describe("detectSite", () => {
     ["docusaurus.config.js", "docusaurus"],
     ["docusaurus.config.ts", "docusaurus"],
     ["pelicanconf.py", "pelican"],
-    ["zola.toml", "zola"],
   ])("detects %s as %s", async (name, detected) => {
     expect(await detectSite(reader({ [name]: "x" }))).toEqual({ generator: "other", detected });
   });
@@ -219,9 +256,45 @@ describe("detectSite", () => {
     expect(await detectSite(dev)).toEqual({ generator: "other", detected });
   });
 
+  it("detects Zola from zola.toml, with the post URL and tags taxonomy read from it", async () => {
+    const tagged =
+      'base_url = "https://z.example/"\ntaxonomies = [{ name = "tags", feed = true }]\n';
+    expect(await detectSite(reader({ "zola.toml": tagged }))).toEqual({
+      generator: "zola",
+      detected: "zola",
+      urlTemplate: "https://z.example/blog/{slug}/",
+    });
+    // No base_url and no taxonomies: nothing to pre-fill, and no tags
+    expect(await detectSite(reader({ "zola.toml": "x" }))).toEqual({
+      generator: "zola",
+      detected: "zola",
+      zolaNoTags: true,
+    });
+  });
+
   it("detects Zola from a root config.toml with base_url, and Hugo with baseURL", async () => {
     const zola = reader({ "config.toml": 'base_url = "https://z.example"\n[taxonomies]\n' });
-    expect(await detectSite(zola)).toEqual({ generator: "other", detected: "zola" });
+    expect(await detectSite(zola)).toEqual({
+      generator: "zola",
+      detected: "zola",
+      urlTemplate: "https://z.example/blog/{slug}/",
+      zolaNoTags: true,
+    });
+    const tagged = reader({
+      "config.toml": `base_url = "https://z.example/site"
+taxonomies = [
+  { name = "categories" },
+  { name = "tags", paginate_by = 10 },
+]
+
+[markdown]
+`,
+    });
+    expect(await detectSite(tagged)).toEqual({
+      generator: "zola",
+      detected: "zola",
+      urlTemplate: "https://z.example/site/blog/{slug}/",
+    });
     expect(await detectSite(reader({ "config.toml": 'baseURL = "/"' }))).toEqual(HUGO);
     expect(await detectSite(reader({ "config.yaml": "base_url: x" }))).toEqual(NONE);
   });

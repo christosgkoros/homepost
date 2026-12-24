@@ -58,6 +58,10 @@ describe("listMigrations", () => {
   it("includes the Hexo generator migration", async () => {
     expect(await listMigrations()).toContain("016_hexo_generator.sql");
   });
+
+  it("includes the Zola generator migration", async () => {
+    expect(await listMigrations()).toContain("017_zola_generator.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -189,6 +193,7 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       "UPDATE settings SET generator = 'hexo', hexo_deploys = true WHERE user_id = $1",
       [user.id],
     );
+    await pool.query("UPDATE settings SET generator = 'zola' WHERE user_id = $1", [user.id]);
     const {
       rows: [checks],
     } = await pool.query(

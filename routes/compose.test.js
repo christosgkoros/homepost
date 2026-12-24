@@ -602,6 +602,28 @@ describe("photos", () => {
     }
   });
 
+  it("publishes a Zola note to content/blog with its tags under [taxonomies]", async () => {
+    const { GENERATOR_DEFAULTS } = require("../util/publishing");
+    row = { ...row, generator: "zola", ...GENERATOR_DEFAULTS.zola, draft: false };
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 8, 30) });
+    try {
+      const { res, commit } = await publishPhotos([[1, JPEG, "Gate"]], {
+        title: "Squeaky gate fixed",
+        note: "Oiled it.",
+        tags: "home diy",
+      });
+      expect(res.text).toContain("<h1>Published</h1>");
+      const [note, photo] = commit.mock.calls[0][0];
+      expect(note.path).toBe("content/blog/squeaky-gate-fixed.md");
+      expect(note.content).toMatch(/^\+\+\+\ntitle = "Squeaky gate fixed"\ndate = \S+Z\n/);
+      expect(note.content).toContain('draft = false\n[taxonomies]\ntags = ["home","diy"]\n+++\n');
+      expect(photo.path).toBe("static/images/2026/05/12/squeaky-gate-fixed-1.jpg");
+      expect(note.content).toContain("![Gate](/images/2026/05/12/squeaky-gate-fixed-1.jpg)");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("commits each photo where the body references its slot, and posts the text without them", async () => {
     const github = require("../util/github");
     const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});

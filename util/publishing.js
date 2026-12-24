@@ -7,9 +7,10 @@ const GENERATORS = [
   { value: "jekyll", label: "Jekyll" },
   { value: "eleventy", label: "Eleventy (Build Awesome)" },
   { value: "hexo", label: "Hexo" },
+  { value: "zola", label: "Zola" },
   { value: "other", label: "Other Markdown site" },
 ];
-const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy, Hexo or Other Markdown site.";
+const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.";
 const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
@@ -87,6 +88,19 @@ const GENERATOR_DEFAULTS = {
     dateKey: "date",
     tagsKey: "tags",
   },
+  // Zola's (getzola.org/documentation/content): a section is a folder under content/ with an
+  // _index.md, front matter is TOML (or YAML, since Zola 0.17), and static/ is copied to the site
+  // root. util/hugo.js formatOutput writes its [taxonomies] and [extra] tables.
+  zola: {
+    contentDir: "content/blog",
+    pathTemplate: "{slug}.md",
+    frontMatter: "toml",
+    imageDir: "static/images",
+    imageUrl: "/images",
+    extraFrontMatter: [],
+    dateKey: "date",
+    tagsKey: "tags",
+  },
   other: HUGO_DEFAULTS,
 };
 const defaultsFor = (generator) => GENERATOR_DEFAULTS[isGenerator(generator) ? generator : "hugo"];
@@ -125,14 +139,14 @@ function defaultUrlTemplate(host) {
   return host ? `${host.replace(/\/+$/, "")}/notes/{yyyy}/{mm}/{dd}/{slug}/` : "";
 }
 
-// Hugo keeps draft = true off the site, and Jekyll and Hexo published: false (see util/hugo.js
+// Hugo and Zola keep draft = true off the site, and Jekyll and Hexo published: false (see util/hugo.js
 // draftLine; Hexo's front matter docs list published, and it leaves out unpublished posts).
 // Eleventy has no drafts of its own: only a site that leaves out draft: true pages, as
 // eleventy-base-blog's drafts preprocessor does, gets them (siteSkipsDrafts). Other sites would
 // publish the file anyway, so they get no draft choice and every note is published.
 function supportsDrafts(generator, siteSkipsDrafts = false) {
   if (generator === "eleventy") return Boolean(siteSkipsDrafts);
-  return generator === "hugo" || generator === "jekyll" || generator === "hexo";
+  return ["hugo", "jekyll", "hexo", "zola"].includes(generator);
 }
 
 // The saved row (db/settings.js get) with defaults filled in. A NULL template means the
@@ -432,10 +446,10 @@ function suggestedContentDir(current) {
 }
 
 // The /setup/content form: the site type, its content folder, and for Jekyll the photo URL
-// prefix and post URL template read from its _config.yml, for Hexo the post URL template
-// (hidden fields, so validated again):
+// prefix and post URL template read from its _config.yml, for Hexo and Zola the post URL template,
+// and for Zola whether its config lacks a tags taxonomy (hidden fields, so validated again):
 // { values, errors }. values hold the generator's defaults for the rest, for db/settings.js
-// saveSetup; a null urlTemplate means keep the saved one. A folder that is some generator's
+// saveSetup; a null urlTemplate or tagsKey means keep the saved one. A folder that is some generator's
 // default follows the chosen generator, so switching site type moves content to _posts.
 function parseSetupForm(body) {
   const generator = formText(body, "generator");
@@ -444,8 +458,9 @@ function parseSetupForm(body) {
   const isDefault = GENERATORS.some((g) => defaultsFor(g.value).contentDir === typed);
   const jekyll = generator === "jekyll";
   const hexo = generator === "hexo";
+  const zola = generator === "zola";
   const imageUrl = jekyll ? trimTrailingSlashes(formText(body, "image_url")) : "";
-  const urlTemplate = jekyll || hexo ? formText(body, "url_template") : "";
+  const urlTemplate = jekyll || hexo || zola ? formText(body, "url_template") : "";
   const values = {
     generator,
     contentDir: isDefault ? defaults.contentDir : typed,
@@ -459,6 +474,9 @@ function parseSetupForm(body) {
     siteSkipsDrafts: generator === "eleventy" && body?.site_skips_drafts === "on",
     // From detection (util/siteDetection.js hexoDeploys), for Hexo only
     hexoDeploys: hexo && body?.hexo_deploys === "on",
+    // From detection (util/siteDetection.js zolaSuggestions): Zola fails to build a page whose
+    // tags taxonomy the config doesn't define, so such a site gets no tags
+    tagsKey: zola ? (body?.zola_no_tags === "on" ? "none" : "tags") : null,
   };
   const errors = [
     isGenerator(generator) ? null : CHOOSE_GENERATOR,

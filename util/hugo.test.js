@@ -455,6 +455,88 @@ A note
   });
 });
 
+describe("formatOutput for Zola", () => {
+  it("writes the tags in a [taxonomies] table and a bare RFC 3339 date in TOML", () => {
+    expect(formatOutput(note, false, "toml", "zola")).toBe(`+++
+title = "Hello world"
+date = 2026-01-05T09:03:00Z
+draft = false
+[taxonomies]
+tags = ["hugo","notes"]
++++
+A note
+`);
+  });
+
+  it("writes draft = true at the top level for a draft", () => {
+    const output = formatOutput(note, true, "toml", "zola");
+    expect(output).toContain("\ndraft = true\n[taxonomies]\n");
+  });
+
+  it("puts extra front matter, and date and description keys Zola doesn't know, under [extra]", () => {
+    const extra = [
+      { key: "toc", value: true },
+      { key: "author", value: 'Mona "M"' },
+      { key: "series", value: ["a", "b"] },
+    ];
+    const text = { ...note, note: "First sentence. Second one." };
+    expect(
+      formatOutput(text, false, "toml", "zola", extra, {
+        dateKey: "pubDate",
+        descriptionKey: "summary",
+      }),
+    ).toBe(`+++
+title = "Hello world"
+draft = false
+[taxonomies]
+tags = ["hugo","notes"]
+[extra]
+summary = "First sentence."
+pubDate = 2026-01-05T09:03:00Z
+toc = true
+author = "Mona \\"M\\""
+series = ["a","b"]
++++
+First sentence. Second one.
+`);
+    // description and date are Zola's own keys, so they stay at the top level
+    const own = formatOutput(text, false, "toml", "zola", [], { descriptionKey: "description" });
+    expect(own).toContain('title = "Hello world"\ndescription = "First sentence."\ndate = ');
+    expect(own).not.toContain("[extra]");
+  });
+
+  it("writes an untitled note, or one without tags, with no title line or [taxonomies] table", () => {
+    expect(formatOutput({ ...note, title: "", tags: "" }, false, "toml", "zola")).toBe(`+++
+date = 2026-01-05T09:03:00Z
+draft = false
++++
+A note
+`);
+    // The tags key none writes no tags, for a site that defines no tags taxonomy
+    const none = formatOutput(note, false, "toml", "zola", [], { tagsKey: "none" });
+    expect(none).not.toContain("taxonomies");
+    expect(none).not.toContain("hugo");
+    // Another tags key names another taxonomy
+    const categories = formatOutput(note, false, "toml", "zola", [], { tagsKey: "categories" });
+    expect(categories).toContain('[taxonomies]\ncategories = ["hugo","notes"]\n');
+  });
+
+  it("writes the YAML equivalent: taxonomies and extra mappings", () => {
+    const extra = [{ key: "toc", value: true }];
+    expect(formatOutput(note, true, "yaml", "zola", extra)).toBe(`---
+title: "Hello world"
+date: "2026-01-05T09:03:00Z"
+draft: true
+taxonomies:
+  tags: ["hugo", "notes"]
+extra:
+  toc: true
+---
+A note
+`);
+  });
+});
+
 describe("publishNote", () => {
   const toml = { contentDir: "content/notes", frontMatter: "toml", draft: false };
 

@@ -277,12 +277,64 @@ describe("where notes go", () => {
       urlTemplate: "https://h.example/{yyyy}/{mm}/{dd}/{slug}/",
       siteSkipsDrafts: false,
       hexoDeploys: true,
+      tagsKey: null,
     });
     await request(app)
       .post("/setup/content")
       .type("form")
       .send({ generator: "hugo", content_dir: "content", hexo_deploys: "on" });
     expect(settings.saveSetup.mock.calls[1][1].hexoDeploys).toBe(false);
+  });
+
+  it("selects Zola with content/blog and the post URL from config.toml, without the Other notice", async () => {
+    const repoReader = stubReader({
+      "config.toml": 'base_url = "https://z.example"\ntaxonomies = [{ name = "tags" }]\n',
+    });
+    const { app } = buildApp({ settings: picked(), repoReader });
+    const res = await request(app).get("/setup/content");
+    expect(checked(res.text)).toBe("zola");
+    expect(res.text).toMatch(/name="content_dir" value="content\/blog"/);
+    expect(res.text).toContain('name="url_template" value="https://z.example/blog/{slug}/"');
+    expect(res.text).toContain("From your Zola config: Post links will look like");
+    expect(res.text).toContain("needs an _index.md section file");
+    expect(res.text).not.toContain("This looks like");
+    expect(res.text).not.toContain('role="alert"');
+    expect(res.text).not.toContain('name="zola_no_tags"');
+  });
+
+  it("says why a Zola site with no tags taxonomy gets no tags, and saves the tags key none", async () => {
+    const repoReader = stubReader({ "zola.toml": 'base_url = "https://z.example"\n' });
+    const settings = picked();
+    const { app } = buildApp({ settings, repoReader });
+    const page = await request(app).get("/setup/content");
+    expect(page.text).toContain('role="alert"');
+    expect(page.text).toContain("Your Zola config defines no tags taxonomy");
+    expect(page.text).toContain('<input type="hidden" name="zola_no_tags" value="on">');
+
+    await request(app).post("/setup/content").type("form").send({
+      generator: "zola",
+      content_dir: "content",
+      url_template: "https://z.example/blog/{slug}/",
+      zola_no_tags: "on",
+    });
+    expect(settings.saveSetup.mock.calls[0][1]).toEqual({
+      generator: "zola",
+      contentDir: "content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "toml",
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+      urlTemplate: "https://z.example/blog/{slug}/",
+      siteSkipsDrafts: false,
+      hexoDeploys: false,
+      tagsKey: "none",
+    });
+    await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "zola", content_dir: "content/blog" });
+    expect(settings.saveSetup.mock.calls[1][1].tagsKey).toBe("tags");
   });
 
   it("selects Eleventy with content/blog for an Eleventy repo, without the Other notice", async () => {
@@ -315,6 +367,7 @@ describe("where notes go", () => {
       urlTemplate: null,
       siteSkipsDrafts: false,
       hexoDeploys: false,
+      tagsKey: null,
     });
   });
 
@@ -389,6 +442,7 @@ describe("where notes go", () => {
       urlTemplate: null,
       siteSkipsDrafts: false,
       hexoDeploys: false,
+      tagsKey: null,
     });
     expect((await request(app).get("/")).status).toBe(200);
   });
@@ -414,6 +468,7 @@ describe("where notes go", () => {
       urlTemplate: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
       siteSkipsDrafts: false,
       hexoDeploys: false,
+      tagsKey: null,
     });
     // Lands in the composer ready to publish
     expect((await request(app).get("/")).status).toBe(200);
@@ -444,7 +499,7 @@ describe("where notes go", () => {
     [{ generator: "hugo", content_dir: "/etc" }, "must be relative"],
     [
       { generator: "astro", content_dir: "content" },
-      "Choose Hugo, Jekyll, Eleventy, Hexo or Other",
+      "Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other",
     ],
     [
       { generator: "jekyll", content_dir: "_posts", image_url: "/a/../b" },
