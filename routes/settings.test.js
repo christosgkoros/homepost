@@ -10,6 +10,8 @@ const request = require("supertest");
 const config = require("../config");
 config.express_session_secret = "test-secret";
 config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connected: query is stubbed
+//Bluesky off: with a key, /settings would query bluesky_connections, which isn't stubbed here
+config.bluesky_oauth_private_key = "";
 const { getPool } = require("../db/pool");
 const app = require("../app");
 

@@ -78,6 +78,8 @@ npm run db:up
 TEST_DATABASE_URL=postgres://notes:notes@localhost:5432/notes npm test
 ```
 
+The tests never read `.env` (`config.js` skips it under Vitest), so they give the same result on any machine; pass variables such as `TEST_DATABASE_URL` on the command line as above.
+
 `npm test` also enforces a coverage floor: it fails when line, branch, function or statement coverage drops below the `thresholds` in [`vitest.config.mjs`](../vitest.config.mjs).
 Raise those numbers when coverage goes up; never lower them.
 
