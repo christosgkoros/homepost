@@ -189,6 +189,37 @@ function chosenPhotos(req, text) {
   });
 }
 
+// Fills whichever of data's title and tags is empty with the user's OpenRouter key (hasRepo has
+// set res.locals.aiEnabled). Resolves to { data, suggested } or, with a writer-facing message,
+// { status, error }. Only the error's message is logged or returned, never the response.
+async function suggestTitleAndTags(req, res, data) {
+  // Without AI nothing is sent anywhere
+  if (!res.locals.aiEnabled) {
+    return { status: 409, error: "Connect OpenRouter in Settings to get suggestions" };
+  }
+  if (data.title && data.tags) return { data, suggested: false };
+  try {
+    const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
+    const { aiModel: model, blogDescription } = req.publishing;
+    const filled = await ai.populateWithAI(data, { apiKey, model, blogDescription });
+    if (apiKey) {
+      await recordUse("OpenRouter", () => req.app.locals.settings.markOpenRouterUsed(req.user.id));
+    }
+    return { data: filled, suggested: true };
+  } catch (error) {
+    const message = ai.errorMessage(error);
+    console.error(`AI suggestion failed: ${message}`);
+    return { status: 502, error: `Could not generate title/tags: ${message}` };
+  }
+}
+
+// The composer's script asks here so the page, and the photos in it, stay as they are. It takes
+// JSON or a urlencoded form; a multipart body (photos) is refused unread, before hasRepo.
+function noMultipart(req, res, next) {
+  if (!req.is("multipart/form-data")) return next();
+  res.status(415).json({ error: "Send the body, title and tags without photos." });
+}
+
 router.get("/login", limiters.signIn, function (req, res) {
   if (req.isAuthenticated()) {
     return res.redirect("/");
@@ -250,29 +281,9 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   if (data.note === "") {
     res.render("index", data);
   } else if (req.body.action === "suggest") {
-    // Without AI nothing is sent anywhere
-    if (!res.locals.aiEnabled) {
-      return res.render("index", {
-        ...data,
-        error: "Connect OpenRouter in Settings to get suggestions",
-      });
-    }
-    if (data.title && data.tags) return res.render("index", data);
-    try {
-      const apiKey = await req.app.locals.settings.getOpenRouterKey(req.user.id);
-      const { aiModel: model, blogDescription } = req.publishing;
-      const autoFilledData = await ai.populateWithAI(data, { apiKey, model, blogDescription });
-      if (apiKey) {
-        await recordUse("OpenRouter", () =>
-          req.app.locals.settings.markOpenRouterUsed(req.user.id),
-        );
-      }
-      res.render("index", { ...autoFilledData, suggested: true });
-    } catch (error) {
-      const message = ai.errorMessage(error);
-      console.error(`AI suggestion failed: ${message}`);
-      res.render("index", { ...data, error: `Could not generate title/tags: ${message}` });
-    }
+    // Without JavaScript: the page is rendered again, so chosen photos are lost (photosLost)
+    const { data: filled, error, suggested } = await suggestTitleAndTags(req, res, data);
+    res.render("index", error ? { ...data, error } : { ...filled, suggested });
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
     const draft = res.locals.draft;
@@ -308,6 +319,28 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     });
   }
 });
+
+// Suggest from the composer's script: { note, title, tags } in, { title, tags } or { error } out
+router.post(
+  "/suggest",
+  limiters.pages,
+  isAuthenticated,
+  limiters.publish,
+  noMultipart,
+  hasRepo,
+  async (req, res) => {
+    const text = (name) => (typeof req.body?.[name] === "string" ? req.body[name] : "");
+    const data = {
+      title: text("title").trim() ? text("title") : "",
+      note: text("note"),
+      tags: text("tags").trim() ? text("tags") : "",
+    };
+    if (data.note === "") return res.status(400).json({ error: "Write the body first." });
+    const { data: filled, status, error } = await suggestTitleAndTags(req, res, data);
+    if (error) return res.status(status).json({ error });
+    res.json({ title: filled.title, tags: filled.tags });
+  },
+);
 
 // Settings need the row /setup creates, but not a repo: they can be edited while reconnecting
 async function hasSettings(req, res, next) {

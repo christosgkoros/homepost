@@ -5,12 +5,13 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Write
+      //- composer.js puts the suggestions hint here when it suggests without reloading
       if suggested
-        p.muted Review the suggestions, edit anything you like, then publish.
+        p.muted(data-hint) Review the suggestions, edit anything you like, then publish.
       else if aiEnabled
-        p.muted Title and tags are optional. AI can suggest the ones you leave empty.
+        p.muted(data-hint) Title and tags are optional. AI can suggest the ones you leave empty.
       else
-        p.muted Title and tags are optional.
+        p.muted(data-hint) Title and tags are optional.
 
     if reconnectUrl
       .alert(role="alert")
@@ -19,8 +20,8 @@ block content
         a(href=reconnectUrl) Reconnect your repository
         | .
 
-    if error
-      .alert(role="alert")= error
+    //- Always there, hidden when empty, so composer.js can show a suggestion error in it
+    .alert(role="alert" data-error hidden=!error)= error
 
     .field
       label(for="note") Body
@@ -45,13 +46,13 @@ block content
     .field-row
       .field
         label(for="title") Title
-          if suggested
-            span.badge AI
+          if suggested || aiEnabled
+            span.badge(data-ai-badge="title" hidden=!suggested) AI
         input#title(type="text" name="title" value=title placeholder="Optional" autocomplete="off")
       .field
         label(for="tags") Tags
-          if suggested
-            span.badge AI
+          if suggested || aiEnabled
+            span.badge(data-ai-badge="tags" hidden=!suggested) AI
         input#tags(type="text" name="tags" value=tags placeholder="Optional, separated by spaces" autocomplete="off" autocapitalize="none")
         .chips(data-chips aria-hidden="true")
 

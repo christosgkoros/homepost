@@ -116,7 +116,7 @@ function textarea(value) {
 
 function composer(
   counterData = [],
-  { ai = false, photos = [], fieldset = null, globals = {}, note = "" } = {},
+  { ai = false, photos = [], fieldset = null, globals = {}, note = "", extra = {} } = {},
 ) {
   const els = {
     "#note": textarea(note),
@@ -125,6 +125,7 @@ function composer(
     "[data-publish]": button("Publish"),
     "[data-count]": element(),
     "[data-chips]": element(),
+    ...extra,
   };
   if (ai) els["[data-suggest]"] = button("Suggest title & tags");
   if (fieldset) els["[data-photos]"] = fieldset;
@@ -165,6 +166,9 @@ function composer(
     form,
     window,
     note: els["#note"],
+    title: els["#title"],
+    tags: els["#tags"],
+    chips: els["[data-chips]"],
     publish: els["[data-publish]"],
     suggest: els["[data-suggest]"],
     count: els["[data-count]"],
@@ -216,6 +220,164 @@ describe("composer actions", () => {
     const c = composer([], { ai: true });
     c.form.listeners.keydown({ key: "Enter", metaKey: true });
     expect(c.submitted).toEqual([c.publish]);
+  });
+});
+
+describe("composer Suggest without reloading", () => {
+  // A fetch that records its request and answers with status and body (JSON unless type is given)
+  function fakeFetch(status, body, type = "application/json; charset=utf-8") {
+    const calls = [];
+    const fetch = (url, init) => {
+      calls.push({ url, init, body: JSON.parse(init.body) });
+      return Promise.resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: (name) => (name.toLowerCase() === "content-type" ? type : null) },
+        json: () => Promise.resolve(body),
+      });
+    };
+    return { fetch, calls };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function setup(fetch, { title = "", tags = "" } = {}) {
+    const slots = [1, 2].map(photoSlot);
+    const fieldset = photosFieldset();
+    const alert = element({ hidden: true });
+    const hint = element({ textContent: "Title and tags are optional." });
+    const badges = { title: element({ hidden: true }), tags: element({ hidden: true }) };
+    const chipsSeen = [];
+    const chips = element({ replaceChildren: (...kids) => chipsSeen.push(kids.length) });
+    const c = composer([], {
+      ai: true,
+      photos: slots,
+      fieldset,
+      note: "Beach day.",
+      extra: {
+        'input[name="_csrf"]': element({ value: "csrf-token" }),
+        "[data-error]": alert,
+        "[data-hint]": hint,
+        '[data-ai-badge="title"]': badges.title,
+        '[data-ai-badge="tags"]': badges.tags,
+        "[data-chips]": chips,
+      },
+      globals: { DataTransfer: FakeDataTransfer, URL: fakeURL(), fetch },
+    });
+    c.title.value = title;
+    c.tags.value = tags;
+    // Two photos with alt text, as the writer chose them
+    fieldset.parts["[data-photo-picker]"].files = [
+      { name: "a.jpg", size: 1 },
+      { name: "b.jpg", size: 1 },
+    ];
+    fieldset.parts["[data-photo-picker]"].listeners.change();
+    slots.forEach((slot, i) => {
+      slot.parts["[data-photo-alt]"].value = `Photo ${i + 1}`;
+      slot.parts["[data-photo-alt]"].listeners.input();
+    });
+    return { ...c, slots, alert, hint, badges, chipsSeen };
+  }
+
+  const files = (slots) => slots.map((slot) => slot.parts["[data-photo-file]"].files[0].name);
+  const alts = (slots) => slots.map((slot) => slot.parts["[data-photo-alt]"].value);
+
+  it("sends body, title and tags as JSON with the CSRF token, and fills the empty fields", async () => {
+    const { fetch, calls } = fakeFetch(200, { title: "Beach", tags: "sea sun" });
+    const c = setup(fetch);
+    const body = c.note.value;
+
+    expect(c.submit(c.suggest)).toBe(true); //the page isn't submitted
+    expect(c.suggest.label.textContent).toBe("Thinking…");
+    expect(c.suggest.classList.contains("is-busy")).toBe(true);
+    expect(c.submit(c.publish)).toBe(true); //still busy
+    await settle();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("/suggest");
+    expect(calls[0].init.method).toBe("POST");
+    expect(calls[0].init.headers["X-CSRF-Token"]).toBe("csrf-token");
+    expect(calls[0].init.headers["Content-Type"]).toBe("application/json");
+    expect(calls[0].body).toEqual({ note: body, title: "", tags: "" });
+
+    expect(c.title.value).toBe("Beach");
+    expect(c.tags.value).toBe("sea sun");
+    expect(c.badges.title.hidden).toBe(false);
+    expect(c.badges.tags.hidden).toBe(false);
+    expect(c.chipsSeen.at(-1)).toBe(2);
+    expect(c.hint.textContent).toBe(
+      "Review the suggestions, edit anything you like, then publish.",
+    );
+    expect(c.suggest.disabled).toBe(true); //both are filled now
+    expect(c.suggest.label.textContent).toBe("Suggest title & tags");
+    expect(c.suggest.classList.contains("is-busy")).toBe(false);
+    expect(c.alert.hidden).toBe(true);
+
+    // The photos, their alt text and the body are as they were
+    expect(files(c.slots)).toEqual(["a.jpg", "b.jpg"]);
+    expect(alts(c.slots)).toEqual(["Photo 1", "Photo 2"]);
+    expect(c.note.value).toBe(body);
+    expect(c.submitted).toEqual([]);
+  });
+
+  it("fills only the field that is still empty", async () => {
+    const { fetch, calls } = fakeFetch(200, { title: "Mine", tags: "sea" });
+    const c = setup(fetch, { title: "Mine" });
+    c.submit(c.suggest);
+    // Typed while the suggestion was on its way
+    c.tags.value = "typed";
+    await settle();
+    expect(calls[0].body.title).toBe("Mine");
+    expect(c.title.value).toBe("Mine");
+    expect(c.tags.value).toBe("typed");
+    expect(c.badges.title.hidden).toBe(true);
+    expect(c.badges.tags.hidden).toBe(true);
+  });
+
+  it("shows the server's error in the alert and leaves the form as it was", async () => {
+    const message = "Could not generate title/tags: No credits";
+    const c = setup(fakeFetch(502, { error: message }).fetch);
+    c.submit(c.suggest);
+    await settle();
+    expect(c.alert.textContent).toBe(message);
+    expect(c.alert.hidden).toBe(false);
+    expect(c.title.value).toBe("");
+    expect(c.tags.value).toBe("");
+    expect(c.badges.title.hidden).toBe(true);
+    expect(c.hint.textContent).toBe("Title and tags are optional.");
+    expect(files(c.slots)).toEqual(["a.jpg", "b.jpg"]);
+    expect(alts(c.slots)).toEqual(["Photo 1", "Photo 2"]);
+    expect(c.suggest.label.textContent).toBe("Suggest title & tags");
+
+    // A second try clears the error first
+    c.submit(c.suggest);
+    expect(c.alert.hidden).toBe(true);
+  });
+
+  it("says to reload on a page that isn't JSON (signed out, an expired form)", async () => {
+    const c = setup(fakeFetch(200, null, "text/html").fetch);
+    c.submit(c.suggest);
+    await settle();
+    expect(c.alert.textContent).toBe("Couldn't get suggestions. Reload the page and try again.");
+    expect(c.title.value).toBe("");
+  });
+
+  it("says so when the request doesn't get through", async () => {
+    const c = setup(() => Promise.reject(new TypeError("Failed to fetch")));
+    c.submit(c.suggest);
+    await settle();
+    expect(c.alert.textContent).toBe(
+      "Couldn't reach Homepost. Check your connection and try again.",
+    );
+    expect(c.submit(c.suggest)).toBe(true); //not busy any more: it asks again
+    expect(c.suggest.label.textContent).toBe("Thinking…");
+  });
+
+  it("lets Publish submit the form as before", () => {
+    const { fetch, calls } = fakeFetch(200, { title: "T", tags: "t" });
+    const c = setup(fetch);
+    expect(c.submit(c.publish)).toBe(false);
+    expect(calls).toEqual([]);
   });
 });
 
