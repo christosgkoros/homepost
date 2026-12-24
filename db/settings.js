@@ -176,12 +176,38 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       );
     },
 
-    // The folder picked on /setup/content (validated with util/publishing.js contentDirError)
-    async saveContentDir(userId, contentDir) {
-      await db().query("UPDATE settings SET content_dir = $2 WHERE user_id = $1", [
-        userId,
+    // The /setup/content step (util/publishing.js parseSetupForm): the site type, its folder and
+    // that type's defaults. A null post URL template keeps the saved one; branch and draft stay.
+    async saveSetup(
+      userId,
+      {
+        generator,
         contentDir,
-      ]);
+        pathTemplate,
+        frontMatter,
+        imageDir,
+        imageUrl,
+        extraFrontMatter,
+        urlTemplate,
+      },
+    ) {
+      await db().query(
+        `UPDATE settings SET generator = $2, content_dir = $3, path_template = $4,
+           front_matter = $5, image_dir = $6, image_url = $7, extra_front_matter = $8::jsonb,
+           url_template = COALESCE($9, url_template)
+         WHERE user_id = $1`,
+        [
+          userId,
+          generator,
+          contentDir,
+          pathTemplate || null,
+          frontMatter,
+          imageDir || null,
+          imageUrl || null,
+          extraFrontMatter?.length ? JSON.stringify(extraFrontMatter) : null,
+          urlTemplate || null,
+        ],
+      );
     },
 
     // A new installation forgets the repo picked from the old one

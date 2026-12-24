@@ -153,11 +153,43 @@ describe("createSettings", () => {
     expect(pool.queries[1].params[10]).toBeNull();
   });
 
-  it("saves the content folder picked on /setup/content", async () => {
+  it("saves the site type, folder and defaults picked on /setup/content", async () => {
     const pool = fakePool();
-    await createSettings(pool).saveContentDir("1", "content/posts");
-    expect(pool.queries[0].sql).toBe("UPDATE settings SET content_dir = $2 WHERE user_id = $1");
-    expect(pool.queries[0].params).toEqual(["1", "content/posts"]);
+    const settings = createSettings(pool);
+    await settings.saveSetup("1", {
+      generator: "jekyll",
+      contentDir: "_posts",
+      pathTemplate: "{yyyy}-{mm}-{dd}-{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "assets/images",
+      imageUrl: "/blog/assets/images",
+      extraFrontMatter: [{ key: "layout", value: "post" }],
+      urlTemplate: "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+    });
+    await settings.saveSetup("1", {
+      generator: "hugo",
+      contentDir: "content",
+      pathTemplate: "{yyyy}/{mm}/{dd}/{slug}.md",
+      frontMatter: "toml",
+      imageDir: "static/images",
+      imageUrl: "/images",
+      extraFrontMatter: [],
+      urlTemplate: null,
+    });
+    expect(pool.queries[0].sql).toMatch(/url_template = COALESCE\(\$9, url_template\)/);
+    expect(pool.queries[0].sql).toMatch(/WHERE user_id = \$1$/);
+    expect(pool.queries[0].params).toEqual([
+      "1",
+      "jekyll",
+      "_posts",
+      "{yyyy}-{mm}-{dd}-{slug}.md",
+      "yaml",
+      "assets/images",
+      "/blog/assets/images",
+      '[{"key":"layout","value":"post"}]',
+      "https://mona.github.io/blog/{yyyy}/{mm}/{dd}/{slug}.html",
+    ]);
+    expect(pool.queries[1].params.slice(7)).toEqual([null, null]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {

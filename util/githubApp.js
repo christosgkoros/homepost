@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const API = "https://api.github.com";
 const TIMEOUT_MS = 10_000;
 const REFRESH_EARLY_MS = 5 * 60 * 1000; //mint a new token this long before the old one expires
+const MAX_READ_BYTES = 64 * 1024; //repoReader skips bigger files
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -24,7 +25,9 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
   const cache = new Map(); //"installation:repo" -> { token, expiresAt }
 
   // Errors carry the status only, never the response body
-  async function api(path, { method = "GET", token, body } = {}) {
+  // signal, when given, can end the call before the timeout does
+  async function api(path, { method = "GET", token, body, signal } = {}) {
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const res = await fetch(`${API}${path}`, {
       method,
       headers: {
@@ -36,7 +39,7 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
       },
       body: body && JSON.stringify(body),
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!res.ok) {
       const err = new Error(`GitHub ${method} ${path.split("?")[0]} failed: ${res.status}`);
@@ -46,11 +49,12 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
     return res.json();
   }
 
-  async function mint(installationId, body) {
+  async function mint(installationId, body, signal) {
     const id = encodeURIComponent(installationId);
     const { token, expires_at } = await api(`/app/installations/${id}/access_tokens`, {
       method: "POST",
       body,
+      signal,
     });
     return { token, expiresAt: Date.parse(expires_at) };
   }
@@ -87,6 +91,34 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
       cache.set(key, fresh);
       return fresh.token;
     },
+
+    // Read-only access to the top of one repo, for guessing the site type at setup, with a
+    // contents:read token for that repo only: { listRoot, readFile }. Nothing read is kept.
+    async repoReader({ installationId, repoId, repoFullName }, { signal } = {}) {
+      const { token } = await mint(
+        installationId,
+        { repository_ids: [Number(repoId)], permissions: { contents: "read" } },
+        signal,
+      );
+      const repo = String(repoFullName).split("/").map(encodeURIComponent).join("/");
+      const base = `/repos/${repo}/contents`;
+      return {
+        // The root's entries: [{ name, type, size }]
+        async listRoot() {
+          const entries = await api(`${base}/`, { token, signal });
+          if (!Array.isArray(entries)) return [];
+          return entries.map(({ name, type, size }) => ({ name, type, size }));
+        },
+        // One root file's text, or null when it isn't a file or is over 64 KB
+        async readFile(name) {
+          const entry = await api(`${base}/${encodeURIComponent(name)}`, { token, signal });
+          if (entry?.type !== "file" || entry.encoding !== "base64") return null;
+          if (!(entry.size <= MAX_READ_BYTES)) return null;
+          const bytes = Buffer.from(entry.content || "", "base64");
+          return bytes.length <= MAX_READ_BYTES ? bytes.toString("utf8") : null;
+        },
+      };
+    },
   };
 }
 
@@ -95,4 +127,4 @@ function installUrl(slug) {
   return `https://github.com/apps/${encodeURIComponent(slug || "")}/installations/new`;
 }
 
-module.exports = { createAppJwt, createGitHubApp, installUrl };
+module.exports = { createAppJwt, createGitHubApp, installUrl, MAX_READ_BYTES };
