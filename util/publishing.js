@@ -89,8 +89,11 @@ function defaultUrlTemplate(host) {
 }
 
 // Hugo keeps draft = true off the site and Jekyll published: false (see util/hugo.js draftLine).
-// Other sites would publish the file anyway, so they get no draft choice and every note is published.
-function supportsDrafts(generator) {
+// Eleventy has no drafts of its own: only a site that leaves out draft: true pages, as
+// eleventy-base-blog's drafts preprocessor does, gets them (siteSkipsDrafts). Other sites would
+// publish the file anyway, so they get no draft choice and every note is published.
+function supportsDrafts(generator, siteSkipsDrafts = false) {
+  if (generator === "eleventy") return Boolean(siteSkipsDrafts);
   return generator === "hugo" || generator === "jekyll";
 }
 
@@ -99,6 +102,8 @@ function supportsDrafts(generator) {
 function publishingSettings(row, config) {
   const generator = isGenerator(row?.generator) ? row.generator : "hugo";
   const defaults = defaultsFor(generator);
+  // Only Eleventy asks; it says nothing about the other generators
+  const siteSkipsDrafts = generator === "eleventy" && row?.siteSkipsDrafts === true;
   return {
     generator,
     contentDir: row?.contentDir || defaults.contentDir,
@@ -106,7 +111,8 @@ function publishingSettings(row, config) {
     frontMatter: FRONT_MATTER.includes(row?.frontMatter) ? row.frontMatter : defaults.frontMatter,
     urlTemplate: row?.urlTemplate ?? defaultUrlTemplate(config.hugo_host),
     branch: row?.branch || "",
-    draft: supportsDrafts(generator) && Boolean(row?.draft),
+    siteSkipsDrafts,
+    draft: supportsDrafts(generator, siteSkipsDrafts) && Boolean(row?.draft),
     imageDir: row?.imageDir || defaults.imageDir,
     imageUrl: row?.imageUrl || defaults.imageUrl,
     extraFrontMatter: Array.isArray(row?.extraFrontMatter) ? row.extraFrontMatter : [],
@@ -394,6 +400,8 @@ function parseSetupForm(body) {
     imageUrl: imageUrl || defaults.imageUrl,
     extraFrontMatter: defaults.extraFrontMatter,
     urlTemplate: urlTemplate || null,
+    // From detection (util/siteDetection.js siteSkipsDrafts), for Eleventy only
+    siteSkipsDrafts: generator === "eleventy" && body?.site_skips_drafts === "on",
   };
   const errors = [
     isGenerator(generator) ? null : CHOOSE_GENERATOR,
@@ -450,6 +458,8 @@ function parseSettingsForm(body, from) {
   const generator = text("generator");
   const extraText = typeof body?.extra_front_matter === "string" ? body.extra_front_matter : "";
   const extra = parseFrontMatterFields(extraText);
+  // The box is offered for Eleventy only; the draft default needs it ticked in the same form
+  const siteSkipsDrafts = generator === "eleventy" && body?.site_skips_drafts === "on";
   const values = {
     generator,
     contentDir: chosenContentDir(body),
@@ -457,7 +467,8 @@ function parseSettingsForm(body, from) {
     frontMatter: text("front_matter"),
     urlTemplate: text("url_template"),
     branch: text("branch"),
-    draft: supportsDrafts(generator) && body?.draft === "on",
+    siteSkipsDrafts,
+    draft: supportsDrafts(generator, siteSkipsDrafts) && body?.draft === "on",
     imageDir: trimTrailingSlashes(text("image_dir")),
     imageUrl: trimTrailingSlashes(text("image_url")),
     extraFrontMatter: extra.fields,

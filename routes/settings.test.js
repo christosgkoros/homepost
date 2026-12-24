@@ -133,6 +133,7 @@ describe("/settings", () => {
         null,
         null,
         null,
+        false,
       ],
     ]);
 
@@ -144,7 +145,20 @@ describe("/settings", () => {
     const res = await save({ ...VALID, url_template: "", branch: "", draft: undefined });
     expect(res.status).toBe(302);
     expect(updates).toEqual([
-      ["1", "content/posts", "yaml", "", null, false, "{slug}/index.md", "hugo", null, null, null],
+      [
+        "1",
+        "content/posts",
+        "yaml",
+        "",
+        null,
+        false,
+        "{slug}/index.md",
+        "hugo",
+        null,
+        null,
+        null,
+        false,
+      ],
     ]);
   });
 
@@ -414,6 +428,86 @@ describe("/settings", () => {
     expect(res.text).toContain("may need a directory data file");
     expect(res.text).not.toContain('name="draft"');
     expect(res.text).not.toContain("untitled note");
+  });
+
+  it("asks only Eleventy whether the site leaves out drafts, with how to check", async () => {
+    for (const generator of ["hugo", "jekyll", "other"]) {
+      settingsRow.generator = generator;
+      const res = await request(signedIn()).get("/settings");
+      expect(res.text).not.toContain('name="site_skips_drafts"');
+    }
+    settingsRow.generator = "eleventy";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/<input type="checkbox" name="site_skips_drafts">/);
+    expect(res.text).toContain("My site leaves out pages with");
+    expect(res.text).toContain("<code>draft: true</code>");
+    expect(res.text).toContain('To check, look for addPreprocessor("drafts" in your');
+  });
+
+  it("offers Eleventy drafts once its site is saved as leaving them out", async () => {
+    settingsRow.generator = "eleventy";
+    settingsRow.site_skips_drafts = true;
+    settingsRow.draft = true;
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toMatch(/<input type="checkbox" name="site_skips_drafts" checked>/);
+    expect(res.text).toMatch(/<input[^>]*name="draft"[^>]* checked/);
+    expect(res.text).toContain("Save new notes as drafts by default");
+  });
+
+  const ELEVENTY = {
+    generator: "eleventy",
+    content_dir: "content/blog",
+    path_preset: "{slug}.md",
+    front_matter: "yaml",
+    draft: "on",
+  };
+
+  it("saves the Eleventy drafts box with the draft default, and neither without it", async () => {
+    settingsRow.generator = "eleventy";
+    await save({ ...ELEVENTY, site_skips_drafts: "on" });
+    await save(ELEVENTY);
+    expect(updates.map((params) => [params[5], params[11]])).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+  });
+
+  // Publishes a note from the composer with the draft box ticked; returns the committed file
+  async function publishDraft() {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    app.locals.githubApp = { repoToken: async () => "ghs_token" };
+    const agent = signedIn();
+    const page = await request(agent).get("/");
+    const _csrf = page.text.match(/name="_csrf" value="([\w-]+)"/)[1];
+    const res = await request(agent).post("/").type("form").send({
+      _csrf,
+      action: "publish",
+      title: "Hi",
+      note: "Hello.",
+      draftChoice: "1",
+      draft: "on",
+    });
+    return { page, res, content: commit.mock.calls[0][0][0].content };
+  }
+
+  it("offers the composer's draft box on Eleventy only when the site leaves out drafts", async () => {
+    Object.assign(settingsRow, { generator: "eleventy", content_dir: "content/blog" });
+    settingsRow.site_skips_drafts = true;
+    const { page, res, content } = await publishDraft();
+    expect(page.text).toContain('name="draft"');
+    expect(page.text).toContain("Drafts get draft: true");
+    expect(res.text).toContain("<h1>Saved as a draft</h1>");
+    expect(content).toContain("\ndraft: true\n");
+  });
+
+  it("publishes a draft posted to an Eleventy site that may publish drafts", async () => {
+    Object.assign(settingsRow, { generator: "eleventy", content_dir: "content/blog" });
+    settingsRow.draft = true;
+    const { page, res, content } = await publishDraft();
+    expect(page.text).not.toContain('name="draft"');
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(content).not.toContain("draft");
   });
 
   it("refuses TOML for Eleventy and saves nothing", async () => {

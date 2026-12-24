@@ -58,10 +58,11 @@ async function hasRepo(req, res, next) {
     if (!req.publishing) return res.redirect("/setup");
     // Every render of the composer, re-renders included, keeps this note's draft choice. Sites
     // that can't have drafts (supportsDrafts) get no box, and a posted draft=on is ignored.
-    const { generator, draft } = publishingSettings(req.publishing, config);
-    res.locals.drafts = supportsDrafts(generator);
+    const { generator, draft, siteSkipsDrafts } = publishingSettings(req.publishing, config);
+    res.locals.drafts = supportsDrafts(generator, siteSkipsDrafts);
     // The help text under the box names the key that keeps a draft off this site
-    res.locals.draftKey = generator === "jekyll" ? "published: false" : "draft = true";
+    const DRAFT_KEYS = { jekyll: "published: false", eleventy: "draft: true" };
+    res.locals.draftKey = DRAFT_KEYS[generator] || "draft = true";
     res.locals.draft = res.locals.drafts && chosenDraft(req, draft);
     res.locals.aiEnabled = await hasAi(req);
     if (!req.publishing.repoId) {
@@ -447,6 +448,7 @@ async function renderSettings(req, res, values, extra = {}) {
     pathLayouts: pathLayouts(contentDir || DEFAULT_CONTENT_DIR, new Date(), values.generator),
     photoExample: photoExample(values, defaults),
     yamlOnly: !offersToml(values.generator),
+    drafts: supportsDrafts(values.generator, values.siteSkipsDrafts),
     defaultImageDir: defaults.imageDir,
     defaultImageUrl: defaults.imageUrl,
     mastodonConnection: req.mastodonConnection,
