@@ -51,6 +51,7 @@ function publishingSettings(row, config) {
     draft: supportsDrafts(generator) && Boolean(row?.draft),
     imageDir: row?.imageDir || DEFAULT_IMAGE_DIR,
     imageUrl: row?.imageUrl || DEFAULT_IMAGE_URL,
+    extraFrontMatter: Array.isArray(row?.extraFrontMatter) ? row.extraFrontMatter : [],
   };
 }
 
@@ -178,6 +179,117 @@ function branchError(branch) {
   return ok ? null : "That isn't a valid branch name.";
 }
 
+// Extra front matter: fixed keys written into every note after Homepost's own, such as Jekyll's
+// layout: post. Stored as [{ key, value }] (jsonb keeps an array's order, not an object's), where
+// value is a string, a boolean or a list of strings. util/hugo.js formatOutput escapes them.
+const FIELD_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const RESERVED_KEYS = ["title", "date", "tags", "draft", "published"];
+const MAX_FIELDS = 20;
+const MAX_FIELD_VALUE = 200;
+const MAX_LIST_ITEMS = 20;
+const MAX_FIELDS_TEXT = 10000;
+
+// Drops one pair of matching surrounding quotes; nothing is unescaped
+function unquote(text) {
+  const quoted = /^(["']).*\1$/s.test(text) && text.length >= 2;
+  return quoted ? text.slice(1, -1) : text;
+}
+
+// One `key: value` per line, blank lines skipped. true and false are booleans, [a, b] is a list
+// of strings, anything else a string with surrounding quotes trimmed: { fields, errors }
+function parseFrontMatterFields(text) {
+  if (typeof text !== "string" || !text.trim()) return { fields: [], errors: [] };
+  if (text.length > MAX_FIELDS_TEXT)
+    return { fields: [], errors: ["The extra front matter is too long."] };
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length > MAX_FIELDS) {
+    return { fields: [], errors: [`Add at most ${MAX_FIELDS} extra front matter keys.`] };
+  }
+  const fields = [];
+  const errors = [];
+  const seen = new Set();
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon === -1) {
+      errors.push(
+        `Write extra front matter as key: value, one per line (not ${line.slice(0, 50)}).`,
+      );
+      continue;
+    }
+    const key = line.slice(0, colon).trim();
+    const raw = line.slice(colon + 1).trim();
+    if (!FIELD_KEY.test(key)) {
+      errors.push(
+        `The front matter key ${key.slice(0, 50) || "(empty)"} must start with a letter or _ and use only letters, digits, _ and -.`,
+      );
+      continue;
+    }
+    const lower = key.toLowerCase();
+    if (RESERVED_KEYS.includes(lower)) {
+      errors.push(`Homepost writes ${key} itself, so it can't be an extra front matter key.`);
+      continue;
+    }
+    if (seen.has(lower)) {
+      errors.push(`The front matter key ${key} is there more than once.`);
+      continue;
+    }
+    seen.add(lower);
+    const { value, error } = parseFieldValue(key, raw);
+    if (error) errors.push(error);
+    else fields.push({ key, value });
+  }
+  return { fields: errors.length ? [] : fields, errors };
+}
+
+function parseFieldValue(key, raw) {
+  if (raw === "") return { error: `Give the front matter key ${key} a value.` };
+  if (raw === "true" || raw === "false") return { value: raw === "true" };
+  if (raw.startsWith("[") && raw.endsWith("]")) {
+    const inner = raw.slice(1, -1).trim();
+    const items = inner ? inner.split(",").map((item) => unquote(item.trim())) : [];
+    if (items.length > MAX_LIST_ITEMS) {
+      return { error: `The list for ${key} can have at most ${MAX_LIST_ITEMS} items.` };
+    }
+    if (items.some((item) => item.length > MAX_FIELD_VALUE)) {
+      return { error: `Keep each item for ${key} to ${MAX_FIELD_VALUE} characters or fewer.` };
+    }
+    return { value: items };
+  }
+  const value = unquote(raw);
+  if (value.length > MAX_FIELD_VALUE) {
+    return { error: `Keep the value for ${key} to ${MAX_FIELD_VALUE} characters or fewer.` };
+  }
+  return { value };
+}
+
+// A string that would read back as something else (a boolean, a list, a quoted or blank string,
+// one with spaces at either end or a comma in a list) is shown in double quotes
+function showString(text, inList = false) {
+  const ambiguous =
+    text === "" ||
+    text !== text.trim() ||
+    /^["']/.test(text) ||
+    /["']$/.test(text) ||
+    (!inList &&
+      (text === "true" || text === "false" || (text.startsWith("[") && text.endsWith("]"))));
+  return ambiguous ? `"${text}"` : text;
+}
+
+// The saved fields in the textarea's form, one `key: value` per line
+function formatFrontMatterFields(fields) {
+  return (Array.isArray(fields) ? fields : [])
+    .map(({ key, value }) => {
+      if (typeof value === "boolean") return `${key}: ${value}`;
+      if (Array.isArray(value))
+        return `${key}: [${value.map((v) => showString(v, true)).join(", ")}]`;
+      return `${key}: ${showString(String(value))}`;
+    })
+    .join("\n");
+}
+
 const formText = (body, name) => (typeof body?.[name] === "string" ? body[name].trim() : "");
 
 // The content folder text field (views/mixins/content-dir.pug), trimmed, without trailing slashes
@@ -204,6 +316,8 @@ function parseSettingsForm(body) {
   const custom = preset === "custom";
   const isPreset = PATH_PRESETS.some((p) => p.template === preset);
   const generator = text("generator");
+  const extraText = typeof body?.extra_front_matter === "string" ? body.extra_front_matter : "";
+  const extra = parseFrontMatterFields(extraText);
   const values = {
     generator,
     contentDir: chosenContentDir(body),
@@ -214,6 +328,9 @@ function parseSettingsForm(body) {
     draft: supportsDrafts(generator) && body?.draft === "on",
     imageDir: trimTrailingSlashes(text("image_dir")),
     imageUrl: trimTrailingSlashes(text("image_url")),
+    extraFrontMatter: extra.fields,
+    // What was typed, shown again when the form has errors
+    extraFrontMatterText: extraText,
   };
   const errors = [
     isGenerator(generator) ? null : "Choose Hugo, Jekyll or Other Markdown site.",
@@ -224,6 +341,7 @@ function parseSettingsForm(body) {
     branchError(values.branch),
     imageDirError(values.imageDir),
     imageUrlError(values.imageUrl),
+    ...extra.errors,
   ].filter(Boolean);
   return { values, errors };
 }
@@ -248,6 +366,8 @@ module.exports = {
   urlTemplateError,
   branchError,
   parseSettingsForm,
+  parseFrontMatterFields,
+  formatFrontMatterFields,
   notePath,
   postUrl,
 };

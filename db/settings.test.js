@@ -47,6 +47,7 @@ describe("createSettings", () => {
         generator: "jekyll",
         image_dir: "assets/images",
         image_url: null,
+        extra_front_matter: [{ key: "layout", value: "post" }],
       },
     ]);
     expect(await createSettings(pool).get("1")).toEqual({
@@ -64,13 +65,15 @@ describe("createSettings", () => {
       generator: "jekyll",
       imageDir: "assets/images",
       imageUrl: null,
+      extraFrontMatter: [{ key: "layout", value: "post" }],
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter\s+FROM settings/,
     );
+    expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
     expect(await createSettings(fakePool()).get("1")).toBeNull();
   });
 
@@ -117,7 +120,7 @@ describe("createSettings", () => {
     });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(
-      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10\s+WHERE user_id = \$1/,
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb\s+WHERE user_id = \$1/,
     );
     expect(pool.queries[0].params).toEqual([
       "1",
@@ -130,10 +133,24 @@ describe("createSettings", () => {
       "hugo",
       null,
       null,
+      null,
     ]);
     expect(pool.queries[1].params[6]).toBe("{slug}.md");
     expect(pool.queries[1].params[7]).toBeNull();
-    expect(pool.queries[1].params.slice(8)).toEqual(["assets/images", "/assets/images"]);
+    expect(pool.queries[1].params.slice(8)).toEqual(["assets/images", "/assets/images", null]);
+  });
+
+  it("saves extra front matter as a JSON array in order, and none as NULL", async () => {
+    const pool = fakePool();
+    const extraFrontMatter = [
+      { key: "layout", value: "post" },
+      { key: "categories", value: ["a", "b"] },
+      { key: "comments", value: false },
+    ];
+    await createSettings(pool).savePublishing("1", { contentDir: "c", extraFrontMatter });
+    await createSettings(pool).savePublishing("1", { contentDir: "c", extraFrontMatter: [] });
+    expect(JSON.parse(pool.queries[0].params[10])).toEqual(extraFrontMatter);
+    expect(pool.queries[1].params[10]).toBeNull();
   });
 
   it("saves the content folder picked on /setup/content", async () => {

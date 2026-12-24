@@ -18,6 +18,7 @@ describe("publishingSettings", () => {
       draft: false,
       imageDir: "static/images",
       imageUrl: "/images",
+      extraFrontMatter: [],
     });
     const nulls = {
       contentDir: null,
@@ -48,8 +49,15 @@ describe("publishingSettings", () => {
       draft: true,
       imageDir: "assets/images",
       imageUrl: "/myrepo/assets/images",
+      extraFrontMatter: [{ key: "layout", value: "post" }],
     };
     expect(p.publishingSettings(row, { hugo_host: "https://x.example" })).toEqual(row);
+  });
+
+  it("has no extra front matter for NULL or anything but an array", () => {
+    for (const extraFrontMatter of [null, undefined, {}, "layout: post"]) {
+      expect(p.publishingSettings({ extraFrontMatter }, {}).extraFrontMatter).toEqual([]);
+    }
   });
 
   it("falls back to TOML for an unknown format", () => {
@@ -278,6 +286,8 @@ describe("settings validation", () => {
       draft: true,
       imageDir: "",
       imageUrl: "",
+      extraFrontMatter: [],
+      extraFrontMatterText: "",
     });
     expect(p.parseSettingsForm({ content_dir: ["x"] }).errors).toHaveLength(4);
   });
@@ -343,6 +353,32 @@ describe("settings validation", () => {
     expect(p.imageUrlError(prefix)).toMatch(message);
   });
 
+  it("reads the extra front matter field, keeping the typed text", () => {
+    const form = { generator: "jekyll", content_dir: "_posts", path_preset: "{slug}.md" };
+    const text = "layout: post\n";
+    const { values, errors } = p.parseSettingsForm({
+      ...form,
+      front_matter: "yaml",
+      extra_front_matter: text,
+    });
+    expect(errors).toEqual([]);
+    expect(values.extraFrontMatter).toEqual([{ key: "layout", value: "post" }]);
+    expect(values.extraFrontMatterText).toBe(text);
+    const bad = p.parseSettingsForm({
+      ...form,
+      front_matter: "yaml",
+      extra_front_matter: "date: x",
+    });
+    expect(bad.errors).toEqual([
+      "Homepost writes date itself, so it can't be an extra front matter key.",
+    ]);
+    expect(bad.values.extraFrontMatterText).toBe("date: x");
+    expect(p.parseSettingsForm({ ...form, extra_front_matter: ["a: b"] }).values).toMatchObject({
+      extraFrontMatter: [],
+      extraFrontMatterText: "",
+    });
+  });
+
   it("accepts the three site generators and rejects anything else", () => {
     const form = {
       content_dir: "content",
@@ -362,5 +398,133 @@ describe("settings validation", () => {
         "Choose Hugo, Jekyll or Other Markdown site.",
       ]);
     }
+  });
+});
+
+describe("parseFrontMatterFields", () => {
+  const parse = p.parseFrontMatterFields;
+  const ok = (text) => {
+    const { fields, errors } = parse(text);
+    expect(errors).toEqual([]);
+    return fields;
+  };
+
+  it("reads nothing from an empty, blank or missing field", () => {
+    for (const text of ["", "  \n\n \r\n", undefined, null, ["layout: post"]]) {
+      expect(parse(text)).toEqual({ fields: [], errors: [] });
+    }
+  });
+
+  it("reads each value type, in order, skipping blank lines", () => {
+    const text = "layout: post\n\n  comments: true \r\nmath: false\r\ncategories: [notes, diy]\n";
+    expect(ok(text)).toEqual([
+      { key: "layout", value: "post" },
+      { key: "comments", value: true },
+      { key: "math", value: false },
+      { key: "categories", value: ["notes", "diy"] },
+    ]);
+  });
+
+  it("trims one pair of surrounding quotes, leaving quoted booleans and lists as strings", () => {
+    expect(ok(`a: "true"\nb: 'false'\nc: "[x, y]"\nd: ""\ne: "a "b" c"\nf: "x'\ng: "`)).toEqual([
+      { key: "a", value: "true" },
+      { key: "b", value: "false" },
+      { key: "c", value: "[x, y]" },
+      { key: "d", value: "" },
+      { key: "e", value: 'a "b" c' },
+      { key: "f", value: `"x'` },
+      { key: "g", value: '"' },
+    ]);
+  });
+
+  it("keeps everything after the first colon, and # and backslashes, as the value", () => {
+    expect(ok("note: a: b # not a comment \\n")).toEqual([
+      { key: "note", value: "a: b # not a comment \\n" },
+    ]);
+  });
+
+  it("reads lists with quoted, spaced and empty items", () => {
+    expect(ok(`a: []\nb: [ x ,"y z", 'w' ]\nc: [true]\nd: [one]`)).toEqual([
+      { key: "a", value: [] },
+      { key: "b", value: ["x", "y z", "w"] },
+      { key: "c", value: ["true"] },
+      { key: "d", value: ["one"] },
+    ]);
+  });
+
+  it("accepts keys with letters, digits, _ and -", () => {
+    expect(ok("_a: 1\nB-2_c: 2").map((f) => f.key)).toEqual(["_a", "B-2_c"]);
+  });
+
+  it.each([
+    ["layout post", /key: value, one per line/],
+    [": post", /key \(empty\) must start/],
+    ["1layout: post", /key 1layout must start with a letter or _/],
+    ["-x: post", /key -x must start/],
+    ["lay out: post", /key lay out must start/],
+    ["lay.out: post", /key lay\.out must start/],
+    ["layout: ", /Give the front matter key layout a value/],
+    ["title: Mine", /Homepost writes title itself/],
+    ["date: today", /Homepost writes date itself/],
+    ["tags: [a]", /Homepost writes tags itself/],
+    ["draft: true", /Homepost writes draft itself/],
+    ["published: false", /Homepost writes published itself/],
+    ["Title: Mine", /Homepost writes Title itself/],
+    ["layout: a\nlayout: b", /key layout is there more than once/],
+    ["layout: a\nLayout: b", /key Layout is there more than once/],
+    [`layout: ${"a".repeat(201)}`, /value for layout to 200 characters/],
+    [`layout: "${"a".repeat(201)}"`, /value for layout to 200 characters/],
+    [`tags_x: [${"a".repeat(201)}]`, /each item for tags_x to 200 characters/],
+    [`list: [${Array(21).fill("a").join(", ")}]`, /at most 20 items/],
+    [
+      Array.from({ length: 21 }, (_, i) => `k${i}: v`).join("\n"),
+      /at most 20 extra front matter keys/,
+    ],
+    [`a: ${"b".repeat(10000)}`, /too long/],
+  ])("refuses %j", (text, message) => {
+    const { fields, errors } = parse(text);
+    expect(fields).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(message);
+  });
+
+  it("allows exactly 20 keys, 20 items and 200 characters", () => {
+    const keys = Array.from({ length: 20 }, (_, i) => `k${i}: v`).join("\n\n");
+    expect(ok(keys)).toHaveLength(20);
+    expect(ok(`l: [${Array(20).fill("a").join(",")}]`)[0].value).toHaveLength(20);
+    expect(ok(`s: ${"a".repeat(200)}`)[0].value).toHaveLength(200);
+  });
+
+  it("reports every bad line and saves none", () => {
+    const { fields, errors } = parse("layout: post\ntitle: x\nbad line\n");
+    expect(fields).toEqual([]);
+    expect(errors).toHaveLength(2);
+  });
+
+  it("shows saved fields in the form they are typed in, and reads them back the same", () => {
+    const fields = [
+      { key: "layout", value: "post" },
+      { key: "comments", value: false },
+      { key: "categories", value: ["notes", " spaced ", "'q", ""] },
+      { key: "a", value: "true" },
+      { key: "b", value: "[x]" },
+      { key: "c", value: "" },
+      { key: "d", value: ' "quoted" ' },
+      { key: "e", value: "a: b # c" },
+    ];
+    const text = p.formatFrontMatterFields(fields);
+    expect(text.split("\n")).toEqual([
+      "layout: post",
+      "comments: false",
+      `categories: [notes, " spaced ", "'q", ""]`,
+      'a: "true"',
+      'b: "[x]"',
+      'c: ""',
+      `d: " "quoted" "`,
+      "e: a: b # c",
+    ]);
+    expect(ok(text)).toEqual(fields);
+    expect(p.formatFrontMatterFields(null)).toBe("");
+    expect(p.formatFrontMatterFields([])).toBe("");
   });
 });
