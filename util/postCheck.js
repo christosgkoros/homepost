@@ -1,9 +1,11 @@
 const { DATE_KEYS, TAGS_KEYS, DESCRIPTION_KEYS, supportsDrafts } = require("./publishing");
 const { loadContentSchema } = require("./contentSchema");
+const { formatTags } = require("./formatting");
 
 // "Check against my posts" on /settings: the front matter keys every existing post has, and the
 // ones Homepost won't write, for sites whose build fails when a post misses a key (Astro's content
-// collections, for one). Only key names are read, never values, and nothing is kept.
+// collections, for one). Only key names are read, never values. Only the required key names (and
+// the schema's types) are kept, so a publish that misses one can be stopped (missingKeys).
 
 const SAMPLE_SIZE = 5;
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -203,6 +205,49 @@ async function checkPosts(reader, settings) {
   return { source: "posts", ...comparePosts(texts, settings) };
 }
 
+// What a publish must write, from checkPosts' result, as saved in settings.required_keys: the
+// schema's required keys with their types, or the keys every sampled post has. null when there
+// are none (an error, nothing sampled, nothing required or shared).
+function requiredKeys(result) {
+  if (!result || result.error) return null;
+  const keys =
+    result.source === "schema"
+      ? result.required.map(({ key, type }) => ({ key, type }))
+      : (result.common || []).map((key) => ({ key }));
+  return keys.length ? { source: result.source, keys } : null;
+}
+
+// Zola's top-level keys (util/hugo.js formatZola): the rest go under [extra], tags under
+// [taxonomies]
+const ZOLA_TOP_LEVEL = ["title", "description", "date", "draft"];
+
+// The top-level front matter keys this note is written with (util/hugo.js formatOutput): a title
+// only when it has one, and Jekyll's and Hexo's published: false only on a draft
+function keysNoteWrites(settings, note) {
+  const keys = new Set(keysHomepostWrites(settings));
+  if (!note.title) keys.delete("title");
+  const { generator } = settings;
+  if ((generator === "jekyll" || generator === "hexo") && note.draft) keys.add("published");
+  if (generator !== "zola") return keys;
+  const zola = new Set(["draft"]);
+  for (const key of keys) {
+    if (ZOLA_TOP_LEVEL.includes(key)) zola.add(key);
+    else if (key !== (settings.tagsKey || "tags")) zola.add("extra");
+  }
+  if (settings.tagsKey !== "none" && formatTags(String(note.tags || "")).length) {
+    zola.add("taxonomies");
+  }
+  return zola;
+}
+
+// The saved required keys (requiredKeys) this note won't be written with, in their order. note is
+// { title, tags, draft }.
+function missingKeys(required, settings, note) {
+  if (!required?.keys?.length) return [];
+  const writes = keysNoteWrites(settings, note);
+  return required.keys.map(({ key }) => key).filter((key) => !writes.has(key));
+}
+
 module.exports = {
   samplePosts,
   frontMatterKeys,
@@ -210,4 +255,7 @@ module.exports = {
   comparePosts,
   compareSchema,
   checkPosts,
+  requiredKeys,
+  missingKeys,
+  TYPE_NAMES,
 };

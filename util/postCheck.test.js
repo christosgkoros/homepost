@@ -9,6 +9,8 @@ const {
   comparePosts,
   compareSchema,
   checkPosts,
+  requiredKeys,
+  missingKeys,
 } = require("./postCheck");
 const { SCHEMA_PATHS, readContentSchema } = require("./contentSchema");
 const { publishingSettings } = require("./publishing");
@@ -369,5 +371,114 @@ export const collections = { blog };
       ["series", true, true],
     ]);
     expect(result.unfilled).toEqual([]);
+  });
+});
+
+describe("requiredKeys", () => {
+  it("keeps the schema's required keys with their types", () => {
+    const result = compareSchema(
+      {
+        collection: "blog",
+        keys: [
+          { key: "title", type: "string", required: true },
+          { key: "heroImage", type: "image", required: false },
+          { key: "pubDate", type: "date", required: true },
+        ],
+      },
+      settingsFor({ generator: "other" }),
+    );
+    expect(requiredKeys(result)).toEqual({
+      source: "schema",
+      keys: [
+        { key: "title", type: "string" },
+        { key: "pubDate", type: "date" },
+      ],
+    });
+  });
+
+  it("keeps the keys every sampled post has, and nothing for an error or no keys", () => {
+    const result = { source: "posts", ...comparePosts(["---\ntitle: a\ndate: b\n---\n"], {}) };
+    expect(requiredKeys(result)).toEqual({
+      source: "posts",
+      keys: [{ key: "title" }, { key: "date" }],
+    });
+    expect(requiredKeys({ source: "posts", ...comparePosts([], {}) })).toBeNull();
+    expect(requiredKeys({ error: "Couldn't read your posts" })).toBeNull();
+    expect(
+      requiredKeys({ source: "schema", required: [], unfilled: [], mismatched: [] }),
+    ).toBeNull();
+  });
+});
+
+describe("missingKeys", () => {
+  const posts = (...keys) => ({ source: "posts", keys: keys.map((key) => ({ key })) });
+  const other = (row = {}) => settingsFor({ generator: "other", ...row });
+  const note = (fields = {}) => ({ title: "Hello", tags: "", draft: false, ...fields });
+
+  it("needs nothing when no keys are saved", () => {
+    expect(missingKeys(null, other(), note({ title: "" }))).toEqual([]);
+    expect(missingKeys(posts(), other(), note({ title: "" }))).toEqual([]);
+  });
+
+  it("counts the title only when the note has one", () => {
+    const required = posts("title", "date");
+    expect(missingKeys(required, other(), note())).toEqual([]);
+    expect(missingKeys(required, other(), note({ title: "" }))).toEqual(["title"]);
+  });
+
+  it("uses the chosen date key", () => {
+    const required = posts("title", "pubDate");
+    expect(missingKeys(required, other(), note())).toEqual(["pubDate"]);
+    expect(missingKeys(required, other({ dateKey: "pubDate" }), note())).toEqual([]);
+  });
+
+  it("counts the description only when it is on", () => {
+    const required = posts("description");
+    expect(missingKeys(required, other(), note())).toEqual(["description"]);
+    expect(missingKeys(required, other({ descriptionKey: "description" }), note())).toEqual([]);
+  });
+
+  it("counts extra front matter keys", () => {
+    const required = posts("layout", "author");
+    const settings = other({ extraFrontMatter: [{ key: "layout", value: "post" }] });
+    expect(missingKeys(required, settings, note())).toEqual(["author"]);
+  });
+
+  it("counts Jekyll's published: false on drafts only", () => {
+    const required = posts("published");
+    const jekyll = settingsFor({ generator: "jekyll" });
+    expect(missingKeys(required, jekyll, note())).toEqual(["published"]);
+    expect(missingKeys(required, jekyll, note({ draft: true }))).toEqual([]);
+  });
+
+  it("names Zola's tables: [taxonomies] only with tags, [extra] for other keys", () => {
+    const required = posts("title", "date", "draft", "taxonomies", "extra");
+    const zola = settingsFor({ generator: "zola", extraFrontMatter: [{ key: "a", value: "b" }] });
+    expect(missingKeys(required, zola, note({ tags: "x" }))).toEqual([]);
+    expect(missingKeys(required, zola, note())).toEqual(["taxonomies"]);
+    expect(missingKeys(required, settingsFor({ generator: "zola" }), note())).toEqual([
+      "taxonomies",
+      "extra",
+    ]);
+  });
+
+  it("checks a schema's required keys, such as an image no note gets, photo or not", () => {
+    const required = {
+      source: "schema",
+      keys: [
+        { key: "title", type: "string" },
+        { key: "pubDate", type: "date" },
+        { key: "image", type: "image" },
+      ],
+    };
+    const settings = other({ dateKey: "pubDate" });
+    expect(missingKeys(required, settings, note())).toEqual(["image"]);
+    // Photos are linked in the body, never in front matter
+    expect(missingKeys(required, settings, note({ photos: 1 }))).toEqual(["image"]);
+    const withImage = other({
+      dateKey: "pubDate",
+      extraFrontMatter: [{ key: "image", value: "/cover.jpg" }],
+    });
+    expect(missingKeys(required, withImage, note({ title: "" }))).toEqual(["title"]);
   });
 });

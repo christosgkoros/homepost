@@ -10,6 +10,7 @@ const {
   publishingSettings,
 } = require("../util/publishing");
 const { detectSite } = require("../util/siteDetection");
+const { checkPosts, requiredKeys } = require("../util/postCheck");
 
 // How long guessing the site type may hold up the folder step before it suggests Hugo
 const DETECT_TIMEOUT_MS = READ_TIMEOUT_MS;
@@ -127,6 +128,24 @@ function createSetupRouter({ config, settings, githubApp }) {
     }
   }
 
+  // "Check against my posts" (util/postCheck.js) with the settings just saved, so the first note
+  // is already checked for the keys the site needs. A failure is silent and saves nothing.
+  async function saveRequiredKeys(userId) {
+    try {
+      const current = await settings.get(userId);
+      const publishing = publishingSettings(current, config);
+      const { installationId, repoId, repoFullName } = current;
+      const reader = await githubApp.repoReader(
+        { installationId, repoId, repoFullName, branch: publishing.branch },
+        { signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
+      );
+      const result = await checkPosts(reader, publishing);
+      await settings.saveRequiredKeys(userId, requiredKeys(result));
+    } catch {
+      console.error("Post check after setup failed");
+    }
+  }
+
   // "Where should notes go?": needs a repo, so anyone without one starts over at /setup
   function renderContentStep(req, res, current, form, errors) {
     res.render("setup-content", {
@@ -188,6 +207,7 @@ function createSetupRouter({ config, settings, githubApp }) {
         );
       }
       await settings.saveSetup(req.user.id, values);
+      await saveRequiredKeys(req.user.id);
       res.redirect("/");
     } catch (err) {
       next(err);

@@ -5,6 +5,12 @@
 // name are its additional authenticated data.
 const OPENROUTER_KEY_FIELD = "openrouter_key";
 
+// The saved required keys belong to one site type and content folder, so a new one clears them.
+// In an UPDATE's SET, column names are the row's old values.
+const keepKeysUnlessSiteChanges = (generator, contentDir) =>
+  `CASE WHEN generator IS DISTINCT FROM ${generator} OR content_dir IS DISTINCT FROM ${contentDir}
+     THEN NULL ELSE required_keys END`;
+
 /**
  * @param {import("pg").Pool|null} pool
  * @param {{ encryptSecret: Function, decryptSecret: Function }} [secrets] defaults to util/secrets
@@ -21,7 +27,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
            generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,
-           description_key, hexo_deploys
+           description_key, hexo_deploys, required_keys
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -54,6 +60,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         descriptionKey: row.description_key ?? null,
         // NULL means false: setup found no hexo deploy (git) in the site's _config.yml
         hexoDeploys: row.hexo_deploys === true,
+        // NULL means none known, else { source, keys: [{ key, type? }] } (util/postCheck.js)
+        requiredKeys: row.required_keys ?? null,
       };
     },
 
@@ -103,11 +111,19 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       ]);
     },
 
+    // What "Check against my posts" found (util/postCheck.js requiredKeys), or null to clear it
+    async saveRequiredKeys(userId, requiredKeys) {
+      await db().query("UPDATE settings SET required_keys = $2::jsonb WHERE user_id = $1", [
+        userId,
+        requiredKeys ? JSON.stringify(requiredKeys) : null,
+      ]);
+    },
+
     // Disconnecting the blog from /account: the App stays installed until the user uninstalls it
     async clearRepo(userId) {
       await db().query(
         `UPDATE settings SET installation_id = NULL, repo_id = NULL, repo_full_name = NULL,
-           repo_last_used_at = NULL WHERE user_id = $1`,
+           repo_last_used_at = NULL, required_keys = NULL WHERE user_id = $1`,
         [userId],
       );
     },
@@ -173,7 +189,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         `UPDATE settings SET content_dir = $2, front_matter = $3, url_template = $4, branch = $5,
            draft = $6, path_template = $7, generator = $8, image_dir = $9, image_url = $10,
            extra_front_matter = $11::jsonb, site_skips_drafts = $12, date_key = $13, tags_key = $14,
-           description_key = $15
+           description_key = $15, required_keys = ${keepKeysUnlessSiteChanges("$8", "$2")}
          WHERE user_id = $1`,
         [
           userId,
@@ -219,7 +235,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         `UPDATE settings SET generator = $2, content_dir = $3, path_template = $4,
            front_matter = $5, image_dir = $6, image_url = $7, extra_front_matter = $8::jsonb,
            url_template = COALESCE($9, url_template), site_skips_drafts = $10, hexo_deploys = $11,
-           tags_key = COALESCE($12, tags_key)
+           tags_key = COALESCE($12, tags_key),
+           required_keys = ${keepKeysUnlessSiteChanges("$2", "$3")}
          WHERE user_id = $1`,
         [
           userId,
@@ -243,23 +260,27 @@ function createSettings(pool, secrets = require("../util/secrets")) {
       await db().query(
         `INSERT INTO settings (user_id, installation_id) VALUES ($1, $2)
          ON CONFLICT (user_id) DO UPDATE
-           SET installation_id = EXCLUDED.installation_id, repo_id = NULL, repo_full_name = NULL`,
+           SET installation_id = EXCLUDED.installation_id, repo_id = NULL, repo_full_name = NULL,
+             required_keys = NULL`,
         [userId, installationId],
       );
     },
 
     async saveRepo(userId, { id, fullName }) {
-      await db().query("UPDATE settings SET repo_id = $2, repo_full_name = $3 WHERE user_id = $1", [
-        userId,
-        id,
-        fullName,
-      ]);
+      // Another repo clears the required keys found in the old one
+      await db().query(
+        `UPDATE settings SET repo_id = $2, repo_full_name = $3,
+           required_keys = CASE WHEN repo_id IS DISTINCT FROM $2 THEN NULL ELSE required_keys END
+         WHERE user_id = $1`,
+        [userId, id, fullName],
+      );
     },
 
     // The App was uninstalled or suspended: whoever used it has no installation or repo now
     async clearInstallation(installationId) {
       await db().query(
-        `UPDATE settings SET installation_id = NULL, repo_id = NULL, repo_full_name = NULL
+        `UPDATE settings SET installation_id = NULL, repo_id = NULL, repo_full_name = NULL,
+           required_keys = NULL
          WHERE installation_id = $1`,
         [installationId],
       );
@@ -269,7 +290,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     async removeRepos(installationId, repoIds) {
       if (!repoIds.length) return;
       await db().query(
-        `UPDATE settings SET repo_id = NULL, repo_full_name = NULL
+        `UPDATE settings SET repo_id = NULL, repo_full_name = NULL, required_keys = NULL
          WHERE installation_id = $1 AND repo_id = ANY($2::bigint[])`,
         [installationId, repoIds.map(String)],
       );

@@ -20,6 +20,34 @@ block content
         a(href=reconnectUrl) Reconnect your repository
         | .
 
+    if missingKeys
+      - const missing = missingKeys.missing
+      .alert(role="alert" data-missing-keys)
+        p
+          if missingKeys.source === 'schema'
+            | Your site's schema requires
+          else
+            | Your posts all have
+          |
+          |
+          each key, i in missing
+            if i > 0
+              = i === missing.length - 1 ? " and " : ", "
+            if key === 'title'
+              | a title
+            else
+              code= key
+          | , and this note wouldn't have #{missing.length === 1 ? 'it' : 'them'}. Nothing was published.
+        p
+          if missing.includes('title')
+            | Give the note a title.
+            |
+            |
+          | In
+          |
+          a(href="/settings#post-check-title") Settings
+          | , you can change what Homepost writes, or clear the saved keys if your site doesn't need them.
+
     //- Always there, hidden when empty, so composer.js can show a suggestion error in it
     .alert(role="alert" data-error hidden=!error)= error
 
