@@ -77,16 +77,24 @@ describe("ciVerdict", () => {
   it("waits while CI has not reported or is pending", () => {
     expect(ciVerdict([])).toBe(null);
     expect(ciVerdict([c("CodeQL", "pass")])).toBe(null);
-    expect(ciVerdict([c("check", "pending")])).toBe(null);
-    expect(ciVerdict([c("check", "cancel")])).toBe(null);
+    expect(ciVerdict([c("check", "pending"), c("e2e", "pending")])).toBe(null);
+    expect(ciVerdict([c("check", "cancel"), c("e2e", "pass")])).toBe(null);
   });
 
-  it("passes on a green check and ignores other checks", () => {
-    expect(ciVerdict([c("check", "pass"), c("CodeQL", "fail")])).toBe("pass");
+  it("passes only when both check and e2e pass, ignoring other checks", () => {
+    expect(ciVerdict([c("check", "pass"), c("e2e", "pass"), c("CodeQL", "fail")])).toBe("pass");
   });
 
-  it("fails when the check fails", () => {
-    expect(ciVerdict([c("check", "fail"), c("CodeQL", "pass")])).toBe("fail");
+  it("waits for the other job while one has passed", () => {
+    expect(ciVerdict([c("check", "pass")])).toBe(null);
+    expect(ciVerdict([c("check", "pass"), c("e2e", "pending")])).toBe(null);
+    expect(ciVerdict([c("e2e", "pass"), c("check", "pending")])).toBe(null);
+  });
+
+  it("fails when either job fails, even while the other is pending", () => {
+    expect(ciVerdict([c("check", "fail"), c("e2e", "pass")])).toBe("fail");
+    expect(ciVerdict([c("check", "pass"), c("e2e", "fail")])).toBe("fail");
+    expect(ciVerdict([c("check", "pending"), c("e2e", "fail")])).toBe("fail");
   });
 });
 

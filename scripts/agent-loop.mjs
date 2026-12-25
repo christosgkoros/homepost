@@ -40,8 +40,8 @@ export const PROTECTED_PATHS = [
 export const MAX_CHANGED_LINES = 600;
 export const MAX_CI_FIXES = 3;
 export const BRANCH_PREFIX = "agent/issue-";
-// The CI job whose result decides fix or merge.
-export const CI_CHECK = "check";
+// The CI jobs whose results decide fix or merge: every one must pass, and any failure is fixed.
+export const CI_CHECKS = ["check", "e2e"];
 
 const BUILD_TOOLS =
   "Edit,Write,Read,Glob,Grep,Bash(npm run *),Bash(npm test*),Bash(npm ci),Bash(npm install *),Bash(npx vitest *),Bash(npx prettier *),Bash(npx eslint *),Bash(git *),Bash(gh issue view *),Bash(gh issue comment *),Bash(gh pr create *),Bash(gh pr view *)";
@@ -68,9 +68,13 @@ export function mergeBlocker(pr, files) {
 
 // CI's verdict from a PR's checks, or null while it is still pending.
 export function ciVerdict(checks) {
-  const ci = checks.filter((c) => c.name === CI_CHECK);
+  const ci = checks.filter((c) => CI_CHECKS.includes(c.name));
   if (ci.some((c) => c.bucket === "fail")) return "fail";
-  if (ci.length && ci.every((c) => c.bucket === "pass")) return "pass";
+  const passed = (name) => {
+    const runs = ci.filter((c) => c.name === name);
+    return runs.length > 0 && runs.every((c) => c.bucket === "pass");
+  };
+  if (CI_CHECKS.every(passed)) return "pass";
   return null;
 }
 
@@ -143,7 +147,8 @@ branch \`${branch}\`, which is checked out. Nobody is watching.
 1. Read the failure: \`gh run view ${run} --log-failed\`. Read the PR and its issue for
    context, and CLAUDE.md for the rules.
 2. Fix the cause. Change a test only if the test itself is wrong, and say so in the commit.
-3. Run \`npm run check\` until it passes.
+3. Run \`npm run check\` until it passes. If the \`e2e\` job failed, run \`npm run test:e2e\`
+   until it passes too.
 4. Commit, and push with \`git push origin ${branch}\`. Do not open a new PR.
 
 If the failure is not caused by this PR (flaky infrastructure, an outage, a secret that is
@@ -326,7 +331,7 @@ function pickIssue(owner, skip) {
   });
 }
 
-// Waits for CI's `check` job on the PR's head commit: "pass", "fail", "conflict" when the PR
+// Waits for CI's `check` and `e2e` jobs on the PR's head commit: "pass", "fail", "conflict" when the PR
 // conflicts with main (so CI won't run), or "none" if it never
 // finished. Matching by name works without branch protection (private repos on GitHub Free
 // have no required checks), and other checks such as CodeQL don't count.

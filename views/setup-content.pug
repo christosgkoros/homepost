@@ -6,7 +6,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Where should notes go?
-      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy or Zola one, source/_posts for a Hexo one. You can change both later in Settings.
+      p.muted The site in #{repoFullName} and the folder notes are saved to: content for a Hugo site, _posts for a Jekyll one, content/blog for an Eleventy or Zola one, source/_posts for a Hexo one, src/content/blog for an Astro one. You can change both later in Settings.
 
     if errors
       .alert(role="alert")
@@ -30,6 +30,18 @@ block content
       .alert(role="alert")
         | Your Zola config defines no tags taxonomy, and Zola fails to build a page with tags it doesn't define, so notes will be saved without tags. To use tags, add taxonomies = [{ name = "tags" }] to your config, then choose tags as the tags key in Settings.
 
+    //- Read from an Astro content schema (util/postCheck.js schemaSettings); used only when Astro is picked
+    if schemaKeys
+      input(type="hidden" name="schema_read" value="on")
+      input(type="hidden" name="date_key" value=schemaKeys.dateKey || "")
+      input(type="hidden" name="tags_key" value=schemaKeys.tagsKey || "")
+      input(type="hidden" name="description_key" value=schemaKeys.descriptionKey || "")
+      input(type="hidden" name="image_key" value=schemaKeys.imageKey || "")
+      if schemaKeys.fromSchema.length
+        p.muted From your #{schemaPath}, for Astro: #{schemaKeys.fromSchema.join(", ")}.
+          unless schemaKeys.tagsKey
+            |  Your schema has no tags key; tags are written anyway, and Astro ignores them.
+
     //- Suggested from the repo's files (util/siteDetection.js); parsed by util/publishing.js parseSetupForm
     fieldset.field
       legend Site
@@ -38,19 +50,19 @@ block content
           input(type="radio" name="generator" value=site.value checked=generator === site.value)
           |  #{site.label}
       .field-meta
-        span Picked from the files in your repository. If the folder below is content, _posts, content/blog or source/_posts, it follows the site you pick.
+        span Picked from the files in your repository. If the folder below is content, _posts, content/blog, source/_posts or src/content/blog, it follows the site you pick.
 
     +contentDirField(value)
     .field-meta
       span For Zola, the content folder needs an _index.md section file, or Zola won't build its pages.
 
-    //- Read from a Jekyll or Hexo _config.yml or a Zola config; used only when that site is picked
+    //- Read from a Jekyll or Hexo _config.yml or a Zola or Astro config; used only when that site is picked
     if imageUrl || urlTemplate
       input(type="hidden" name="image_url" value=imageUrl)
       input(type="hidden" name="url_template" value=urlTemplate)
       .field-meta
-        if generator === 'zola'
-          span From your Zola config:
+        if generator === 'zola' || generator === 'astro'
+          span From your #{generator === 'zola' ? 'Zola' : 'Astro'} config:
             |  Post links will look like #{urlTemplate}.
         else
           span From your _config.yml, for #{generator === 'hexo' ? 'Hexo' : 'Jekyll'}:

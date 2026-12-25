@@ -62,6 +62,14 @@ describe("listMigrations", () => {
   it("includes the Zola generator migration", async () => {
     expect(await listMigrations()).toContain("017_zola_generator.sql");
   });
+
+  it("includes the required keys migration", async () => {
+    expect(await listMigrations()).toContain("018_required_keys.sql");
+  });
+
+  it("includes the Astro generator migration", async () => {
+    expect(await listMigrations()).toContain("019_astro_generator.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -167,6 +175,7 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       ai_model: null,
       blog_description: null,
       description_key: null,
+      required_keys: null,
     });
 
     // The description key is NULL (none) or one of the offered names
@@ -185,8 +194,15 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     ).rejects.toThrow(/check constraint/);
     await pool.query("UPDATE settings SET front_matter = 'yaml' WHERE user_id = $1", [user.id]);
     await expect(
-      pool.query("UPDATE settings SET generator = 'astro' WHERE user_id = $1", [user.id]),
+      pool.query("UPDATE settings SET generator = 'gatsby' WHERE user_id = $1", [user.id]),
     ).rejects.toThrow(/check constraint/);
+    await expect(
+      pool.query("UPDATE settings SET image_key = 'hero image' WHERE user_id = $1", [user.id]),
+    ).rejects.toThrow(/check constraint/);
+    await pool.query(
+      "UPDATE settings SET generator = 'astro', image_key = 'heroImage' WHERE user_id = $1",
+      [user.id],
+    );
     await pool.query("UPDATE settings SET generator = 'jekyll' WHERE user_id = $1", [user.id]);
     await pool.query("UPDATE settings SET generator = 'eleventy' WHERE user_id = $1", [user.id]);
     await pool.query(
@@ -194,6 +210,15 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
       [user.id],
     );
     await pool.query("UPDATE settings SET generator = 'zola' WHERE user_id = $1", [user.id]);
+    // The required keys are a JSON object, read back parsed
+    await pool.query("UPDATE settings SET required_keys = $2::jsonb WHERE user_id = $1", [
+      user.id,
+      JSON.stringify({ source: "posts", keys: [{ key: "title" }] }),
+    ]);
+    const {
+      rows: [saved],
+    } = await pool.query("SELECT required_keys FROM settings WHERE user_id = $1", [user.id]);
+    expect(saved.required_keys).toEqual({ source: "posts", keys: [{ key: "title" }] });
     const {
       rows: [checks],
     } = await pool.query(

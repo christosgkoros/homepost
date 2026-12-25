@@ -1,7 +1,7 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { limiters } = require("../util/rateLimit");
-const { installUrl: appInstallUrl } = require("../util/githubApp");
+const { installUrl: appInstallUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
 const {
   GENERATORS,
   chosenContentDir,
@@ -10,19 +10,15 @@ const {
   publishingSettings,
 } = require("../util/publishing");
 const { detectSite } = require("../util/siteDetection");
+const { checkPosts, requiredKeys, schemaSettings } = require("../util/postCheck");
+const { loadContentSchema } = require("../util/contentSchema");
 
 // How long guessing the site type may hold up the folder step before it suggests Hugo
-const DETECT_TIMEOUT_MS = 5000;
+const DETECT_TIMEOUT_MS = READ_TIMEOUT_MS;
 
 // What the folder step says about a detected site with no preset (util/siteDetection.js detected):
 // why Other mode probably breaks its build
 const DETECTED_SITES = {
-  astro: {
-    label: "Astro",
-    article: "an",
-    reason:
-      "Astro checks each post against the site's schema, and the blog template needs pubDate and description, which Homepost doesn't write.",
-  },
   nextjs: {
     label: "Next.js",
     reason: "Next.js blogs each read their own front matter fields, often from .mdx files.",
@@ -121,9 +117,35 @@ function createSetupRouter({ config, settings, githubApp }) {
         { installationId, repoId, repoFullName },
         { signal: AbortSignal.timeout(DETECT_TIMEOUT_MS) },
       );
-      return await detectSite(reader);
+      const site = await detectSite(reader);
+      if (site.generator !== "astro") return site;
+      // Astro's keys follow its content schema, read as text, for the default folder
+      const config = await loadContentSchema(reader, defaultsFor("astro").contentDir).catch(
+        () => null,
+      );
+      return config?.schema
+        ? { ...site, schemaPath: config.path, schemaKeys: schemaSettings(config.schema) }
+        : site;
     } catch {
       return { generator: "hugo" };
+    }
+  }
+
+  // "Check against my posts" (util/postCheck.js) with the settings just saved, so the first note
+  // is already checked for the keys the site needs. A failure is silent and saves nothing.
+  async function saveRequiredKeys(userId) {
+    try {
+      const current = await settings.get(userId);
+      const publishing = publishingSettings(current, config);
+      const { installationId, repoId, repoFullName } = current;
+      const reader = await githubApp.repoReader(
+        { installationId, repoId, repoFullName, branch: publishing.branch },
+        { signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
+      );
+      const result = await checkPosts(reader, publishing);
+      await settings.saveRequiredKeys(userId, requiredKeys(result));
+    } catch {
+      console.error("Post check after setup failed");
     }
   }
 
@@ -157,6 +179,8 @@ function createSetupRouter({ config, settings, githubApp }) {
         siteSkipsDrafts: Boolean(site.siteSkipsDrafts),
         hexoDeploys: Boolean(site.hexoDeploys),
         zolaNoTags: Boolean(site.zolaNoTags),
+        schemaPath: site.schemaPath,
+        schemaKeys: site.schemaKeys,
       });
     } catch (err) {
       next(err);
@@ -183,11 +207,14 @@ function createSetupRouter({ config, settings, githubApp }) {
             siteSkipsDrafts: text("site_skips_drafts") === "on",
             hexoDeploys: text("hexo_deploys") === "on",
             zolaNoTags: text("zola_no_tags") === "on",
+            // Astro's schema keys, as parseSetupForm checked them
+            schemaKeys: text("schema_read") === "on" ? { ...values, fromSchema: [] } : undefined,
           },
           errors,
         );
       }
       await settings.saveSetup(req.user.id, values);
+      await saveRequiredKeys(req.user.id);
       res.redirect("/");
     } catch (err) {
       next(err);

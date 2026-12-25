@@ -76,6 +76,7 @@ const publishing = {
   tagsKey: null,
   descriptionKey: null,
   hexoDeploys: false,
+  requiredKeys: null,
 };
 const noop = async () => {};
 
@@ -87,8 +88,21 @@ app.locals.settings = {
   getOpenRouterKey: async () => "sk-or-e2e",
   markRepoUsed: noop,
   markOpenRouterUsed: noop,
+  // Not kept, so a check on /settings never stops another test's publish
+  saveRequiredKeys: noop,
 };
-app.locals.githubApp = { repoToken: async () => "e2e-token" };
+// Two existing posts for "Check against my posts" on /settings
+const posts = {
+  "content/notes/2024-05-02-new.md": "+++\ntitle = 'New'\ndate = 2024-05-02\nslug = 'new'\n+++\n",
+  "content/notes/2024-05-01-old.md": "+++\ntitle = 'Old'\ndate = 2024-05-01\nslug = 'old'\n+++\n",
+};
+app.locals.githubApp = {
+  repoToken: async () => "e2e-token",
+  repoReader: async () => ({
+    listMarkdown: async () => Object.keys(posts),
+    readFile: async (path) => posts[path] ?? null,
+  }),
+};
 app.locals.openrouterClient = {
   keyInfo: async () => ({ label: "e2e", usage: 0, limit: null }),
   listModels: async () => [{ id: "openai/gpt-4o-mini", name: "GPT-4o mini" }],

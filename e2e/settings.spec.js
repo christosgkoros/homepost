@@ -12,3 +12,18 @@ test("saving the settings says so", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Settings saved." })).toBeVisible();
   await expect(page.locator("#branch")).toHaveValue("live");
 });
+
+test("checking against my posts lists the keys Homepost won't write", async ({ page }) => {
+  await page.goto("/__e2e/sign-in?next=/settings");
+  await page.getByRole("button", { name: "Check against my posts" }).click();
+
+  const result = page.locator("#post-check").getByRole("status");
+  await expect(result).toContainText("Checked 2 posts.");
+  await expect(result).toContainText("slug: Add it as extra front matter");
+  // The keys are saved for publishing, with a way to clear them
+  const saved = page.locator("[data-required-keys]");
+  await expect(saved).toContainText("Notes must have these keys, which every checked post has:");
+  await expect(saved).toContainText("title, date, slug.");
+  await expect(saved.getByRole("button", { name: "My site doesn't need these" })).toBeVisible();
+  await expectAccessible(page);
+});

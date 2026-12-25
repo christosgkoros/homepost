@@ -99,7 +99,7 @@ To check more of the app, add its folder to `include` in [`tsconfig.json`](../ts
 
 `npm run test:e2e` runs the specs in [`e2e/`](../e2e) in Chromium, 360 px and 1280 px wide. Install the browser once with `npx playwright install chromium`. [`playwright.config.js`](../playwright.config.js) starts [`e2e/server.js`](../e2e/server.js) on a free port: the real `app.js` with GitHub, Mastodon, Bluesky, OpenRouter and Postgres faked, every outgoing `fetch` refused, none of `.env` used, and `GET /__e2e/sign-in?next=/path` to sign in a fake user. Nothing in `bin/www` or `app.js` loads it (`app.test.js` checks).
 
-Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI doesn't run these yet, so run them when you change views, styles or `public/javascripts/`.
+Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI's `e2e` job runs them on every PR (and the agent loop waits for it), but run them yourself when you change views, styles or `public/javascripts/`. When it fails, the run's `playwright-report` artifact holds the HTML report and the traces.
 
 ## Fixture builds
 

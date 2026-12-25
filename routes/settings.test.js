@@ -18,6 +18,10 @@ const app = require("../app");
 const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
 let settingsRow;
 let updates;
+// What saveRequiredKeys stored, parsed: null clears them
+let keySaves;
+// What saveImageKey stored (Astro only)
+let imageKeySaves;
 const realGitHubApp = app.locals.githubApp;
 
 beforeEach(() => {
@@ -33,6 +37,8 @@ beforeEach(() => {
     draft: false,
   };
   updates = [];
+  keySaves = [];
+  imageKeySaves = [];
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql, params) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
@@ -41,6 +47,14 @@ beforeEach(() => {
     if (sql.includes("UPDATE settings SET repo_last_used_at")) return { rows: [] };
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
+      return { rows: [] };
+    }
+    if (sql.includes("UPDATE settings SET required_keys")) {
+      keySaves.push(params[1] === null ? null : JSON.parse(params[1]));
+      return { rows: [] };
+    }
+    if (sql.includes("UPDATE settings SET image_key")) {
+      imageKeySaves.push(params[1]);
       return { rows: [] };
     }
     throw new Error(`Unexpected query in test: ${sql}`);
@@ -649,7 +663,7 @@ describe("/settings", () => {
     expect(res.text).toContain('value="{slug}/index.md"');
     expect(res.text).toContain('value="toml"');
     expect(res.text).toContain("By date (default):");
-    expect(res.text).toContain("Hugo or Jekyll site");
+    expect(res.text).toContain("Where notes go in your site");
     expect(res.text).not.toContain("untitled note");
   });
 
@@ -661,9 +675,11 @@ describe("/settings", () => {
   });
 
   it("rejects an unknown site generator and saves nothing", async () => {
-    const res = await save({ ...VALID, generator: "astro" });
+    const res = await save({ ...VALID, generator: "gatsby" });
     expect(res.status).toBe(400);
-    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.");
+    expect(res.text).toContain(
+      "Choose Hugo, Jekyll, Eleventy, Hexo, Zola, Astro or Other Markdown site.",
+    );
     expect(updates).toEqual([]);
   });
 
@@ -774,5 +790,250 @@ describe("/settings", () => {
     expect(res.status).toBe(403);
     expect(res.text).toContain("Reload the page");
     expect(updates).toEqual([]);
+  });
+});
+
+describe("Check against my posts", () => {
+  const POSTS = {
+    "src/content/blog/2024-05-01-new.md":
+      "---\ntitle: New\npubDate: 2024-05-01\ndescription: d\nheroImage: /a.jpg\n---\nBody\n",
+    "src/content/blog/2023-01-01-old.md":
+      "---\ntitle: Old\npubDate: 2023-01-01\ndescription: d\nheroImage: /b.jpg\ntags: [x]\n---\n",
+  };
+
+  async function check() {
+    const agent = signedIn();
+    const _csrf = await tokenFrom(agent);
+    return request(agent).post("/settings/check-posts").type("form").send({ _csrf });
+  }
+
+  it("lists the keys every post has and the ones Homepost won't write, with hints", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog", branch: "live" };
+    const asked = [];
+    app.locals.githubApp = {
+      repoReader: async (repo, { signal }) => {
+        asked.push({ repo, signal });
+        return {
+          listMarkdown: async (dir) => (dir === "src/content/blog" ? Object.keys(POSTS) : []),
+          readFile: async (path) => POSTS[path],
+        };
+      },
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('action="/settings/check-posts" method="POST"');
+    expect(asked[0].repo).toEqual({
+      installationId: "7",
+      repoId: "8",
+      repoFullName: "mona/blog",
+      branch: "live",
+    });
+    expect(asked[0].signal).toBeInstanceOf(AbortSignal);
+    expect(res.text).toContain("Checked 2 posts.");
+    expect(res.text).toMatch(/Homepost writes\s<code>title<\/code>\./);
+    expect(res.text).toMatch(
+      /Every one has:\s<code>title<\/code>, <code>pubDate<\/code>, <code>description<\/code>, <code>heroImage<\/code>\./,
+    );
+    expect(res.text).toContain("<code>pubDate</code>: Choose pubDate as the date key.");
+    expect(res.text).toMatch(/<code>description<\/code>: Choose description as the description/);
+    expect(res.text).toMatch(/<code>heroImage<\/code>: Add it as extra front matter/);
+    expect(res.text).not.toContain("<code>tags</code>:"); //not every post has tags
+    expect(updates).toEqual([]);
+    // The keys every post has are saved for publishing, and shown with a way to clear them
+    expect(keySaves).toEqual([
+      {
+        source: "posts",
+        keys: [{ key: "title" }, { key: "pubDate" }, { key: "description" }, { key: "heroImage" }],
+      },
+    ]);
+    expect(res.text).toContain("Notes must have these keys, which every checked post has:");
+    expect(res.text).toContain('action="/settings/required-keys/clear" method="POST"');
+    expect(res.text).toContain("My site doesn't need these");
+  });
+
+  it("shows the saved keys with their schema types, and clears them", async () => {
+    settingsRow = {
+      ...settingsRow,
+      required_keys: {
+        source: "schema",
+        keys: [
+          { key: "title", type: "string" },
+          { key: "pubDate", type: "date" },
+        ],
+      },
+    };
+    const agent = signedIn();
+    const page = await request(agent).get("/settings");
+    expect(page.text).toContain("Notes must have these keys, from your site's schema:");
+    expect(page.text).toMatch(/<code>title<\/code> \(text\), <code>pubDate<\/code> \(a date\)\./);
+    const _csrf = page.text.match(/name="_csrf" value="([\w-]+)"/)[1];
+    const res = await request(agent)
+      .post("/settings/required-keys/clear")
+      .type("form")
+      .send({ _csrf });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?keysCleared#post-check-title");
+    expect(keySaves).toEqual([null]);
+
+    settingsRow = { ...settingsRow, required_keys: null };
+    const cleared = await request(agent).get("/settings?keysCleared");
+    expect(cleared.text).toContain("Notes are published without checking for these keys.");
+    expect(cleared.text).not.toContain("Notes must have these keys");
+  });
+
+  it("refuses to clear the saved keys without the CSRF token", async () => {
+    const res = await request(signedIn()).post("/settings/required-keys/clear").type("form");
+    expect(res.status).toBe(403);
+    expect(keySaves).toEqual([]);
+  });
+
+  it("saves the schema's required keys with their types, and nothing when the check fails", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog" };
+    const config = `const blog = defineCollection({
+  schema: z.object({ title: z.string(), pubDate: z.coerce.date(), draft: z.boolean().optional() }),
+});
+export const collections = { blog };`;
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => [],
+        readFile: async (path) => (path === "src/content.config.ts" ? config : null),
+      }),
+    };
+    await check();
+    expect(keySaves).toEqual([
+      {
+        source: "schema",
+        keys: [
+          { key: "title", type: "string" },
+          { key: "pubDate", type: "date" },
+        ],
+      },
+    ]);
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    app.locals.githubApp = { repoReader: async () => Promise.reject(new Error("down")) };
+    await check();
+    expect(keySaves).toHaveLength(1);
+  });
+
+  it("says when the folder has no posts", async () => {
+    app.locals.githubApp = {
+      repoReader: async () => ({ listMarkdown: async () => [], readFile: async () => null }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("no posts found in the content folder");
+  });
+
+  it("checks against the content schema when the site has one", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog" };
+    const config = `import { defineCollection, z } from "astro:content";
+import { glob } from "astro/loaders";
+const blog = defineCollection({
+  loader: glob({ base: "./src/content/blog", pattern: "**/*.md" }),
+  schema: ({ image }) => z.object({
+    title: z.string(),
+    pubDate: z.coerce.date(),
+    category: z.enum(["notes", "essays"]),
+    tags: z.string(),
+    heroImage: image().optional(),
+  }),
+});
+export const collections = { blog };`;
+    const read = [];
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => Object.keys(POSTS),
+        readFile: async (path) => {
+          read.push(path);
+          if (path === "src/content.config.ts") return config;
+          const err = new Error("GitHub GET failed: 404");
+          err.status = 404;
+          throw err;
+        },
+      }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(read).toEqual(["src/content.config.ts"]); //no posts read
+    expect(res.text).toMatch(
+      /schema of the\s<code>blog<\/code>\scollection in\s<code>src\/content\.config\.ts<\/code>/,
+    );
+    expect(res.text).toContain("<code>title</code>: Homepost writes it");
+    expect(res.text).toContain("<code>pubDate</code>: Homepost doesn't write it");
+    expect(res.text).toContain("<code>tags</code>: Homepost writes it, with another type");
+    expect(res.text).toContain("<code>pubDate</code>: Choose pubDate as the date key.");
+    expect(res.text).toContain(
+      "<code>category</code>: Add it as extra front matter with one of: notes, essays.",
+    );
+    expect(res.text).toContain(
+      "<code>tags</code>: the schema expects text, Homepost writes a list of text.",
+    );
+    expect(res.text).not.toContain("<code>heroImage</code>");
+    expect(imageKeySaves).toEqual([]); //a Hugo site keeps no image key
+
+    // An Astro site's check saves the schema's image key, and /settings explains it
+    settingsRow = { ...settingsRow, generator: "astro", front_matter: "yaml" };
+    const astro = await check();
+    expect(imageKeySaves).toEqual(["heroImage"]);
+    expect(astro.text).toContain("Astro checks every post against src/content.config.ts");
+    expect(astro.text).toContain(
+      "An untitled note gets no title, which the blog template requires",
+    );
+    expect(astro.text).toContain("Choose Page bundle to fill heroImage");
+    settingsRow = { ...settingsRow, path_template: "{slug}/index.md", image_key: "heroImage" };
+    const bundle = await request(signedIn()).get("/settings");
+    expect(bundle.text).toContain("A note's first photo goes into heroImage, next to index.md.");
+  });
+
+  it("falls back to existing posts when the schema can't be read", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog" };
+    const files = {
+      ...POSTS,
+      "src/content/config.ts": "const blog = defineCollection({ schema: shared });",
+    };
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => Object.keys(POSTS),
+        readFile: async (path) => files[path] ?? null,
+      }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("so this compares with your existing posts");
+    expect(res.text).toContain("Checked 2 posts.");
+  });
+
+  it("shows a short message when GitHub fails, never the response", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => {
+          const err = new Error("GitHub GET /repos/mona/blog/git/trees/HEAD failed: 404");
+          err.status = 404;
+          err.body = "secret response body";
+          throw err;
+        },
+      }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Couldn't read your posts from GitHub. Try again in a moment.");
+    expect(res.text).not.toContain("secret response body");
+    expect(res.text).not.toContain("/git/trees/");
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("secret");
+  });
+
+  it("asks a user whose repo was removed to reconnect first", async () => {
+    settingsRow = { ...settingsRow, repo_id: null, installation_id: null };
+    app.locals.githubApp = {}; //no GitHub call
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Reconnect your repository to check your posts.");
+  });
+
+  it("refuses a POST without the CSRF token", async () => {
+    const res = await request(signedIn()).post("/settings/check-posts").type("form").send({});
+    expect(res.status).toBe(403);
   });
 });

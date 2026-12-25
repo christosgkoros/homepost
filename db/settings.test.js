@@ -76,13 +76,19 @@ describe("createSettings", () => {
       tagsKey: "none",
       descriptionKey: "summary",
       hexoDeploys: true,
+      requiredKeys: null,
+      imageKey: null,
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key, hexo_deploys\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key, hexo_deploys, required_keys, image_key\s+FROM settings/,
     );
+    const requiredKeys = { source: "posts", keys: [{ key: "title" }] };
+    expect(
+      (await createSettings(fakePool([{ required_keys: requiredKeys }])).get("1")).requiredKeys,
+    ).toEqual(requiredKeys);
     expect((await createSettings(fakePool([{}])).get("1")).hexoDeploys).toBe(false);
     expect((await createSettings(fakePool([{}])).get("1")).extraFrontMatter).toBeNull();
     // NULL means the generator's default key names, and no description
@@ -108,6 +114,46 @@ describe("createSettings", () => {
     expect(pool.queries[0].sql).toMatch(/repo_id = NULL/);
     expect(pool.queries[0].params).toEqual(["1", "99"]);
     expect(pool.queries[1].params).toEqual(["1", 7, "mona/blog"]);
+  });
+
+  it("saves the required keys as JSON, clears them with null", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.saveRequiredKeys("1", { source: "schema", keys: [{ key: "a", type: "date" }] });
+    await settings.saveRequiredKeys("1", null);
+    expect(pool.queries[0].sql).toMatch(/SET required_keys = \$2::jsonb WHERE user_id = \$1/);
+    expect(pool.queries.map(({ params }) => params)).toEqual([
+      ["1", '{"source":"schema","keys":[{"key":"a","type":"date"}]}'],
+      ["1", null],
+    ]);
+  });
+
+  it("forgets the required keys with the repo, and when the site type or folder changes", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.saveInstallation("1", "99");
+    await settings.saveRepo("1", { id: 7, fullName: "mona/blog" });
+    await settings.clearRepo("1");
+    await settings.clearInstallation("99");
+    await settings.removeRepos("99", [7]);
+    await settings.savePublishing("1", { contentDir: "posts", generator: "hugo" });
+    await settings.saveSetup("1", { contentDir: "posts", generator: "hugo" });
+    const [install, repo, clear, uninstall, removed, publishing, setup] = pool.queries.map(
+      ({ sql }) => sql.replace(/\s+/g, " "),
+    );
+    for (const sql of [install, clear, uninstall, removed]) {
+      expect(sql).toContain("required_keys = NULL");
+    }
+    expect(repo).toContain(
+      "CASE WHEN repo_id IS DISTINCT FROM $2 THEN NULL ELSE required_keys END",
+    );
+    // savePublishing's generator is $8 and folder $2, saveSetup's $2 and $3
+    expect(publishing).toContain(
+      "CASE WHEN generator IS DISTINCT FROM $8 OR content_dir IS DISTINCT FROM $2 THEN NULL",
+    );
+    expect(setup).toContain(
+      "CASE WHEN generator IS DISTINCT FROM $2 OR content_dir IS DISTINCT FROM $3 THEN NULL",
+    );
   });
 
   it("clears the installation and repo of whoever used an installation", async () => {
@@ -144,7 +190,7 @@ describe("createSettings", () => {
     });
     expect(pool.queries[0].sql).toMatch(/UPDATE settings SET content_dir = \$2/);
     expect(pool.queries[0].sql).toMatch(
-      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12, date_key = \$13, tags_key = \$14,\s+description_key = \$15\s+WHERE user_id = \$1/,
+      /path_template = \$7, generator = \$8, image_dir = \$9, image_url = \$10,\s+extra_front_matter = \$11::jsonb, site_skips_drafts = \$12, date_key = \$13, tags_key = \$14,\s+description_key = \$15, required_keys = CASE/,
     );
     expect(pool.queries[0].params).toEqual([
       "1",
@@ -232,8 +278,35 @@ describe("createSettings", () => {
       false,
       false,
       null,
+      null,
+      null,
+      null,
     ]);
-    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true, true, "none"]);
+    expect(pool.queries[1].params.slice(7, 12)).toEqual([null, null, true, true, "none"]);
+  });
+
+  it("saves Astro's schema keys at setup, and the image key from the check", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.saveSetup("1", {
+      generator: "astro",
+      contentDir: "src/content/blog",
+      frontMatter: "yaml",
+      tagsKey: "tags",
+      dateKey: "pubDate",
+      descriptionKey: null,
+      imageKey: "heroImage",
+    });
+    await settings.saveImageKey("1", "");
+    const sql = pool.queries[0].sql.replace(/\s+/g, " ");
+    expect(sql).toContain("date_key = COALESCE($13, date_key)");
+    expect(sql).toContain(
+      "description_key = CASE WHEN $2 = 'astro' THEN $14 ELSE description_key END",
+    );
+    expect(sql).toContain("image_key = $15");
+    expect(pool.queries[0].params.slice(11)).toEqual(["tags", "pubDate", null, "heroImage"]);
+    expect(pool.queries[1].sql).toBe("UPDATE settings SET image_key = $2 WHERE user_id = $1");
+    expect(pool.queries[1].params).toEqual(["1", null]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {
@@ -264,7 +337,7 @@ describe("createSettings", () => {
       "UPDATE settings SET repo_last_used_at = now() WHERE user_id = $1",
     );
     expect(pool.queries[1].sql).toMatch(
-      /installation_id = NULL, repo_id = NULL, repo_full_name = NULL,\s+repo_last_used_at = NULL WHERE user_id = \$1/,
+      /installation_id = NULL, repo_id = NULL, repo_full_name = NULL,\s+repo_last_used_at = NULL, required_keys = NULL WHERE user_id = \$1/,
     );
     expect(pool.queries.map((q) => q.params)).toEqual([["1"], ["1"]]);
 

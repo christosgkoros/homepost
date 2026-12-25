@@ -8,9 +8,10 @@ const GENERATORS = [
   { value: "eleventy", label: "Eleventy (Build Awesome)" },
   { value: "hexo", label: "Hexo" },
   { value: "zola", label: "Zola" },
+  { value: "astro", label: "Astro" },
   { value: "other", label: "Other Markdown site" },
 ];
-const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.";
+const CHOOSE_GENERATOR = "Choose Hugo, Jekyll, Eleventy, Hexo, Zola, Astro or Other Markdown site.";
 const isGenerator = (value) => GENERATORS.some((g) => g.value === value);
 // Hugo's own content root: the suggested folder, and always offered in the folder choice
 const DEFAULT_CONTENT_DIR = "content";
@@ -101,6 +102,21 @@ const GENERATOR_DEFAULTS = {
     dateKey: "date",
     tagsKey: "tags",
   },
+  // withastro/astro examples/blog (src/content.config.ts): posts in src/content/blog, a required
+  // pubDate and description, and public/ copied to the site root. Its schema has no tags key, and
+  // zod drops unknown keys, so tags are written anyway. Setup follows the site's own schema
+  // (util/postCheck.js schemaSettings).
+  astro: {
+    contentDir: "src/content/blog",
+    pathTemplate: "{slug}.md",
+    frontMatter: "yaml",
+    imageDir: "public/images",
+    imageUrl: "/images",
+    extraFrontMatter: [],
+    dateKey: "pubDate",
+    tagsKey: "tags",
+    descriptionKey: "description",
+  },
   other: HUGO_DEFAULTS,
 };
 const defaultsFor = (generator) => GENERATOR_DEFAULTS[isGenerator(generator) ? generator : "hugo"];
@@ -114,6 +130,8 @@ const DEFAULT_FIELDS = {
   extraFrontMatter: "extra front matter",
   dateKey: "date key",
   tagsKey: "tags key",
+  // Only Astro's defaults have one; for the others it is null, no description
+  descriptionKey: "description",
 };
 
 // Jekyll can't keep images next to a post without a plugin, and Hexo's post asset folders are a
@@ -122,7 +140,7 @@ const DEFAULT_FIELDS = {
 // (or JSON, which Homepost doesn't write).
 const isPageBundle = (template) => template.endsWith("/index.md");
 const offersPageBundle = (generator) => generator !== "jekyll" && generator !== "hexo";
-const offersToml = (generator) => !["jekyll", "eleventy", "hexo"].includes(generator);
+const offersToml = (generator) => !["jekyll", "eleventy", "hexo", "astro"].includes(generator);
 // Why /settings refuses a page bundle or TOML for the generators that don't offer them
 const PAGE_BUNDLE_REFUSED = {
   jekyll: "Jekyll can't keep photos next to a post, so choose a layout other than Page bundle.",
@@ -132,6 +150,7 @@ const TOML_REFUSED = {
   jekyll: "Jekyll reads only YAML front matter, so choose YAML.",
   eleventy: "Eleventy reads YAML front matter by default, so choose YAML.",
   hexo: "Hexo reads YAML front matter, not TOML, so choose YAML.",
+  astro: "Astro's content collections read YAML front matter, so choose YAML.",
 };
 
 // Without a saved template, links follow the HUGO_HOST pattern of the single-user setup
@@ -143,7 +162,8 @@ function defaultUrlTemplate(host) {
 // draftLine; Hexo's front matter docs list published, and it leaves out unpublished posts).
 // Eleventy has no drafts of its own: only a site that leaves out draft: true pages, as
 // eleventy-base-blog's drafts preprocessor does, gets them (siteSkipsDrafts). Other sites would
-// publish the file anyway, so they get no draft choice and every note is published.
+// publish the file anyway, so they get no draft choice and every note is published. That includes
+// Astro, which has had no draft convention since content collections replaced draft handling.
 function supportsDrafts(generator, siteSkipsDrafts = false) {
   if (generator === "eleventy") return Boolean(siteSkipsDrafts);
   return ["hugo", "jekyll", "hexo", "zola"].includes(generator);
@@ -171,6 +191,8 @@ function publishingSettings(row, config) {
     dateKey: DATE_KEYS.includes(row?.dateKey) ? row.dateKey : defaults.dateKey,
     tagsKey: TAGS_KEYS.includes(row?.tagsKey) ? row.tagsKey : defaults.tagsKey,
     descriptionKey: descriptionKeyOrNull(row?.descriptionKey),
+    // The content schema's image key, such as heroImage, for Astro only (util/hugo.js formatOutput)
+    ...(generator === "astro" ? { imageKey: astroImageKey(row?.imageKey) } : {}),
   };
 }
 
@@ -459,8 +481,9 @@ function parseSetupForm(body) {
   const jekyll = generator === "jekyll";
   const hexo = generator === "hexo";
   const zola = generator === "zola";
+  const astro = generator === "astro";
   const imageUrl = jekyll ? trimTrailingSlashes(formText(body, "image_url")) : "";
-  const urlTemplate = jekyll || hexo || zola ? formText(body, "url_template") : "";
+  const urlTemplate = jekyll || hexo || zola || astro ? formText(body, "url_template") : "";
   const values = {
     generator,
     contentDir: isDefault ? defaults.contentDir : typed,
@@ -477,6 +500,7 @@ function parseSetupForm(body) {
     // From detection (util/siteDetection.js zolaSuggestions): Zola fails to build a page whose
     // tags taxonomy the config doesn't define, so such a site gets no tags
     tagsKey: zola ? (body?.zola_no_tags === "on" ? "none" : "tags") : null,
+    ...(astro ? astroSchemaKeys(body, defaults) : {}),
   };
   const errors = [
     isGenerator(generator) ? null : CHOOSE_GENERATOR,
@@ -487,6 +511,29 @@ function parseSetupForm(body) {
   return { values, errors };
 }
 
+// An Astro site's keys read from its content schema at setup (util/postCheck.js schemaSettings),
+// as hidden fields, so checked again: anything not offered falls back to Astro's defaults. With
+// schema_read on, a missing description key means the schema has none, so none is written.
+function astroSchemaKeys(body, defaults) {
+  const key = (name, offered) =>
+    offered.includes(formText(body, name)) ? formText(body, name) : null;
+  const tagsKeys = TAGS_KEYS.filter((k) => k !== "none");
+  return {
+    dateKey: key("date_key", DATE_KEYS) || defaults.dateKey,
+    tagsKey: key("tags_key", tagsKeys) || defaults.tagsKey,
+    descriptionKey:
+      key("description_key", DESCRIPTION_KEYS) ||
+      (body?.schema_read === "on" ? null : defaults.descriptionKey),
+    imageKey: astroImageKey(formText(body, "image_key")),
+  };
+}
+
+// A plain key name that isn't one Homepost writes itself, or null
+function astroImageKey(key) {
+  const ok = typeof key === "string" && FIELD_KEY.test(key);
+  return ok && !reservedKeys().includes(key.toLowerCase()) ? key : null;
+}
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Picking a generator other than the saved one (from) replaces each field that still holds the
@@ -495,7 +542,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function switchGenerator(values, from) {
   const to = values.generator;
   if (!isGenerator(to) || !isGenerator(from) || to === from) return [];
-  const [oldDefaults, newDefaults] = [defaultsFor(from), defaultsFor(to)];
+  const withNull = (defaults) => ({ descriptionKey: null, ...defaults });
+  const [oldDefaults, newDefaults] = [withNull(defaultsFor(from)), withNull(defaultsFor(to))];
   const isOldDefault = (field) =>
     same(values[field], oldDefaults[field]) ||
     ((field === "imageDir" || field === "imageUrl") && values[field] === "");
@@ -596,6 +644,7 @@ module.exports = {
   DATE_KEYS,
   TAGS_KEYS,
   DESCRIPTION_KEYS,
+  FIELD_KEY,
   defaultsFor,
   offersPageBundle,
   offersToml,
