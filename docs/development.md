@@ -22,7 +22,7 @@ How to run Homepost on your own machine. The [README](../README.md#host-it-yours
 | `NODE_ENV`                  | `production` on Cloud Run, so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                                                                                                      |
 | `KMS_KEY_NAME`              | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets. Set this or `LOCAL_MASTER_KEY`.                                                                |
 | `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production. Optional outside production: generated on first start (see [Local secrets](#local-secrets)). |
-| `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky. See [Bluesky OAuth](#bluesky-oauth-optional).                                                      |
+| `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky in production; locally 127.0.0.1 needs none. See [Bluesky OAuth](#bluesky-oauth-optional).          |
 | `HUGO_HOST`                 | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                                                                      |
 | `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out.                                                                    |
 | `COMMIT_SHA`                | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                                                                 |
@@ -60,19 +60,17 @@ Add a schema change as a new file such as `migrations/002_add_something.sql`; ne
 
 ## Bluesky OAuth (optional)
 
-Bluesky uses atproto OAuth and needs `DATABASE_URL`. Without `BLUESKY_OAUTH_PRIVATE_KEY` the Bluesky features stay hidden and `/oauth/bluesky/client-metadata.json` and `/oauth/bluesky/jwks.json` return 404.
+Bluesky uses atproto OAuth and needs `DATABASE_URL`. Without `BLUESKY_OAUTH_PRIVATE_KEY`, `/oauth/bluesky/client-metadata.json` and `/oauth/bluesky/jwks.json` return 404, and in production the Bluesky features stay hidden.
 
 In production the app is a confidential client: its `client_id` is `<host>/oauth/bluesky/client-metadata.json`, it authenticates with `private_key_jwt` using the key's public half from `/oauth/bluesky/jwks.json`, and its redirect URI is `<host>/oauth/bluesky/callback`, built from the request host.
 
-For local development:
+For local development you need no key. Open the app at http://127.0.0.1:3000 (or `http://[::1]:3000`), not `localhost`. On those hosts the app uses atproto's loopback client (`client_id` `http://localhost?redirect_uri=…&scope=…`, redirect `http://127.0.0.1:3000/oauth/bluesky/callback`, no client authentication, so no key), and authorization servers never need to reach your machine. The session cookie is set for the host you opened, so the callback on `127.0.0.1` only finds your session if you started there; on `localhost`, `/settings` says to open `127.0.0.1` instead of offering to connect. Without a key, Bluesky stays hidden on any other host, and when `NODE_ENV` is `production`.
 
-1. Generate a key and put the printed line in `.env` as `BLUESKY_OAUTH_PRIVATE_KEY`:
+To try the confidential client's documents locally, generate a key and put the printed line in `.env` as `BLUESKY_OAUTH_PRIVATE_KEY`:
 
-   ```sh
-   node -e "require('@atproto/oauth-client-node').JoseKey.generate(['ES256'],'bluesky-1').then(k=>console.log(JSON.stringify(k.privateJwk)))"
-   ```
-
-2. Open the app at http://127.0.0.1:3000, not `localhost`. On a loopback host the app uses atproto's loopback client instead (`client_id` `http://localhost?redirect_uri=…&scope=…`, redirect `http://127.0.0.1:3000/oauth/bluesky/callback`, no client authentication), so authorization servers never need to reach your machine. The session cookie is set for the host you opened, so the callback on `127.0.0.1` only finds your session if you started there.
+```sh
+node -e "require('@atproto/oauth-client-node').JoseKey.generate(['ES256'],'bluesky-1').then(k=>console.log(JSON.stringify(k.privateJwk)))"
+```
 
 The production key is generated and stored in Secret Manager by the owner, not in this repository.
 

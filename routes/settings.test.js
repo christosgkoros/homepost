@@ -57,6 +57,7 @@ beforeEach(() => {
       imageKeySaves.push(params[1]);
       return { rows: [] };
     }
+    if (sql.includes("FROM bluesky_connections")) return { rows: [] }; //keyless loopback client
     throw new Error(`Unexpected query in test: ${sql}`);
   });
 });

@@ -1,8 +1,10 @@
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import {
+  blueskyClientFactory,
   clientMetadata,
   createClientFactory,
+  isLoopbackAddress,
   loadKey,
   loopbackClientMetadata,
   parsePrivateKey,
@@ -100,6 +102,12 @@ describe("client metadata", () => {
       expect(clientId.searchParams.get("scope")).toBe(SCOPE);
     },
   );
+
+  it("redirects back to [::1] when opened there", () => {
+    expect(clientMetadata("http://[::1]:3000").redirect_uris).toEqual([
+      "http://[::1]:3000/oauth/bluesky/callback",
+    ]);
+  });
 });
 
 describe("createClientFactory", () => {
@@ -143,4 +151,71 @@ describe("createClientFactory", () => {
       expect(client.clientMetadata.scope).toBe(SCOPE);
     },
   );
+
+  it("with a key, offers Bluesky on every origin", async () => {
+    const key = loadKey(await generateJwk());
+    const blueskyClientFor = createClientFactory({ key, store: fakeStore(), buildClient });
+    for (const origin of ["https://homepost.example", "http://localhost:3000"]) {
+      expect(blueskyClientFor.offers(origin)).toBe(true);
+    }
+  });
+
+  describe("without a key (the loopback client)", () => {
+    const keyless = (build = buildClient) =>
+      createClientFactory({ key: null, store: fakeStore(), buildClient: build });
+
+    it.each(["http://127.0.0.1:3000", "http://[::1]:3000"])(
+      "builds a real loopback client without keys on %s",
+      async (origin) => {
+        const blueskyClientFor = keyless();
+        expect(blueskyClientFor.offers(origin)).toBe(true);
+        const client = await blueskyClientFor(1, origin);
+        expect(client.clientMetadata.token_endpoint_auth_method).toBe("none");
+        expect(new URL(client.clientMetadata.client_id).origin).toBe("http://localhost");
+        expect(client.jwks).toEqual({ keys: [] });
+      },
+    );
+
+    it.each([
+      "http://localhost:3000",
+      "https://127.0.0.1:3000",
+      "https://homepost.example",
+      "http://192.168.1.5:3000",
+    ])("doesn't offer Bluesky on %s, and refuses to build a client there", async (origin) => {
+      const build = vi.fn();
+      const blueskyClientFor = keyless(build);
+      expect(blueskyClientFor.offers(origin)).toBe(false);
+      await expect(blueskyClientFor(1, origin)).rejects.toThrow(/127\.0\.0\.1/);
+      expect(build).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("isLoopbackAddress", () => {
+  it("is http on 127.0.0.1 or [::1] only", () => {
+    expect(isLoopbackAddress("http://127.0.0.1:3000")).toBe(true);
+    expect(isLoopbackAddress("http://[::1]")).toBe(true);
+    expect(isLoopbackAddress("http://localhost:3000")).toBe(false);
+    expect(isLoopbackAddress("https://127.0.0.1")).toBe(false);
+  });
+});
+
+describe("blueskyClientFactory (app.js)", () => {
+  const store = { stateStore: () => ({}), sessionStore: () => ({}), requestLock: async () => {} };
+
+  it("is null in production without a key, which hides Bluesky", () => {
+    expect(blueskyClientFactory({ key: null, store, production: true })).toBeNull();
+  });
+
+  it("is the keyless loopback client outside production", () => {
+    const blueskyClientFor = blueskyClientFactory({ key: null, store, production: false });
+    expect(blueskyClientFor.offers("http://127.0.0.1:3000")).toBe(true);
+    expect(blueskyClientFor.offers("https://homepost.example")).toBe(false);
+  });
+
+  it("uses the key in production, as before", async () => {
+    const key = loadKey(await generateJwk());
+    const blueskyClientFor = blueskyClientFactory({ key, store, production: true });
+    expect(blueskyClientFor.offers("https://homepost.example")).toBe(true);
+  });
 });

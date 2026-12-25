@@ -389,7 +389,7 @@ block content
         .composer-actions
           button.button.button-primary(type="submit") Connect Mastodon
 
-  if bluesky
+  if bluesky || blueskyHint
     section.composer#bluesky(aria-labelledby="bluesky-title")
       .composer-head
         h2#bluesky-title Bluesky
@@ -400,7 +400,7 @@ block content
       else if blueskyNotice
         p.muted(role="status")= blueskyNotice
 
-      if bluesky.connection
+      if bluesky && bluesky.connection
         p
           | Connected as#{" "}
           strong= bluesky.connection.handle || bluesky.connection.did
@@ -408,6 +408,11 @@ block content
           input(type="hidden" name="_csrf" value=csrfToken)
           .composer-actions
             button.button(type="submit") Disconnect
+      else if blueskyHint
+        p#bluesky-hint
+          | To connect Bluesky, open Homepost at#{" "}
+          a(href=blueskyHint + "/settings")= blueskyHint
+          | #{" "}instead of localhost: Bluesky's local sign-in only returns to that address.
       else
         form(action="/settings/bluesky/connect" method="POST")
           input(type="hidden" name="_csrf" value=csrfToken)

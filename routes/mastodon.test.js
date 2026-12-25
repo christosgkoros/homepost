@@ -39,6 +39,7 @@ beforeEach(async () => {
       return { rows: [{ installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" }] };
     }
     if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
+    if (sql.includes("FROM bluesky_connections")) return { rows: [] }; //keyless loopback client
     throw new Error(`Unexpected query in test: ${sql}`);
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -111,7 +112,8 @@ describe("the Mastodon section of /settings", () => {
     expect(html).toContain('name="instance"');
     expect(html).toContain("Connect Mastodon");
     expect(html).not.toContain("/settings/mastodon/disconnect");
-    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(3); //sign out, settings, post check
+    //sign out, settings, post check, and Connect Bluesky (the keyless loopback client on 127.0.0.1)
+    expect(html.match(/name="_csrf" value="[\w-]{43}"/g)).toHaveLength(4);
   });
 
   it("shows the handle and a disconnect button when connected", async () => {
