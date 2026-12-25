@@ -8,7 +8,6 @@ function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
   const router = express.Router();
   // Every OAuth route and logout, per client IP
   router.use(limiters.signIn);
-  const allowed = config.github_allowed_logins;
 
   // req.protocol honours X-Forwarded-Proto (trust proxy), so this stays https behind Cloud Run
   const redirectUri = (req) => `${req.protocol}://${req.get("host")}/auth/github/callback`;
@@ -53,6 +52,8 @@ function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
       return res.redirect("/login?error=github");
     }
 
+    //read per sign-in: /setup/local sets it to the new App's owner (util/localGitHubApp.js)
+    const allowed = config.github_allowed_logins;
     if (allowed.length && !allowed.includes(profile.login.toLowerCase())) {
       return res.redirect("/login?error=account");
     }

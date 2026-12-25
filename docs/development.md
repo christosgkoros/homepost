@@ -33,6 +33,12 @@ Outside production you can leave `SESSION_SECRET` and `LOCAL_MASTER_KEY` empty. 
 
 Keep the file with the rest of the data folder: the master key in it decrypts the secrets stored in the database. If the file can't be read or isn't valid, the app stops with a message instead of replacing the keys. In production (`NODE_ENV=production`) nothing is generated or read from the data folder.
 
+### Local GitHub App
+
+Outside production you don't have to create a GitHub App by hand. While `GITHUB_APP_ID` is empty and none is saved, every page (but static files and `/healthz`) sends you to `/setup/local`. Its "Create my GitHub App" button posts a preset [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) to GitHub: a private App with Contents read & write and Metadata read, the callback, setup and redirect URLs on `PUBLIC_URL` (or the address you opened), and webhooks off, since GitHub can't reach your machine. After you confirm on github.com, the app trades GitHub's one-time code for the App's ID, slug, client ID and secret and private key, saves them in `HOMEPOST_DATA_DIR/github-app.json` (mode 0600, never logged) and sends you to install the App on your blog repository, then to sign in.
+
+On later starts `config.js` reads the file whenever `GITHUB_APP_ID` is empty; any `GITHUB_APP_*` value in the environment wins. `GITHUB_ALLOWED_LOGINS` then defaults to the App's owner, so only you can sign in. Delete the file (and the App on GitHub) to start over. In production `/setup/local` is 404 and the file is never read or written.
+
 ## Database
 
 Users, settings and sessions live in Postgres.

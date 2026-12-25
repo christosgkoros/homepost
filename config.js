@@ -32,4 +32,8 @@ const config = {
   public_url: (process.env.PUBLIC_URL || "").trim().replace(/\/+$/, ""),
 };
 
+//Outside production with no GITHUB_APP_ID, the App created at /setup/local (github-app.json in
+//data_dir). Not under Vitest, so tests never read the developer's own App.
+if (!process.env.VITEST) require("./util/localGitHubApp").applySavedApp(config);
+
 module.exports = config;
