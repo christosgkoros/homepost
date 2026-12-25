@@ -127,19 +127,29 @@ ${data.note}
 // "hexo", "zola" (see formatZola) or "other". extraFields are written after Homepost's own keys, see extraLines. options are
 // { siteSkipsDrafts, dateKey, tagsKey }: the Eleventy setting (see draftLine), and the key names
 // for the date and the tags (util/publishing.js DATE_KEYS, TAGS_KEYS), "none" writing no tags,
-// and descriptionKey (DESCRIPTION_KEYS), null writing no description (see noteExcerpt).
+// and descriptionKey (DESCRIPTION_KEYS), null writing no description (see noteExcerpt). image is
+// { key, src } for Astro's schema image key, such as heroImage: "./photo.jpg", written after the
+// tags (see heroImage).
 function formatOutput(
   data,
   isDraft,
   format = "toml",
   generator = "hugo",
   extraFields = [],
-  { siteSkipsDrafts = false, dateKey = "date", tagsKey = "tags", descriptionKey = null } = {},
+  {
+    siteSkipsDrafts = false,
+    dateKey = "date",
+    tagsKey = "tags",
+    descriptionKey = null,
+    image = null,
+  } = {},
 ) {
   const body = `${data.note}
 `;
   const draft = draftLine(isDraft, generator, format, siteSkipsDrafts);
-  const extra = extraLines(extraFields, format);
+  const imageField =
+    image && FIELD_KEY.test(image.key) ? [{ key: image.key, value: image.src }] : [];
+  const extra = extraLines([...imageField, ...extraFields], format);
   // Key names are written as they are, so only the offered ones are; anything else is the default
   if (!DATE_KEYS.includes(dateKey)) dateKey = "date";
   if (!TAGS_KEYS.includes(tagsKey)) tagsKey = "tags";
@@ -176,6 +186,17 @@ ${body}`;
 // An error whose message is meant for the writer: a photo that was refused
 class ImageError extends Error {}
 
+// Astro's image() needs a path relative to the post, not a /images/… URL, so the schema's image
+// key gets the first photo only in a page bundle, where it sits next to index.md: { key, src }
+// with src "./<photo>", or null
+function heroImage(publishing, path, files) {
+  const { generator, imageKey } = publishing;
+  if (generator !== "astro" || !imageKey || !files.length || !path.endsWith("/index.md")) {
+    return null;
+  }
+  return { key: imageKey, src: `./${files[0].src}` };
+}
+
 // target is { repo, token, author, branch }, see github.commitFiles.
 // publishing is { generator, contentDir, pathTemplate, frontMatter, draft, imageDir, imageUrl,
 // extraFrontMatter, siteSkipsDrafts, dateKey, tagsKey, descriptionKey }, see util/publishing.js publishingSettings. images is [{ buffer, alt }]: each
@@ -210,6 +231,7 @@ async function publishNote(data, target, publishing, images = [], { onPhotos } =
           dateKey: publishing.dateKey,
           tagsKey: publishing.tagsKey,
           descriptionKey: publishing.descriptionKey,
+          image: heroImage(publishing, path, files),
         }),
       },
       ...files.map((file) => ({ path: file.path, content: file.content })),

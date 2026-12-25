@@ -77,12 +77,13 @@ describe("createSettings", () => {
       descriptionKey: "summary",
       hexoDeploys: true,
       requiredKeys: null,
+      imageKey: null,
     });
     expect(pool.queries[0].sql).toMatch(
       /content_dir, path_template, front_matter,\s+url_template, branch, draft, ai_model, blog_description/,
     );
     expect(pool.queries[0].sql).toMatch(
-      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key, hexo_deploys, required_keys\s+FROM settings/,
+      /repo_last_used_at,\s+generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,\s+description_key, hexo_deploys, required_keys, image_key\s+FROM settings/,
     );
     const requiredKeys = { source: "posts", keys: [{ key: "title" }] };
     expect(
@@ -277,8 +278,35 @@ describe("createSettings", () => {
       false,
       false,
       null,
+      null,
+      null,
+      null,
     ]);
-    expect(pool.queries[1].params.slice(7)).toEqual([null, null, true, true, "none"]);
+    expect(pool.queries[1].params.slice(7, 12)).toEqual([null, null, true, true, "none"]);
+  });
+
+  it("saves Astro's schema keys at setup, and the image key from the check", async () => {
+    const pool = fakePool();
+    const settings = createSettings(pool);
+    await settings.saveSetup("1", {
+      generator: "astro",
+      contentDir: "src/content/blog",
+      frontMatter: "yaml",
+      tagsKey: "tags",
+      dateKey: "pubDate",
+      descriptionKey: null,
+      imageKey: "heroImage",
+    });
+    await settings.saveImageKey("1", "");
+    const sql = pool.queries[0].sql.replace(/\s+/g, " ");
+    expect(sql).toContain("date_key = COALESCE($13, date_key)");
+    expect(sql).toContain(
+      "description_key = CASE WHEN $2 = 'astro' THEN $14 ELSE description_key END",
+    );
+    expect(sql).toContain("image_key = $15");
+    expect(pool.queries[0].params.slice(11)).toEqual(["tags", "pubDate", null, "heroImage"]);
+    expect(pool.queries[1].sql).toBe("UPDATE settings SET image_key = $2 WHERE user_id = $1");
+    expect(pool.queries[1].params).toEqual(["1", null]);
   });
 
   it("saves the AI model and blog description, storing empty values as NULL", async () => {

@@ -669,6 +669,51 @@ describe("photos", () => {
     }
   });
 
+  it("publishes an Astro note with its defaults to src/content/blog, its photo under public/images", async () => {
+    const { GENERATOR_DEFAULTS } = require("../util/publishing");
+    // As setup saves it for the template's schema, outside a page bundle
+    row = { ...row, generator: "astro", ...GENERATOR_DEFAULTS.astro, imageKey: "heroImage" };
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 8, 30) });
+    try {
+      const { res, commit } = await publishPhotos([[1, JPEG, "Gate"]], {
+        title: "Squeaky gate fixed",
+        note: "Oiled it. Quiet now.",
+        tags: "home diy",
+      });
+      expect(res.text).toContain("<h1>Published</h1>");
+      const [note, photo] = commit.mock.calls[0][0];
+      expect(note.path).toBe("src/content/blog/squeaky-gate-fixed.md");
+      expect(note.content).toMatch(
+        /^---\ntitle: "Squeaky gate fixed"\ndescription: "Oiled it\."\npubDate: "\S+Z"\ntags: \["home", "diy"\]\n---\n/,
+      );
+      expect(note.content).not.toContain("heroImage");
+      expect(note.content).not.toContain("draft");
+      expect(photo.path).toBe("public/images/2026/05/12/squeaky-gate-fixed-1.jpg");
+      expect(note.content).toContain("![Gate](/images/2026/05/12/squeaky-gate-fixed-1.jpg)");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts an Astro page bundle's first photo in the schema's image key", async () => {
+    const { GENERATOR_DEFAULTS } = require("../util/publishing");
+    row = {
+      ...row,
+      generator: "astro",
+      ...GENERATOR_DEFAULTS.astro,
+      pathTemplate: "{slug}/index.md",
+      imageKey: "heroImage",
+    };
+    const { commit } = await publishPhotos([[1, JPEG, "Gate"]], { title: "Squeaky gate fixed" });
+    const [note, photo] = commit.mock.calls[0][0];
+    expect(note.path).toBe("src/content/blog/squeaky-gate-fixed/index.md");
+    expect(photo.path).toBe("src/content/blog/squeaky-gate-fixed/squeaky-gate-fixed-1.jpg");
+    expect(note.content).toContain('\nheroImage: "./squeaky-gate-fixed-1.jpg"\n---\n');
+    // Without a photo, no heroImage
+    const { commit: textOnly } = await publishPhotos([], { title: "No photo" });
+    expect(textOnly.mock.calls.at(-1)[0][0].content).not.toContain("heroImage");
+  });
+
   it("commits each photo where the body references its slot, and posts the text without them", async () => {
     const github = require("../util/github");
     const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});

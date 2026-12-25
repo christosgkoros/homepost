@@ -161,6 +161,19 @@ function zolaSuggestions(text) {
   return suggestions;
 }
 
+// What an astro.config.* pre-fills: { urlTemplate } from a plain site: "https://…" string (single
+// or double quotes) + /blog/{slug}/, the blog template's post URLs, when urlTemplateError accepts
+// it. Nothing is evaluated: a site built from a variable or an expression gives {}.
+function astroSuggestions(text) {
+  const match = /^[ \t]*site[ \t]*:[ \t]*(["'])([^"'\n]*)\1[ \t]*(?:,[ \t]*)?(?:\/\/.*)?$/m.exec(
+    String(text ?? ""),
+  );
+  const base = trimTrailingSlashes(match?.[2] ?? "");
+  if (!/^https:\/\/[^/?#{}\s]+(\/[\w.~/-]*)?$/.test(base)) return {};
+  const urlTemplate = `${base}/blog/{slug}/`;
+  return urlTemplateError(urlTemplate) ? {} : { urlTemplate };
+}
+
 // The names in package.json dependencies and devDependencies; a file that fails to parse is none
 function packageNames(text) {
   try {
@@ -180,6 +193,7 @@ const ELEVENTY_CONFIGS = [
   ...configFiles("eleventy.config", ["js", "mjs", "cjs", "ts"]),
   ".eleventy.js",
 ];
+const ASTRO_CONFIGS = configFiles("astro.config", ["mjs", "js", "ts", "mts", "cjs"]);
 // eleventy-base-blog's drafts preprocessor, which leaves out draft: true pages in production
 const DRAFTS_PREPROCESSOR = /addPreprocessor\(\s*(["'])drafts\1/;
 const OTHER_SIGNALS = [
@@ -189,11 +203,7 @@ const OTHER_SIGNALS = [
     files: ELEVENTY_CONFIGS,
     packages: ["@11ty/eleventy"],
   },
-  {
-    detected: "astro",
-    files: configFiles("astro.config", ["mjs", "js", "ts", "mts", "cjs"]),
-    packages: ["astro"],
-  },
+  { detected: "astro", generator: "astro", files: ASTRO_CONFIGS, packages: ["astro"] },
   {
     detected: "docusaurus",
     files: configFiles("docusaurus.config", ["js", "ts"]),
@@ -213,7 +223,7 @@ const OTHER_SIGNALS = [
 // Hexo site deployed with hexo deploy, zolaNoTags for a Zola site with no tags taxonomy. detected
 // is what the repo looks like (hugo, jekyll, hexo, eleventy, astro, zola, nextjs, docusaurus,
 // pelican), or null for nothing, which suggests Hugo. generator is the /settings value to pick:
-// hugo, jekyll, eleventy, hexo, zola, or other for the rest. A Hugo config
+// hugo, jekyll, eleventy, hexo, zola, astro, or other for the rest. A Hugo config
 // wins over everything. Files over 64 KB and files that fail to read count as missing. Only a failing
 // listRoot rejects.
 async function detectSite(reader) {
@@ -280,6 +290,14 @@ async function detectSite(reader) {
       generator: "eleventy",
       detected: "eleventy",
       ...((await eleventySkipsDrafts(files, read)) ? { siteSkipsDrafts: true } : {}),
+    };
+  }
+  if (other?.detected === "astro") {
+    const config = ASTRO_CONFIGS.find((name) => files.has(name));
+    return {
+      generator: "astro",
+      detected: "astro",
+      ...(config ? astroSuggestions(await read(config)) : {}),
     };
   }
   return other

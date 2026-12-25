@@ -66,6 +66,10 @@ describe("listMigrations", () => {
   it("includes the required keys migration", async () => {
     expect(await listMigrations()).toContain("018_required_keys.sql");
   });
+
+  it("includes the Astro generator migration", async () => {
+    expect(await listMigrations()).toContain("019_astro_generator.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -190,8 +194,15 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     ).rejects.toThrow(/check constraint/);
     await pool.query("UPDATE settings SET front_matter = 'yaml' WHERE user_id = $1", [user.id]);
     await expect(
-      pool.query("UPDATE settings SET generator = 'astro' WHERE user_id = $1", [user.id]),
+      pool.query("UPDATE settings SET generator = 'gatsby' WHERE user_id = $1", [user.id]),
     ).rejects.toThrow(/check constraint/);
+    await expect(
+      pool.query("UPDATE settings SET image_key = 'hero image' WHERE user_id = $1", [user.id]),
+    ).rejects.toThrow(/check constraint/);
+    await pool.query(
+      "UPDATE settings SET generator = 'astro', image_key = 'heroImage' WHERE user_id = $1",
+      [user.id],
+    );
     await pool.query("UPDATE settings SET generator = 'jekyll' WHERE user_id = $1", [user.id]);
     await pool.query("UPDATE settings SET generator = 'eleventy' WHERE user_id = $1", [user.id]);
     await pool.query(

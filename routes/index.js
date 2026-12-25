@@ -573,6 +573,11 @@ router.post(
       if (!postCheck.error) {
         req.publishing.requiredKeys = requiredKeys(postCheck);
         await req.app.locals.settings.saveRequiredKeys(req.user.id, req.publishing.requiredKeys);
+        // An Astro schema's image key, such as heroImage, follows the schema as it is now
+        if (publishing.generator === "astro") {
+          req.publishing.imageKey = postCheck.imageKey || null;
+          await req.app.locals.settings.saveImageKey(req.user.id, req.publishing.imageKey);
+        }
       }
       await renderSettings(req, res, savedValues(req), { postCheck });
     } catch (err) {

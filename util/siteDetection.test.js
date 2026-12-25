@@ -229,12 +229,29 @@ describe("detectSite", () => {
     expect(await detectSite(onlyPackage)).toEqual(ELEVENTY);
   });
 
+  it("detects Astro, pre-filling the post URL from a plain site string only", async () => {
+    const astro = { generator: "astro", detected: "astro" };
+    for (const ext of ["mjs", "js", "ts", "mts", "cjs"]) {
+      expect(await detectSite(reader({ [`astro.config.${ext}`]: "export default {}" }))).toEqual(
+        astro,
+      );
+    }
+    expect(await detectSite(reader({ "package.json": pkg({ astro: "5" }) }))).toEqual(astro);
+    const detect = (site) =>
+      detectSite(reader({ "astro.config.mjs": `export default defineConfig({\n\t${site}\n});` }));
+    const urlTemplate = "https://example.com/blog/{slug}/";
+    expect(await detect("site: 'https://example.com',")).toEqual({ ...astro, urlTemplate });
+    expect(await detect('site: "https://example.com/",')).toEqual({ ...astro, urlTemplate });
+    for (const site of [
+      "site: SITE_URL,",
+      "site: 'https://a.example' + base,",
+      "site: `https://${h}`,",
+    ]) {
+      expect(await detect(site)).toEqual(astro);
+    }
+  });
+
   it.each([
-    ["astro.config.mjs", "astro"],
-    ["astro.config.js", "astro"],
-    ["astro.config.ts", "astro"],
-    ["astro.config.mts", "astro"],
-    ["astro.config.cjs", "astro"],
     ["next.config.js", "nextjs"],
     ["next.config.mjs", "nextjs"],
     ["next.config.ts", "nextjs"],
@@ -246,7 +263,6 @@ describe("detectSite", () => {
   });
 
   it.each([
-    ["astro", "astro"],
     ["next", "nextjs"],
     ["@docusaurus/core", "docusaurus"],
   ])("detects %s in package.json as %s", async (name, detected) => {
