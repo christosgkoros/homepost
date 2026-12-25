@@ -18,6 +18,8 @@ const app = require("../app");
 const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
 let settingsRow;
 let updates;
+// What saveRequiredKeys stored, parsed: null clears them
+let keySaves;
 const realGitHubApp = app.locals.githubApp;
 
 beforeEach(() => {
@@ -33,6 +35,7 @@ beforeEach(() => {
     draft: false,
   };
   updates = [];
+  keySaves = [];
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql, params) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
@@ -41,6 +44,10 @@ beforeEach(() => {
     if (sql.includes("UPDATE settings SET repo_last_used_at")) return { rows: [] };
     if (sql.includes("UPDATE settings SET content_dir")) {
       updates.push(params);
+      return { rows: [] };
+    }
+    if (sql.includes("UPDATE settings SET required_keys")) {
+      keySaves.push(params[1] === null ? null : JSON.parse(params[1]));
       return { rows: [] };
     }
     throw new Error(`Unexpected query in test: ${sql}`);
@@ -823,6 +830,81 @@ describe("Check against my posts", () => {
     expect(res.text).toMatch(/<code>heroImage<\/code>: Add it as extra front matter/);
     expect(res.text).not.toContain("<code>tags</code>:"); //not every post has tags
     expect(updates).toEqual([]);
+    // The keys every post has are saved for publishing, and shown with a way to clear them
+    expect(keySaves).toEqual([
+      {
+        source: "posts",
+        keys: [{ key: "title" }, { key: "pubDate" }, { key: "description" }, { key: "heroImage" }],
+      },
+    ]);
+    expect(res.text).toContain("Notes must have these keys, which every checked post has:");
+    expect(res.text).toContain('action="/settings/required-keys/clear" method="POST"');
+    expect(res.text).toContain("My site doesn't need these");
+  });
+
+  it("shows the saved keys with their schema types, and clears them", async () => {
+    settingsRow = {
+      ...settingsRow,
+      required_keys: {
+        source: "schema",
+        keys: [
+          { key: "title", type: "string" },
+          { key: "pubDate", type: "date" },
+        ],
+      },
+    };
+    const agent = signedIn();
+    const page = await request(agent).get("/settings");
+    expect(page.text).toContain("Notes must have these keys, from your site's schema:");
+    expect(page.text).toMatch(/<code>title<\/code> \(text\), <code>pubDate<\/code> \(a date\)\./);
+    const _csrf = page.text.match(/name="_csrf" value="([\w-]+)"/)[1];
+    const res = await request(agent)
+      .post("/settings/required-keys/clear")
+      .type("form")
+      .send({ _csrf });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/settings?keysCleared#post-check-title");
+    expect(keySaves).toEqual([null]);
+
+    settingsRow = { ...settingsRow, required_keys: null };
+    const cleared = await request(agent).get("/settings?keysCleared");
+    expect(cleared.text).toContain("Notes are published without checking for these keys.");
+    expect(cleared.text).not.toContain("Notes must have these keys");
+  });
+
+  it("refuses to clear the saved keys without the CSRF token", async () => {
+    const res = await request(signedIn()).post("/settings/required-keys/clear").type("form");
+    expect(res.status).toBe(403);
+    expect(keySaves).toEqual([]);
+  });
+
+  it("saves the schema's required keys with their types, and nothing when the check fails", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog" };
+    const config = `const blog = defineCollection({
+  schema: z.object({ title: z.string(), pubDate: z.coerce.date(), draft: z.boolean().optional() }),
+});
+export const collections = { blog };`;
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => [],
+        readFile: async (path) => (path === "src/content.config.ts" ? config : null),
+      }),
+    };
+    await check();
+    expect(keySaves).toEqual([
+      {
+        source: "schema",
+        keys: [
+          { key: "title", type: "string" },
+          { key: "pubDate", type: "date" },
+        ],
+      },
+    ]);
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    app.locals.githubApp = { repoReader: async () => Promise.reject(new Error("down")) };
+    await check();
+    expect(keySaves).toHaveLength(1);
   });
 
   it("says when the folder has no posts", async () => {

@@ -28,7 +28,7 @@ const {
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
-const { checkPosts } = require("../util/postCheck");
+const { checkPosts, requiredKeys, missingKeys, TYPE_NAMES } = require("../util/postCheck");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
@@ -312,6 +312,16 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     const { installationId, repoId, repoFullName } = req.publishing;
     const draft = res.locals.draft;
     const settings = { ...publishingSettings(req.publishing, config), draft };
+    // A key the site needs (saved by "Check against my posts") that this note won't be written
+    // with would break the site's build: nothing is committed or shared, and the note is kept
+    const { requiredKeys } = req.publishing;
+    const missing = missingKeys(requiredKeys, settings, { ...data, draft });
+    if (missing.length) {
+      return res.render("index", {
+        ...data,
+        missingKeys: { source: requiredKeys.source, missing },
+      });
+    }
     // The photos as committed, metadata stripped, for the networks
     let photos = [];
     try {
@@ -480,6 +490,9 @@ async function renderSettings(req, res, values, extra = {}) {
     bluesky: req.bluesky,
     blueskyError: pick(BLUESKY_ERRORS, req.query.bluesky),
     blueskyNotice: pick(BLUESKY_NOTICES, req.query.bluesky),
+    requiredKeys: req.publishing.requiredKeys,
+    keyTypeNames: TYPE_NAMES,
+    keysCleared: "keysCleared" in req.query,
     ...extra,
   });
 }
@@ -555,7 +568,28 @@ router.post(
           postCheck = { error: "Couldn't read your posts from GitHub. Try again in a moment." };
         }
       }
+      // A check that ran replaces the saved required keys, which publishing then checks notes
+      // against; one that failed keeps them
+      if (!postCheck.error) {
+        req.publishing.requiredKeys = requiredKeys(postCheck);
+        await req.app.locals.settings.saveRequiredKeys(req.user.id, req.publishing.requiredKeys);
+      }
       await renderSettings(req, res, savedValues(req), { postCheck });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// "My site doesn't need these": publishing stops checking notes for the saved required keys
+router.post(
+  "/settings/required-keys/clear",
+  limiters.pages,
+  isAuthenticated,
+  async (req, res, next) => {
+    try {
+      await req.app.locals.settings.saveRequiredKeys(req.user.id, null);
+      res.redirect("/settings?keysCleared#post-check-title");
     } catch (err) {
       next(err);
     }

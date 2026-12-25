@@ -35,6 +35,9 @@ function memorySettings(initial) {
     saveSetup: vi.fn(async (userId, values) => {
       row = { ...row, ...values };
     }),
+    saveRequiredKeys: vi.fn(async (userId, requiredKeys) => {
+      row = { ...row, requiredKeys };
+    }),
   };
 }
 
@@ -45,6 +48,8 @@ function stubReader(files = {}, { reject } = {}) {
     return {
       listRoot: async () =>
         Object.entries(files).map(([name, text]) => ({ name, type: "file", size: text.length })),
+      listMarkdown: async (dir) =>
+        Object.keys(files).filter((name) => name.startsWith(`${dir}/`) && name.endsWith(".md")),
       readFile: async (name) => files[name] ?? null,
     };
   });
@@ -445,6 +450,43 @@ describe("where notes go", () => {
       tagsKey: null,
     });
     expect((await request(app).get("/")).status).toBe(200);
+  });
+
+  it("checks the saved settings against the site's posts and saves the keys they all have", async () => {
+    const repoReader = stubReader({
+      "content/posts/a.md": "---\ntitle: A\ndate: 2024-01-01\nlayout: post\n---\n",
+      "content/posts/b.md": "---\ntitle: B\nlayout: post\n---\n",
+    });
+    const settings = picked();
+    const { app } = buildApp({ settings, repoReader });
+    const res = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "hugo", content_dir: "content/posts" });
+    expect(res.headers.location).toBe("/");
+    expect(repoReader).toHaveBeenLastCalledWith(
+      { installationId: "99", repoId: "7", repoFullName: "mona/b", branch: "live" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(settings.saveRequiredKeys).toHaveBeenCalledWith("1", {
+      source: "posts",
+      keys: [{ key: "title" }, { key: "layout" }],
+    });
+  });
+
+  it("finishes setup without saving keys when the check fails", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const repoReader = stubReader({}, { reject: new Error("GitHub POST failed: 500") });
+    const settings = picked();
+    const { app } = buildApp({ settings, repoReader });
+    const res = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ generator: "hugo", content_dir: "content/posts" });
+    expect(res.headers.location).toBe("/");
+    expect(settings.saveSetup).toHaveBeenCalled();
+    expect(settings.saveRequiredKeys).not.toHaveBeenCalled();
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("500");
   });
 
   it("saves Jekyll with its defaults and the values read from _config.yml", async () => {

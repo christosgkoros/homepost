@@ -176,7 +176,29 @@ block content
   section.composer#post-check(aria-labelledby="post-check-title")
     .composer-head
       h2#post-check-title Check against my posts
-      p.muted Reads your site's content schema (Astro's src/content.config.ts) on the publishing branch, or else the front matter key names of up to 5 posts in your content folder, and compares them with what Homepost writes with your saved settings. Nothing read is kept.
+      p.muted Reads your site's content schema (Astro's src/content.config.ts) on the publishing branch, or else the front matter key names of up to 5 posts in your content folder, and compares them with what Homepost writes with your saved settings. Only the names of the keys your site needs are kept, and Homepost won't publish a note without them.
+    if keysCleared
+      p.muted(role="status") Cleared. Notes are published without checking for these keys.
+    if requiredKeys
+      div(data-required-keys)
+        p
+          if requiredKeys.source === 'schema'
+            | Notes must have these keys, from your site's schema:
+          else
+            | Notes must have these keys, which every checked post has:
+          |
+          |
+          each item, i in requiredKeys.keys
+            code= item.key
+            if item.type
+              |  (#{keyTypeNames[item.type] || item.type})
+            if i < requiredKeys.keys.length - 1
+              | ,#{" "}
+          | .
+        form(action="/settings/required-keys/clear" method="POST")
+          input(type="hidden" name="_csrf" value=csrfToken)
+          .composer-actions
+            button.button(type="submit") My site doesn't need these
     if postCheck
       if postCheck.error
         .alert(role="alert")= postCheck.error

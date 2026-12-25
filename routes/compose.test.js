@@ -149,6 +149,51 @@ describe("composer without AI", () => {
   });
 });
 
+describe("keys the site needs", () => {
+  it("stops an untitled note when every post has a title, committing nothing", async () => {
+    row.requiredKeys = { source: "posts", keys: [{ key: "title" }, { key: "date" }] };
+    const { res, commit } = await publish({ note: "Kept text", title: "", tags: "a b" });
+    expect(res.status).toBe(200);
+    expect(commit).not.toHaveBeenCalled();
+    expect(res.text).toContain("data-missing-keys");
+    expect(res.text).toMatch(/Your posts all have\s+a title, and this note wouldn't have it\./);
+    expect(res.text).toContain("Nothing was published.");
+    expect(res.text).toContain("Give the note a title.");
+    expect(res.text).toContain('href="/settings#post-check-title"');
+    expect(res.text).toContain("Kept text</textarea>");
+    expect(res.text).toMatch(/name="tags"[^>]*value="a b"/);
+  });
+
+  it("names the schema's required keys this note won't have", async () => {
+    row.requiredKeys = {
+      source: "schema",
+      keys: [
+        { key: "title", type: "string" },
+        { key: "pubDate", type: "date" },
+        { key: "image", type: "image" },
+      ],
+    };
+    const { res, commit } = await publish({ note: "Hi", title: "T", tags: "" });
+    expect(commit).not.toHaveBeenCalled();
+    expect(res.text).toMatch(
+      /Your site's schema requires\s+<code>pubDate<\/code> and <code>image<\/code>, and this note wouldn't have them\./,
+    );
+    expect(res.text).not.toContain("Give the note a title.");
+  });
+
+  it("publishes a titled note, and any note once the keys are cleared", async () => {
+    row.requiredKeys = { source: "posts", keys: [{ key: "title" }] };
+    const titled = await publish({ note: "Hi", title: "T", tags: "" });
+    expect(titled.res.text).toContain("<h1>Published</h1>");
+    vi.restoreAllMocks();
+
+    row.requiredKeys = null;
+    const { res, commit } = await publish({ note: "Hi", title: "", tags: "" });
+    expect(res.text).toContain("<h1>Published</h1>");
+    expect(commit).toHaveBeenCalledOnce();
+  });
+});
+
 describe("saving one note as a draft", () => {
   const box = /<input[^>]*name="draft"[^>]*>/;
   const ticked = (html) => / checked/.test(html.match(box)[0]);

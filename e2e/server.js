@@ -76,6 +76,7 @@ const publishing = {
   tagsKey: null,
   descriptionKey: null,
   hexoDeploys: false,
+  requiredKeys: null,
 };
 const noop = async () => {};
 
@@ -87,6 +88,8 @@ app.locals.settings = {
   getOpenRouterKey: async () => "sk-or-e2e",
   markRepoUsed: noop,
   markOpenRouterUsed: noop,
+  // Not kept, so a check on /settings never stops another test's publish
+  saveRequiredKeys: noop,
 };
 // Two existing posts for "Check against my posts" on /settings
 const posts = {
