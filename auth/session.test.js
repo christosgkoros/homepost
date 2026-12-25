@@ -37,6 +37,35 @@ describe("sessionOptions", () => {
     expect(options.cookie.expires).toBeUndefined();
   });
 
+  it("marks the cookie secure in local mode behind an https PUBLIC_URL, even on http", async () => {
+    const options = sessionOptions({
+      secret: "s",
+      production: false,
+      publicUrl: "https://laptop.tail1234.ts.net",
+    });
+    expect(options.cookie.secure).toBe(true);
+    expect(
+      sessionOptions({ secret: "s", production: false, publicUrl: "http://192.168.1.5:3000" })
+        .cookie.secure,
+    ).toBe("auto");
+
+    const express = (await import("express")).default;
+    const request = (await import("supertest")).default;
+    const app = express();
+    app.set("trust proxy", 1);
+    app.use(session(options));
+    app.get("/", (req, res) => {
+      req.session.seen = true;
+      res.end();
+    });
+    // Tailscale Serve forwards https requests with X-Forwarded-Proto
+    const https = await request(app).get("/").set("X-Forwarded-Proto", "https");
+    expect(https.headers["set-cookie"][0]).toMatch(/; Secure/);
+    // a Secure cookie is never sent over plain http, so none is set there
+    const http = await request(app).get("/");
+    expect(http.headers["set-cookie"]).toBeUndefined();
+  });
+
   it("marks the cookie secure in production", () => {
     expect(sessionOptions({ secret: "s", production: true }).cookie.secure).toBe(true);
   });

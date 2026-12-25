@@ -64,7 +64,7 @@ function mockGitHub(
   });
 }
 
-function buildApp({ fetch, users = memoryUsers(), allowed = [] }) {
+function buildApp({ fetch, users = memoryUsers(), allowed = [], extraConfig = {} }) {
   const store = new session.MemoryStore();
   const passport = configurePassport(new Passport(), users);
   const app = express();
@@ -76,6 +76,7 @@ function buildApp({ fetch, users = memoryUsers(), allowed = [] }) {
     github_app_client_id: "client-id",
     github_app_client_secret: "client-secret",
     github_allowed_logins: allowed,
+    ...extraConfig,
   };
   app.use("/auth", createAuthRouter({ config, users, fetch }));
   app.get("/me", (req, res) => res.json(req.user || null));
@@ -108,6 +109,17 @@ describe("GET /auth/github", () => {
     );
     expect(first.searchParams.get("state")).toMatch(/^[\w-]{43}$/);
     expect(second.searchParams.get("state")).not.toBe(first.searchParams.get("state"));
+  });
+
+  it("uses PUBLIC_URL's callback outside production, and the request's in production", async () => {
+    const public_url = "https://laptop.tail1234.ts.net";
+    const local = buildApp({ fetch: mockGitHub(), extraConfig: { public_url } });
+    const url = await startSignIn(request.agent(local.app));
+    expect(url.searchParams.get("redirect_uri")).toBe(`${public_url}/auth/github/callback`);
+
+    const hosted = buildApp({ fetch: mockGitHub(), extraConfig: { public_url, production: true } });
+    const hostedUrl = await startSignIn(request.agent(hosted.app));
+    expect(hostedUrl.searchParams.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
   });
 });
 

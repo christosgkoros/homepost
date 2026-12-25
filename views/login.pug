@@ -1,6 +1,7 @@
 extends layout
 include mixins/github-button
 include mixins/other-sites-link
+include mixins/callback-notice
 
 block content
   section.login
@@ -13,5 +14,7 @@ block content
       | .
     if error
       .alert(role="alert")= error
+    if callbackMismatch
+      +callbackNotice(callbackMismatch)
     +githubButton
     p.fineprint The app will ask for access to one repository only: the blog you publish notes to.

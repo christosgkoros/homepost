@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
 import { createAccount } from "./account.js";
-import { migrate } from "./migrate.js";
+import { openTestDatabase } from "./testDatabase.js";
 
 // A pool whose one client records queries and fails on any matching `failOn`
 function fakePool(failOn) {
@@ -48,31 +47,18 @@ describe("createAccount (without a database)", () => {
   });
 });
 
-// Runs against a real Postgres when TEST_DATABASE_URL is set, in a throwaway schema
-const databaseUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!databaseUrl)("createAccount (against Postgres)", () => {
-  const schema = `test_account_${process.pid}_${Date.now()}`;
-  let admin;
+// Against TEST_DATABASE_URL's Postgres in a throwaway schema, or an in-memory PGlite without it
+describe("createAccount (against a database)", () => {
+  let db;
   let pool;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
-    const client = await pool.connect();
-    try {
-      await migrate(client);
-    } finally {
-      client.release();
-    }
+    db = await openTestDatabase("account");
+    pool = db.pool;
   });
 
   afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin?.end();
+    await db?.close();
   });
 
   // A user with a row in every per-user table, and two sessions

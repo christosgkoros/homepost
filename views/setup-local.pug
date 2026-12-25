@@ -1,0 +1,16 @@
+extends layout
+
+//- Running it for yourself: the manifest form posts straight to GitHub, which creates the App
+//- after the user confirms and sends them back to /setup/local/callback
+block content
+  form.composer(action=action method="POST")
+    input(type="hidden" name="manifest" value=manifest)
+    .composer-head
+      h1 Create your GitHub App
+      p.muted Homepost signs you in and publishes through a GitHub App of your own. GitHub creates it in one click, with only the access Homepost needs.
+    ul.done-list
+      li It can write files to the one repository you install it on, and nothing else.
+      li Its keys are saved on this machine, in the data folder, and never leave it.
+      li Only you, the GitHub account that creates it, can sign in.
+    .composer-actions
+      button.button.button-primary(type="submit") Create my GitHub App

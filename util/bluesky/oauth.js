@@ -2,7 +2,8 @@
 // metadata document and JWKS that authorization servers fetch, and a per-user client factory.
 //
 // The key comes from BLUESKY_OAUTH_PRIVATE_KEY as a private ES256 JWK (JSON, with a `kid`).
-// Without it there is no client and the Bluesky features stay hidden.
+// Without it there is no client and the Bluesky features stay hidden, except outside production
+// on 127.0.0.1 or [::1], where the loopback client (below) needs no key.
 //
 // Metadata is built from the request origin, as Mastodon's redirect URI is. On a loopback host
 // (local development) the client is atproto's loopback client instead: client_id
@@ -64,10 +65,12 @@ const COMMON = {
   dpop_bound_access_tokens: true,
 };
 
-// atproto's loopback client for local development: http://localhost, redirect to 127.0.0.1
+// atproto's loopback client for local development: http://localhost, redirect to 127.0.0.1 (or
+// [::1] when opened there, so the callback finds the session cookie)
 function loopbackClientMetadata(origin) {
-  const { port } = new URL(origin);
-  const redirectUri = `http://127.0.0.1${port ? `:${port}` : ""}${CALLBACK_PATH}`;
+  const { hostname, port } = new URL(origin);
+  const host = hostname === "[::1]" ? "[::1]" : "127.0.0.1";
+  const redirectUri = `http://${host}${port ? `:${port}` : ""}${CALLBACK_PATH}`;
   const query = new URLSearchParams({ redirect_uri: redirectUri, scope: SCOPE });
   return {
     ...COMMON,
@@ -97,24 +100,51 @@ function clientMetadata(origin) {
   return isLoopback(origin) ? loopbackClientMetadata(origin) : webClientMetadata(origin);
 }
 
+// The loopback client's own redirect hosts. `localhost` isn't one: the callback goes to
+// 127.0.0.1, where a session started on localhost has no cookie.
+const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "[::1]"]);
+
+/** Whether origin is http on 127.0.0.1 or [::1], where the loopback client works without a key */
+function isLoopbackAddress(origin) {
+  const { protocol, hostname } = new URL(origin);
+  return protocol === "http:" && LOOPBACK_ADDRESSES.has(hostname);
+}
+
 /**
  * blueskyClientFor(userId, origin) → a NodeOAuthClient whose stores only see that user's rows.
+ * blueskyClientFor.offers(origin) says whether Bluesky works at that origin: always with a key;
+ * without one (local development only, app.js decides) only on 127.0.0.1 or [::1], through the
+ * loopback client, and blueskyClientFor refuses any other origin.
  * @param {object} options
- * @param {Promise<object>|object} options.key the Key from loadKey (or a promise of it)
+ * @param {Promise<object>|object|null} options.key the Key from loadKey (or a promise of it);
+ *   null for the keyless loopback client
  * @param {object} options.store db/bluesky.js
  * @param {Function} [options.buildClient] util/bluesky/client.js; override only in tests
  */
 function createClientFactory({ key, store, buildClient = defaultBuildClient }) {
-  return async function blueskyClientFor(userId, origin) {
+  const offers = key ? () => true : isLoopbackAddress;
+  async function blueskyClientFor(userId, origin) {
     if (userId == null) throw new TypeError("blueskyClientFor needs a user id");
+    if (!offers(origin)) throw new Error("Bluesky without a key works on 127.0.0.1 or [::1] only");
     return buildClient({
-      key: await key,
+      key: key ? await key : null,
       stateStore: store.stateStore(userId),
       sessionStore: store.sessionStore(userId),
       requestLock: store.requestLock,
       clientMetadata: clientMetadata(origin),
     });
-  };
+  }
+  blueskyClientFor.offers = offers;
+  return blueskyClientFor;
+}
+
+/**
+ * app.js's blueskyClientFor: with a key, the factory; without one, the keyless loopback factory
+ * outside production and null (Bluesky hidden) in production.
+ */
+function blueskyClientFactory({ key, store, production, buildClient }) {
+  if (!key && production) return null;
+  return createClientFactory({ key: key || null, store, buildClient });
 }
 
 module.exports = {
@@ -123,7 +153,9 @@ module.exports = {
   loadKey,
   publicJwks,
   clientMetadata,
+  isLoopbackAddress,
   webClientMetadata,
   loopbackClientMetadata,
   createClientFactory,
+  blueskyClientFactory,
 };

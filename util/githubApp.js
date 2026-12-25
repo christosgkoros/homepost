@@ -24,7 +24,15 @@ function createAppJwt({ appId, privateKey, now = Date.now() }) {
   return `${unsigned}.${signature.toString("base64url")}`;
 }
 
-function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Date.now }) {
+// credentials, when given, is read on every call instead of appId and privateKey, so an App
+// created after start (routes/localSetup.js) is used without a restart
+function createGitHubApp({
+  appId,
+  privateKey,
+  credentials = () => ({ appId, privateKey }),
+  fetch = globalThis.fetch,
+  now = Date.now,
+}) {
   const cache = new Map(); //"installation:repo" -> { token, expiresAt }
 
   // Errors carry the status only, never the response body
@@ -40,7 +48,7 @@ function createGitHubApp({ appId, privateKey, fetch = globalThis.fetch, now = Da
       method,
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token || createAppJwt({ appId, privateKey, now: now() })}`,
+        Authorization: `Bearer ${token || createAppJwt({ ...credentials(), now: now() })}`,
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "homepost",
         ...(body && { "Content-Type": "application/json" }),

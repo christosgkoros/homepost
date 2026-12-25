@@ -1,0 +1,73 @@
+name: Fixture builds
+
+# Builds a real starter site for each generator from the notes Homepost writes
+# (scripts/fixture-build.mjs), and fails when a build fails, a published note has no page,
+# a draft has one or a photo is missing. It runs when the code that writes notes changes,
+# and nightly, since the starters' dependencies move under the pinned commits.
+on:
+  pull_request:
+    paths:
+      - "util/**"
+      - "scripts/fixture-build.mjs"
+      - "fixtures/sites/**"
+      - "package-lock.json"
+      - ".github/workflows/fixture-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "util/**"
+      - "scripts/fixture-build.mjs"
+      - "fixtures/sites/**"
+      - "package-lock.json"
+      - ".github/workflows/fixture-build.yml"
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixture-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: fixture (${{ matrix.generator }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # A generator listed here before Homepost has its preset is skipped, with a warning
+        generator: [hugo, jekyll, eleventy, hexo, zola, astro]
+    env:
+      HUGO_VERSION: 0.173.1
+      ZOLA_VERSION: 0.23.6
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install Hugo
+        if: matrix.generator == 'hugo'
+        run: |
+          curl -fsSL "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_${HUGO_VERSION}_linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin hugo
+          hugo version
+      - name: Install Zola
+        if: matrix.generator == 'zola'
+        run: |
+          curl -fsSL "https://github.com/getzola/zola/releases/download/v${ZOLA_VERSION}/zola-v${ZOLA_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin zola
+          zola --version
+      # Jekyll 4.4 and minima 2.5 are pinned in fixtures/sites/jekyll/Gemfile. Ruby 3.4 no longer
+      # ships bigdecimal, which Jekyll 4.4's Liquid needs, so 3.3.
+      - name: Install Ruby
+        if: matrix.generator == 'jekyll'
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.3"
+      - run: node scripts/fixture-build.mjs ${{ matrix.generator }}

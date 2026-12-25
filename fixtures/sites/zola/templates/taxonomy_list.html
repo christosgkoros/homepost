@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Tags</title>
+  </head>
+  <body>
+    <ul>
+      {% for term in terms %}
+      <li><a href="{{ term.permalink }}">{{ term.name }}</a></li>
+      {% endfor %}
+    </ul>
+  </body>
+</html>

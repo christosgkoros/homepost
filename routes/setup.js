@@ -40,10 +40,10 @@ function createSetupRouter({ config, settings, githubApp }) {
   const router = express.Router();
   router.use(limiters.pages, isAuthenticated);
 
-  const installUrl = appInstallUrl(config.github_app_slug);
-
   router.get("/", async (req, res, next) => {
     try {
+      //read per request: /setup/local can create the App after start
+      const installUrl = appInstallUrl(config.github_app_slug);
       const current = await settings.get(req.user.id);
       // What installing grants, before GitHub's own install page
       if (!current?.installationId) {

@@ -1,5 +1,6 @@
 extends layout
 include mixins/content-dir
+include mixins/callback-notice
 
 block content
   form.composer(action="/settings" method="POST")
@@ -7,6 +8,9 @@ block content
     .composer-head
       h1 Settings
       p.muted Where notes go in your site and how they link back.
+
+    if callbackMismatch
+      +callbackNotice(callbackMismatch)
 
     if errors
       .alert(role="alert")
@@ -71,7 +75,7 @@ block content
       each layout in pathLayouts
         label.choice
           input(type="radio" name="path_preset" value=layout.template checked=values.pathTemplate === layout.template)
-          |  #{layout.label}:
+          |  #{layout.label}:#{" "}
           code= layout.template
         .field-meta
           span e.g. #{layout.example}
@@ -304,7 +308,7 @@ block content
         p
           | Connected to OpenRouter
           if openrouter.info.label
-            |  with the key
+            |  with the key#{" "}
             strong= openrouter.info.label
           | .
         if typeof openrouter.info.usage === 'number'
@@ -389,7 +393,7 @@ block content
         .composer-actions
           button.button.button-primary(type="submit") Connect Mastodon
 
-  if bluesky
+  if bluesky || blueskyHint
     section.composer#bluesky(aria-labelledby="bluesky-title")
       .composer-head
         h2#bluesky-title Bluesky
@@ -400,7 +404,7 @@ block content
       else if blueskyNotice
         p.muted(role="status")= blueskyNotice
 
-      if bluesky.connection
+      if bluesky && bluesky.connection
         p
           | Connected as#{" "}
           strong= bluesky.connection.handle || bluesky.connection.did
@@ -408,6 +412,11 @@ block content
           input(type="hidden" name="_csrf" value=csrfToken)
           .composer-actions
             button.button(type="submit") Disconnect
+      else if blueskyHint
+        p#bluesky-hint
+          | To connect Bluesky, open Homepost at#{" "}
+          a(href=blueskyHint + "/settings")= blueskyHint
+          | #{" "}instead of localhost: Bluesky's local sign-in only returns to that address.
       else
         form(action="/settings/bluesky/connect" method="POST")
           input(type="hidden" name="_csrf" value=csrfToken)

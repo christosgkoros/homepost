@@ -288,7 +288,15 @@ describe("landing", () => {
       "<strong>GitHub:</strong> one repository, the one you install the App on",
     );
     expect(panel).toContain("<strong>AI, optional:</strong> title and tag suggestions");
-    expect(page).toContain(`<a href="${securityUrl}">Read SECURITY.md</a>`);
+    expect(page).toContain(
+      `Tokens are stored encrypted. <a href="${securityUrl}">Read SECURITY.md</a>`,
+    );
+  });
+
+  it("puts a space before the link in the self-hosting answer", () => {
+    const sourceUrl = "https://example.com/homepost";
+    const page = render("landing", { sourceUrl });
+    expect(page).toContain(`Yes. The <a href="${sourceUrl}#readme">README</a> explains how.`);
   });
 
   it("uses the same Mastodon and Bluesky marks as the hero", () => {

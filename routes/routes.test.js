@@ -89,12 +89,21 @@ describe("rate limits", () => {
 
   it("limits GET / per IP", async () => {
     const ip = "198.51.100.4";
-    const statuses = await hit(LIMITS.pages.limit, () =>
-      request(app).get("/").set("X-Forwarded-For", ip).set("x-test-user", "u1"),
-    );
-    expect(statuses.every((status) => status === 200)).toBe(true);
+    const composer = (from) =>
+      request(app).get("/").set("X-Forwarded-For", from).set("x-test-user", "u1");
+    expect((await composer(ip)).status).toBe(200);
 
-    expect429(await request(app).get("/").set("X-Forwarded-For", ip).set("x-test-user", "u1"));
+    // GET / and POST / share one pages limiter, so use up the rest of this IP's budget with
+    // signed-out POSTs: each is a bare redirect to /login. Rendering the composer hundreds of
+    // times instead made this test time out on a busy machine.
+    const statuses = await hit(LIMITS.pages.limit - 1, () =>
+      request(app).post("/").set("X-Forwarded-For", ip),
+    );
+    expect(statuses.every((status) => status === 302)).toBe(true);
+
+    expect429(await composer(ip));
+    // Another client is not affected
+    expect((await composer("198.51.100.6")).status).toBe(200);
   });
 
   it("limits POST / per signed-in user, whatever their IP", async () => {
