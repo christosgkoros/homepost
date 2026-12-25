@@ -10,6 +10,7 @@ for (const key of Object.keys(config)) {
 }
 config.github_allowed_logins = [];
 config.production = false;
+config.github_app_id = "e2e-app"; //an App is configured, so no page redirects to /setup/local
 config.express_session_secret = "e2e-secret";
 config.database_url = "postgres://e2e:e2e@127.0.0.1:1/unused"; //never connected: query is stubbed
 config.hugo_host = "https://blog.example";

@@ -28,6 +28,7 @@ const { createUsers } = require("./db/users");
 const { createSettings } = require("./db/settings");
 const { createGitHubApp } = require("./util/githubApp");
 const { createSetupRouter } = require("./routes/setup");
+const { createLocalSetupRouter } = require("./routes/localSetup");
 const { createWebhookRouter } = require("./routes/webhooks");
 const mastodonRouter = require("./routes/mastodon");
 const { createMastodonStore } = require("./db/mastodon");
@@ -44,9 +45,9 @@ const blueskyRouter = require("./routes/bluesky");
 const users = createUsers(getPool(config.database_url));
 configurePassport(passport, users);
 const settings = createSettings(getPool(config.database_url));
+//read on each call: /setup/local can create the App after start
 const githubApp = createGitHubApp({
-  appId: config.github_app_id,
-  privateKey: config.github_app_private_key,
+  credentials: () => ({ appId: config.github_app_id, privateKey: config.github_app_private_key }),
 });
 
 const mastodonStore = createMastodonStore(getPool(config.database_url));
@@ -105,6 +106,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
+//outside production with no GitHub App, /setup/local creates one and every other page waits
+app.use(createLocalSetupRouter({ config }));
 app.post("/", multipartForm); //the composer's photos; before the CSRF check, which reads the body
 app.use(csrfProtection); //after the body parsers, before every route (/webhooks is above, HMAC-checked)
 

@@ -107,4 +107,5 @@ function ensureLocalSecrets(config, { log = () => {} } = {}) {
   );
 }
 
-module.exports = { ensureLocalSecrets };
+// writeSecretsFile also writes github-app.json (util/localGitHubApp.js)
+module.exports = { ensureLocalSecrets, writeSecretsFile };
