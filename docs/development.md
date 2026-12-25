@@ -66,6 +66,7 @@ The production key is generated and stored in Secret Manager by the owner, not i
 | `npm test`           | Tests with Vitest, with a coverage floor                                 |
 | `npm run audit`      | Fail on high or critical production advisories                           |
 | `npm run test:watch` | Tests in watch mode                                                      |
+| `npm run test:e2e`   | Browser tests with Playwright and axe (not part of `npm run check`)      |
 | `npm run lint`       | ESLint                                                                   |
 | `npm run format`     | Format everything with Prettier                                          |
 | `npm run db:up`      | Start the local Postgres from `docker-compose.yml`                       |
@@ -93,5 +94,11 @@ Raise those numbers when coverage goes up; never lower them.
 
 `npm run typecheck` type checks the JavaScript in `util/` and `db/` (not their tests) with `tsc` and `checkJs`, so new code there must pass it; add JSDoc types where inference falls short, and never `// @ts-ignore` without a comment saying why.
 To check more of the app, add its folder to `include` in [`tsconfig.json`](../tsconfig.json) and fix what `npm run typecheck` finds.
+
+## Browser tests
+
+`npm run test:e2e` runs the specs in [`e2e/`](../e2e) in Chromium, 360 px and 1280 px wide. Install the browser once with `npx playwright install chromium`. [`playwright.config.js`](../playwright.config.js) starts [`e2e/server.js`](../e2e/server.js) on a free port: the real `app.js` with GitHub, Mastodon, Bluesky, OpenRouter and Postgres faked, every outgoing `fetch` refused, none of `.env` used, and `GET /__e2e/sign-in?next=/path` to sign in a fake user. Nothing in `bin/www` or `app.js` loads it (`app.test.js` checks).
+
+Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI doesn't run these yet, so run them when you change views, styles or `public/javascripts/`.
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.
