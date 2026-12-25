@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
-import pg from "pg";
 import { createMastodonStore, TOKEN_FIELD } from "./mastodon.js";
 import { createSecrets, pgKeyStore, LocalKeyWrapper } from "../util/secrets.js";
-import { migrate } from "./migrate.js";
+import { openTestDatabase } from "./testDatabase.js";
 
 const masterKey = crypto.randomBytes(32).toString("base64");
 
@@ -131,31 +130,18 @@ describe("createMastodonStore", () => {
   });
 });
 
-// Runs against a real Postgres when TEST_DATABASE_URL is set, in a throwaway schema
-const databaseUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!databaseUrl)("createMastodonStore (against Postgres)", () => {
-  const schema = `test_mastodon_${process.pid}_${Date.now()}`;
-  let admin;
+// Against TEST_DATABASE_URL's Postgres in a throwaway schema, or an in-memory PGlite without it
+describe("createMastodonStore (against a database)", () => {
+  let db;
   let pool;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
-    const client = await pool.connect();
-    try {
-      await migrate(client);
-    } finally {
-      client.release();
-    }
+    db = await openTestDatabase("mastodon");
+    pool = db.pool;
   });
 
   afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin?.end();
+    await db?.close();
   });
 
   it("saves, reads, replaces and deletes a connection and its encrypted token", async () => {
