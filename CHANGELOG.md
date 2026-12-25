@@ -11,10 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Sign in with GitHub by installing the Homepost GitHub App on the one repository that holds your blog; publishing uses short-lived tokens scoped to that repository.
-- Hugo and Jekyll sites: setup detects the generator and pre-fills its conventions (folder, file names, TOML or YAML front matter, photo folder), and "Other" works too.
+- Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro sites: setup detects the generator and pre-fills its conventions (folder, file names, TOML or YAML front matter, photo folder), and "Other Markdown site" works too, with [recipes](docs/other-sites.md) for the sites it suits.
+- Astro sites are checked against their content schema (`src/content.config.ts`), and a publish that misses a key the site requires is stopped.
 - A composer for short notes with an optional title, a character count per network, and optional title and tag suggestions from your own OpenRouter account and chosen model.
 - Photos with alt text, placed where the body references them, stripped of metadata and committed with the note in one commit.
-- Drafts, committed to the repository but not shared (Hugo `draft = true`, Jekyll `published: false`).
+- Drafts, committed to the repository but not shared (Hugo and Zola `draft = true`, Jekyll and Hexo `published: false`, and Eleventy `draft: true` when the site leaves those pages out).
 - Publishing settings on `/settings`: site generator, content folder, file name layout, front matter format and extra keys, post URL template, branch and photo folder.
 - Sharing to Mastodon and Bluesky, with photos and a link back to the post, chosen per post with a checkbox for each network.
 - Mastodon, Bluesky and OpenRouter tokens stored per user with envelope encryption (AES-256-GCM, data keys wrapped by Cloud KMS).

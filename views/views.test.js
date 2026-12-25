@@ -15,6 +15,17 @@ const { sampleNoteFile } = require("../util/hugo");
 
 const user = { login: "octocat", avatarUrl: "https://example.com/me.png" };
 
+const OTHER_SITES_URL = "https://github.com/christosgkoros/homepost/blob/main/docs/other-sites.md";
+// Every generator with a preset on main, in the order the copy names them
+const PRESETS = ["Hugo", "Jekyll", "Eleventy (Build Awesome)", "Hexo", "Zola", "Astro"];
+const OTHER_SITES_LINK = `<a href="${OTHER_SITES_URL}">other Markdown sites</a>`;
+
+// Each preset appears, and Eleventy's first mention on the page names Build Awesome
+const expectNamesPresets = (text) => {
+  for (const name of PRESETS) expect(text).toContain(name);
+  expect(text.indexOf("Eleventy")).toBe(text.indexOf("Eleventy (Build Awesome)"));
+};
+
 describe("footer", () => {
   const sha = "14215ca0123456789abcdef0123456789abcdef0";
 
@@ -64,11 +75,20 @@ describe("login", () => {
   it("leads with the blog, not AI", () => {
     const html = render("login", {});
     expect(html).toContain(
-      '<p class="lede">Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.</p>',
+      '<p class="lede">Post from your phone to your own blog, then to Mastodon and Bluesky.</p>',
     );
     expect(html).toContain("one repository only: the blog you publish notes to.");
     expect(html).not.toContain("AI");
     expect(html).toContain('href="/auth/github"');
+  });
+
+  it("names every preset and links the other Markdown sites", () => {
+    const html = render("login", {});
+    expect(html).toContain(
+      `<p class="muted">For Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro sites, and ${OTHER_SITES_LINK}.</p>`,
+    );
+    expectNamesPresets(html);
+    expect(html).not.toContain("Hugo or Jekyll");
   });
 });
 
@@ -95,8 +115,6 @@ describe("setup-content", () => {
   });
 });
 
-const OTHER_SITES_URL = "https://github.com/christosgkoros/homepost/blob/main/docs/other-sites.md";
-
 describe("settings", () => {
   const settingsFor = (generator) =>
     render("settings", {
@@ -118,6 +136,21 @@ describe("settings", () => {
     expect(settingsFor("hugo")).not.toContain(OTHER_SITES_URL);
     expect(settingsFor("jekyll")).not.toContain(OTHER_SITES_URL);
   });
+
+  it("offers every preset, Eleventy as Build Awesome first, and names it in its advice", () => {
+    const { GENERATORS } = require("../util/publishing");
+    const html = render("settings", {
+      values: { generator: "eleventy", contentDir: "content/blog", pathTemplate: "{slug}.md" },
+      generators: GENERATORS,
+      pathLayouts: [],
+      dateKeys: ["date"],
+      tagsKeys: ["tags"],
+      descriptionKeys: [],
+    });
+    expectNamesPresets(html);
+    expect(html).toContain("Other Markdown site");
+    expect(html).toContain("as the Eleventy base blog's content/blog/blog.11tydata.js does.");
+  });
 });
 
 describe("landing", () => {
@@ -128,7 +161,7 @@ describe("landing", () => {
       securityUrl: `${sourceUrl}/blob/main/SECURITY.md`,
     });
     const order = [
-      "<h1>Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.</h1>",
+      "<h1>Post from your phone to your own blog, then to Mastodon and Bluesky.</h1>",
       "<h2>How it works</h2>",
       "<h2>It's just a Markdown file</h2>",
       "<h2>Why Homepost</h2>",
@@ -161,6 +194,19 @@ describe("landing", () => {
     );
     expect(hero).toMatch(/href="\/auth\/github".*href="#how-it-works">How it works<\/a>/s);
     expect(hero).toContain("Free and open source. No app to install.");
+  });
+
+  it("names every preset in the hero, Eleventy as Build Awesome, and links the other sites", () => {
+    const hero = html.slice(
+      html.indexOf('<section class="landing-hero">'),
+      html.indexOf("</section>"),
+    );
+    expect(hero).toContain(
+      `It works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro, and with ${OTHER_SITES_LINK}.</p>`,
+    );
+    const body = html.slice(html.indexOf("<body"));
+    expectNamesPresets(body);
+    expect(html).not.toContain("Hugo or Jekyll");
   });
 
   it("hides the hero picture from screen readers and draws it without images", () => {
@@ -255,7 +301,7 @@ describe("landing", () => {
   it("shows what you need in a callout with host badges", () => {
     const callout = between(html, '<div class="callout">', "</section>");
     expect(callout).toContain(
-      "A Hugo or Jekyll site in a GitHub repository that already rebuilds on push",
+      `A Hugo, Jekyll, Eleventy, Hexo, Zola or Astro site, or one of the ${OTHER_SITES_LINK} that work, in a GitHub repository that already rebuilds on push`,
     );
     expect(callout).toContain(
       '<ul class="badges" aria-hidden="true"><li>Netlify</li><li>Cloudflare Pages</li><li>GitHub Pages</li></ul>',
@@ -267,14 +313,19 @@ describe("landing", () => {
     expect(faq.match(/<details><summary><span>/g)).toHaveLength(4);
     expect(faq).toContain("<span>Does it work with my theme?</span>");
     expect(faq).toContain("<p>Nothing.</p>");
-    expect(faq).toContain("standard Hugo or Jekyll front matter");
+    expect(faq).toContain(
+      "Notes use the standard front matter of Hugo, Jekyll, Eleventy, Hexo, Zola or Astro,",
+    );
   });
 
-  it("keeps the Hugo sample file and names Jekyll in the meta description", () => {
+  it("keeps the Hugo sample file and names every preset in the meta descriptions", () => {
     const page = render("landing", { sample: sampleNoteFile() });
-    expect(page).toContain(
-      '<meta name="description" content="Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.">',
-    );
+    const description =
+      "Post from your phone to your own blog, then to Mastodon and Bluesky. Works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola, Astro and other Markdown sites.";
+    expect(page).toContain(`<meta name="description" content="${description}">`);
+    expect(page).toContain(`<meta property="og:description" content="${description}">`);
+    expect(page).toContain(`<meta name="twitter:description" content="${description}">`);
+    expect(page).toContain("<code>content/2026/05/12/squeaky-gate-fixed.md</code>");
     expect(page).toContain("+++");
   });
 

@@ -43,7 +43,7 @@ block content
             | .
       if eleventy
         .field-meta
-          span Notes appear in the blog list only if their folder adds your site's posts tag, as the base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.
+          span Notes appear in the blog list only if their folder adds your site's posts tag, as the Eleventy base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.
       if zola
         .field-meta
           span Zola builds pages only in a section, so the content folder needs an _index.md section file. Tags go under [taxonomies], and only if your config defines a tags taxonomy; other keys go under [extra].
