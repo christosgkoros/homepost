@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@atproto/oauth-client-node": "^0.6.1",
+    "@electric-sql/pglite": "^0.6.4",
     "@google-cloud/kms": "^6.5.1",
     "connect-pg-simple": "^10.0.0",
     "cookie-parser": "^1.4.7",
