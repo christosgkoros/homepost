@@ -1,5 +1,6 @@
 extends layout
 include mixins/content-dir
+include mixins/callback-notice
 
 block content
   form.composer(action="/settings" method="POST")
@@ -7,6 +8,9 @@ block content
     .composer-head
       h1 Settings
       p.muted Where notes go in your site and how they link back.
+
+    if callbackMismatch
+      +callbackNotice(callbackMismatch)
 
     if errors
       .alert(role="alert")

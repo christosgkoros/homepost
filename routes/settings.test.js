@@ -104,6 +104,51 @@ async function save(fields) {
     .send({ _csrf, ...fields });
 }
 
+describe("/settings GitHub App callback notice", () => {
+  const saved = {};
+  const NAMES = ["public_url", "github_app_slug", "github_app_callback_url"];
+  beforeEach(() => {
+    for (const name of NAMES) saved[name] = config[name];
+    config.github_app_slug = "homepost-laptop";
+    config.github_app_callback_url = "http://127.0.0.1:3000/auth/github/callback";
+  });
+  afterEach(() => {
+    for (const name of NAMES) config[name] = saved[name];
+  });
+
+  it("says the App's callback URL has to be updated when PUBLIC_URL doesn't match it", async () => {
+    config.public_url = "https://laptop.tail1234.ts.net";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('id="github-callback"');
+    expect(res.text).toContain("<code>http://127.0.0.1:3000/auth/github/callback</code>");
+    expect(res.text).toContain("<code>https://laptop.tail1234.ts.net/auth/github/callback</code>");
+    expect(res.text).toContain('href="https://github.com/settings/apps/homepost-laptop"');
+  });
+
+  it("shows nothing while they match", async () => {
+    config.public_url = "https://laptop.tail1234.ts.net";
+    config.github_app_callback_url = "https://laptop.tail1234.ts.net/auth/github/callback";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain('id="github-callback"');
+  });
+
+  it("shows nothing for an App whose callback URL isn't known", async () => {
+    config.public_url = "https://laptop.tail1234.ts.net";
+    config.github_app_callback_url = "";
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).not.toContain('id="github-callback"');
+  });
+
+  it("is on the sign-in page too, where signing in fails until it is fixed", async () => {
+    config.public_url = "https://laptop.tail1234.ts.net";
+    const res = await request(app).get("/login");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('id="github-callback"');
+  });
+});
+
 describe("/settings", () => {
   it("sends signed-out visitors to sign in", async () => {
     const res = await request(app).get("/settings");

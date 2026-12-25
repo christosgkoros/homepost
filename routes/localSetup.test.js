@@ -131,10 +131,10 @@ describe("/setup/local/callback", () => {
 
     const file = path.join(dataDir, "github-app.json");
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toMatchObject({
-      id: "123",
-      owner_login: "Mona",
-    });
+    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    expect(saved).toMatchObject({ id: "123", owner_login: "Mona" });
+    expect(saved.callback_url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\/github\/callback$/);
+    expect(config.github_app_callback_url).toBe(saved.callback_url);
     expect(config).toMatchObject({ github_app_id: "123", github_allowed_logins: ["mona"] });
     const logged = [...log.mock.calls, ...error.mock.calls].flat().join("\n");
     expect(logged).not.toContain("client-secret-value");
@@ -142,6 +142,16 @@ describe("/setup/local/callback", () => {
 
     // The state was used up, and pages no longer wait for an App
     await agent.get("/login").expect(200);
+  });
+
+  it("saves PUBLIC_URL's callback URL when it is set", async () => {
+    const fetch = vi.fn(async () => Response.json(CONVERSION, { status: 201 }));
+    const { app } = build({ public_url: "https://laptop.tail1234.ts.net" }, fetch);
+    const agent = request.agent(app);
+    const { state } = await startFlow(agent);
+    await agent.get(`/setup/local/callback?code=the-code&state=${state}`).expect(302);
+    const saved = JSON.parse(fs.readFileSync(path.join(dataDir, "github-app.json"), "utf8"));
+    expect(saved.callback_url).toBe("https://laptop.tail1234.ts.net/auth/github/callback");
   });
 
   it("shows a short message on a GitHub error, without the response body", async () => {

@@ -33,6 +33,7 @@ const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions, blueskyOffered, loopbackAddressHint } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
 const { REPO_URL } = require("../util/version");
+const { callbackMismatch } = require("../util/localGitHubApp");
 const { MAX_IMAGES, imageLocation } = require("../util/images");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
@@ -251,6 +252,8 @@ router.get("/login", limiters.signIn, function (req, res) {
     pageTitle: "Sign in",
     bodyClass: "login-page",
     error: LOGIN_ERRORS[req.query.error],
+    // signing in fails until the App's callback URL is updated, so it is said here too
+    callbackMismatch: callbackMismatch(config, origin(req)),
   });
 });
 
@@ -493,6 +496,8 @@ async function renderSettings(req, res, values, extra = {}) {
     requiredKeys: req.publishing.requiredKeys,
     keyTypeNames: TYPE_NAMES,
     keysCleared: "keysCleared" in req.query,
+    // Running it for yourself: PUBLIC_URL changed after the GitHub App was created
+    callbackMismatch: callbackMismatch(config, origin(req)),
     ...extra,
   });
 }

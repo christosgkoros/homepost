@@ -7,6 +7,7 @@ const {
   NEW_APP_URL,
   applySavedApp,
   buildManifest,
+  callbackUrl,
   convertManifest,
   saveApp,
 } = require("../util/localGitHubApp");
@@ -56,6 +57,9 @@ function createLocalSetupRouter({ config, fetch = globalThis.fetch }) {
       console.error(`Creating the GitHub App failed: ${err.message}`); //status only, no body
       return refuse(502, "GitHub didn't create the App. Try again.");
     }
+    // GitHub sent the user back to the manifest's redirect_url, on the same origin as its
+    // callback URL, so that is the callback URL the App has now
+    app.callback_url = callbackUrl(origin(req));
     try {
       saveApp(config.data_dir, app);
     } catch (err) {

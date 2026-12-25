@@ -5,7 +5,15 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { applySavedApp, buildManifest, convertManifest, saveApp } = require("./localGitHubApp.js");
+const {
+  appSettingsUrl,
+  applySavedApp,
+  buildManifest,
+  callbackMismatch,
+  convertManifest,
+  rememberCallbackUrl,
+  saveApp,
+} = require("./localGitHubApp.js");
 
 // What POST /app-manifests/{code}/conversions returns, trimmed
 const CONVERSION = {
@@ -73,6 +81,47 @@ describe("convertManifest", () => {
   });
 });
 
+describe("callbackMismatch", () => {
+  const local = "http://127.0.0.1:3000";
+  const tailnet = "https://laptop.tail1234.ts.net";
+  const configFor = (overrides = {}) => ({
+    production: false,
+    public_url: "",
+    github_app_slug: "homepost-laptop",
+    github_app_callback_url: `${local}/auth/github/callback`,
+    ...overrides,
+  });
+
+  it("is null while the App's callback URL matches PUBLIC_URL, or the request without one", () => {
+    expect(callbackMismatch(configFor(), local)).toBeNull();
+    const behindTailnet = configFor({
+      public_url: tailnet,
+      github_app_callback_url: `${tailnet}/auth/github/callback`,
+    });
+    expect(callbackMismatch(behindTailnet, local)).toBeNull();
+  });
+
+  it("names the URL to set and links to the App's settings when PUBLIC_URL changed", () => {
+    expect(callbackMismatch(configFor({ public_url: tailnet }), local)).toEqual({
+      saved: `${local}/auth/github/callback`,
+      expected: `${tailnet}/auth/github/callback`,
+      settingsUrl: "https://github.com/settings/apps/homepost-laptop",
+    });
+  });
+
+  it("is null in production, and when the callback URL isn't known", () => {
+    expect(callbackMismatch(configFor({ public_url: tailnet, production: true }), local)).toBe(
+      null,
+    );
+    const unknown = configFor({ public_url: tailnet, github_app_callback_url: "" });
+    expect(callbackMismatch(unknown, local)).toBeNull();
+  });
+
+  it("escapes the slug in the settings link", () => {
+    expect(appSettingsUrl("a/b")).toBe("https://github.com/settings/apps/a%2Fb");
+  });
+});
+
 describe("saving and applying the App", () => {
   let dataDir;
   const file = () => path.join(dataDir, "github-app.json");
@@ -128,6 +177,40 @@ describe("saving and applying the App", () => {
     const production = freshConfig({ production: true });
     expect(applySavedApp(production)).toBe(false);
     expect(production.github_app_id).toBeUndefined();
+  });
+
+  it("keeps the saved callback URL, and none for older files", () => {
+    saveApp(dataDir, { ...SAVED, callback_url: "http://127.0.0.1:3000/auth/github/callback" });
+    const config = freshConfig();
+    applySavedApp(config);
+    expect(config.github_app_callback_url).toBe("http://127.0.0.1:3000/auth/github/callback");
+
+    saveApp(dataDir, SAVED);
+    const older = freshConfig();
+    applySavedApp(older);
+    expect(older.github_app_callback_url).toBe("");
+  });
+
+  it("records a callback URL a sign-in came back to, only for the App saved here", () => {
+    const old = "http://127.0.0.1:3000/auth/github/callback";
+    const tailnet = "https://laptop.tail1234.ts.net/auth/github/callback";
+    saveApp(dataDir, { ...SAVED, callback_url: old });
+    const config = freshConfig();
+    applySavedApp(config);
+    expect(rememberCallbackUrl(config, old)).toBe(false);
+    expect(rememberCallbackUrl(config, tailnet)).toBe(true);
+    expect(config.github_app_callback_url).toBe(tailnet);
+    expect(JSON.parse(fs.readFileSync(file(), "utf8"))).toMatchObject({
+      ...SAVED,
+      callback_url: tailnet,
+    });
+    expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+
+    // An App from the environment (no saved callback URL), and production, are left alone
+    expect(rememberCallbackUrl(freshConfig({ github_app_id: "9" }), old)).toBe(false);
+    const production = { ...config, production: true };
+    expect(rememberCallbackUrl(production, old)).toBe(false);
+    expect(JSON.parse(fs.readFileSync(file(), "utf8")).callback_url).toBe(tailnet);
   });
 
   it("stops on a broken file without showing its contents", () => {
