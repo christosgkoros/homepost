@@ -172,6 +172,9 @@ describe("/settings", () => {
     expect(res.text).toContain("<title>Settings · Homepost</title>");
     expect(res.text).toMatch(/name="content_dir" value="content"/);
     expect(res.text).toContain('value="https://blog.example/notes/{yyyy}/{mm}/{dd}/{slug}/"');
+    // Each file layout choice reads "<label>: <code>…</code>", with a space
+    expect(res.text).toMatch(/\w: <code>\{/);
+    expect(res.text).not.toMatch(/:<code>/);
     expect(res.text).toMatch(/value="toml" checked/);
     expect(res.text).toContain("Save new notes as drafts by default");
     expect(res.text).toMatch(/<input type="hidden" name="_csrf" value="[\w-]{43}">/);

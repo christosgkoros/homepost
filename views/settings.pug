@@ -75,7 +75,7 @@ block content
       each layout in pathLayouts
         label.choice
           input(type="radio" name="path_preset" value=layout.template checked=values.pathTemplate === layout.template)
-          |  #{layout.label}:
+          |  #{layout.label}:#{" "}
           code= layout.template
         .field-meta
           span e.g. #{layout.example}
@@ -308,7 +308,7 @@ block content
         p
           | Connected to OpenRouter
           if openrouter.info.label
-            |  with the key
+            |  with the key#{" "}
             strong= openrouter.info.label
           | .
         if typeof openrouter.info.usage === 'number'
