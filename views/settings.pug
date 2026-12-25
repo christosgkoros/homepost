@@ -176,14 +176,51 @@ block content
   section.composer#post-check(aria-labelledby="post-check-title")
     .composer-head
       h2#post-check-title Check against my posts
-      p.muted Reads the front matter key names of up to 5 posts in your content folder, on the publishing branch, and compares them with what Homepost writes with your saved settings. Nothing read is kept.
+      p.muted Reads your site's content schema (Astro's src/content.config.ts) on the publishing branch, or else the front matter key names of up to 5 posts in your content folder, and compares them with what Homepost writes with your saved settings. Nothing read is kept.
     if postCheck
       if postCheck.error
         .alert(role="alert")= postCheck.error
+      else if postCheck.source === 'schema'
+        div(role="status")
+          p
+            | Checked the schema of the
+            |
+            code= postCheck.collection
+            |
+            | collection in
+            |
+            code= postCheck.schemaPath
+            | .
+          if postCheck.required.length
+            p Required keys:
+            ul
+              each item in postCheck.required
+                li
+                  code= item.key
+                  | : #{item.fits ? 'Homepost writes it' : item.written ? 'Homepost writes it, with another type' : "Homepost doesn't write it"}
+          else
+            p The schema has no required keys.
+          if postCheck.unfilled.length
+            p Required keys Homepost can't fill:
+            ul
+              each item in postCheck.unfilled
+                li
+                  code= item.key
+                  | : #{item.hint}
+          if postCheck.mismatched.length
+            p Keys Homepost writes with another type:
+            ul
+              each item in postCheck.mismatched
+                li
+                  code= item.key
+                  | : the schema expects #{item.expected}, Homepost writes #{item.writes}.
+          if !postCheck.unfilled.length && !postCheck.mismatched.length
+            p Homepost writes every required key, with the right type.
       else if !postCheck.sampled
-        p(role="status") No posts found in the content folder, so there is nothing to compare.
+        p(role="status") No content schema that Homepost can read, and no posts found in the content folder, so there is nothing to compare.
       else
         div(role="status")
+          p No content schema that Homepost can read, so this compares with your existing posts.
           p
             | Checked #{postCheck.sampled} #{postCheck.sampled === 1 ? 'post' : 'posts'}.
             if postCheck.common.length
