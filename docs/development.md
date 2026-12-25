@@ -134,6 +134,33 @@ To check more of the app, add its folder to `include` in [`tsconfig.json`](../ts
 
 Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI's `e2e` job runs them on every PR (and the agent loop waits for it), but run them yourself when you change views, styles or `public/javascripts/`. When it fails, the run's `playwright-report` artifact holds the HTML report and the traces.
 
+## Fixture builds
+
+Unit tests check the files Homepost writes. [`scripts/fixture-build.mjs`](../scripts/fixture-build.mjs) checks that each generator actually builds them. It writes a titled note with a photo, an untitled note, a note whose tags have quotes and emoji, and a draft (where the generator offers drafts) into a starter site, using that generator's defaults and the real `publishNote`. Then it builds the site and fails if:
+
+- the build fails
+- a published note has no page
+- the draft has a page
+- the photo isn't in the output
+
+Before writing, it sets up the way Homepost's setup does. It reads the starter's content schema (such as Astro's `src/content.config.ts`) into the settings, and finds the keys the site requires, from the schema or from the keys every existing post has. A note that misses one of those keys is refused, as the composer refuses it, and the script logs it and expects it to have no page. For example, Astro's blog template requires `title`, so the untitled note is refused there.
+
+Hugo, Jekyll (minima) and Zola use the small sites in [`fixtures/sites/`](../fixtures/sites). Eleventy (eleventy-base-blog), Hexo (hexo-starter) and Astro (`examples/blog`) use the official starters, each fetched at the commit pinned in the script's `STARTERS`.
+
+```sh
+node scripts/fixture-build.mjs hugo   # or jekyll, eleventy, hexo, zola, astro
+```
+
+Each run needs that generator installed:
+
+- **Hugo, Zola:** `hugo` or `zola` on `PATH`.
+- **Jekyll:** Ruby 3.3 with `bundle`.
+- **Eleventy, Hexo, Astro:** nothing, since the starter's own `package.json` installs them.
+
+[`.github/workflows/fixture-build.yml`](../.github/workflows/fixture-build.yml) runs every generator when `util/`, the script or the fixtures change, and nightly. It pins Hugo's and Zola's versions. A generator in its matrix that Homepost has no preset for yet is skipped, with a warning.
+
+When you add a generator preset, add its fixture: a site under `fixtures/sites/` or a pinned starter, plus a `BUILDS` entry and its `pageFor` case.
+
 ## Hosting it for others
 
 Running Homepost as a service for other people (as [homepost.site](https://homepost.site) does) takes the long way: your own Postgres, settings in `.env` or your host's environment, and a GitHub App made by hand.
