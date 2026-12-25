@@ -529,8 +529,7 @@ describe("GET /", () => {
     config.public_url = realPublicUrl;
   });
 
-  const LEDE =
-    "Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.";
+  const LEDE = "Post from your phone to your own blog, then to Mastodon and Bluesky.";
 
   it("shows signed-out visitors the landing page", async () => {
     const res = await request(app).get("/");
@@ -565,9 +564,10 @@ describe("GET /", () => {
     config.public_url = "";
     const without = (await request(app).get("/")).text;
     expect(without).toContain("<title>Homepost</title>");
-    expect(without).toContain(`<meta name="description" content="${LEDE}">`);
+    const description = `${LEDE} Works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola, Astro and other Markdown sites.`;
+    expect(without).toContain(`<meta name="description" content="${description}">`);
     expect(without).toContain('<meta property="og:title" content="Homepost">');
-    expect(without).toContain(`<meta property="og:description" content="${LEDE}">`);
+    expect(without).toContain(`<meta property="og:description" content="${description}">`);
     expect(without).toContain('<meta property="og:type" content="website">');
     expect(without).toContain('<meta name="twitter:card" content="summary">');
     expect(without).not.toContain("og:url");

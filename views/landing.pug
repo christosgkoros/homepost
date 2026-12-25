@@ -2,30 +2,34 @@ extends layout
 include mixins/github-button
 include mixins/landing-hero-art
 include mixins/landing-icons
+include mixins/other-sites-link
 
 //- The public page at / for signed-out visitors (routes/index.js). Each "What it can access" line
 //- matches what the code asks for: util/mastodon.js, util/bluesky/client.js, util/openrouter.js
 //- and the GitHub App permissions in env.example. `sample` is util/hugo.js sampleNoteFile().
 
 block head
-  - const lede = "Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky."
-  meta(name="description" content=lede)
+  - const description = "Post from your phone to your own blog, then to Mastodon and Bluesky. Works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola, Astro and other Markdown sites."
+  meta(name="description" content=description)
   meta(property="og:title" content="Homepost")
-  meta(property="og:description" content=lede)
+  meta(property="og:description" content=description)
   meta(property="og:type" content="website")
   if publicUrl
     meta(property="og:url" content=publicUrl + "/")
     link(rel="canonical" href=publicUrl + "/")
   meta(name="twitter:card" content="summary")
   meta(name="twitter:title" content="Homepost")
-  meta(name="twitter:description" content=lede)
+  meta(name="twitter:description" content=description)
 
 block content
   .landing
     section.landing-hero
       .hero-copy
-        h1 Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.
-        p.lede Write a short note, and Homepost commits it to your site's repository and shares it with a link back.
+        h1 Post from your phone to your own blog, then to Mastodon and Bluesky.
+        p.lede
+          | Write a short note, and Homepost commits it to your site's repository and shares it with a link back. It works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro, and with#{" "}
+          +otherSitesLink("other Markdown sites")
+          | .
         .hero-actions
           +githubButton
           a.hero-secondary(href="#how-it-works") How it works
@@ -114,7 +118,10 @@ block content
     section.landing-section
       h2 What you need
       .callout
-        p A Hugo or Jekyll site in a GitHub repository that already rebuilds on push, for example with Netlify, Cloudflare Pages or GitHub Pages.
+        p
+          | A Hugo, Jekyll, Eleventy, Hexo, Zola or Astro site, or one of the#{" "}
+          +otherSitesLink("other Markdown sites")
+          |  that work, in a GitHub repository that already rebuilds on push, for example with Netlify, Cloudflare Pages or GitHub Pages.
         ul.badges(aria-hidden="true")
           li Netlify
           li Cloudflare Pages
@@ -127,7 +134,7 @@ block content
           summary
             span Does it work with my theme?
             +icon("chevron")
-          p Yes. Notes use standard Hugo or Jekyll front matter, and you choose the folder they go in and any extra keys your theme needs, such as layout: post.
+          p Yes. Notes use the standard front matter of Hugo, Jekyll, Eleventy, Hexo, Zola or Astro, and you choose the folder they go in and any extra keys your theme needs, such as layout: post.
         details
           summary
             span Is AI required?

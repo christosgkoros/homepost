@@ -1,11 +1,16 @@
 extends layout
 include mixins/github-button
+include mixins/other-sites-link
 
 block content
   section.login
     img.login-mark(src="/android-chrome-192x192.png" alt="" width="72" height="72")
     h1 Homepost
-    p.lede Post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky.
+    p.lede Post from your phone to your own blog, then to Mastodon and Bluesky.
+    p.muted
+      | For Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro sites, and#{" "}
+      +otherSitesLink("other Markdown sites")
+      | .
     if error
       .alert(role="alert")= error
     +githubButton
