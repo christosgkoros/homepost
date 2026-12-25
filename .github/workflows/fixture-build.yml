@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # astro is skipped (with a warning) until Homepost has its preset (#178)
+        # A generator listed here before Homepost has its preset is skipped, with a warning
         generator: [hugo, jekyll, eleventy, hexo, zola, astro]
     env:
       HUGO_VERSION: 0.173.1
