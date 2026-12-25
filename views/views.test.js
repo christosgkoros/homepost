@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -353,6 +354,19 @@ describe("landing", () => {
     expect(res.status).toBe(200);
     expect(res.type).toBe("image/png");
     expect(res.body.length).toBeLessThan(1024 * 1024);
+  });
+
+  // GitHub and browsers render an SVG only if it is well-formed XML, and an XML comment may not
+  // contain "--" (a command line pasted into one broke social-preview.svg once).
+  it("keeps the images in docs/images well-formed enough to render", () => {
+    const dir = path.join(views, "..", "docs", "images");
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".svg"))) {
+      const svg = fs.readFileSync(path.join(dir, name), "utf8");
+      expect(svg, name).toMatch(/<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+      for (const [, comment] of svg.matchAll(/<!--([\s\S]*?)-->/g)) {
+        expect(comment, name).not.toContain("--");
+      }
+    }
   });
 
   it("hides every icon from screen readers", () => {

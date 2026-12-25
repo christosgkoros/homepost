@@ -1,11 +1,10 @@
 <!--
   Social preview card (1280×640): the README hero (hero-light.svg) with "Homepost" and the landing
-  headline. Everything important stays inside the centre 1200×600. Export the PNG with:
-
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 --screenshot="$PWD/public/images/social-preview.png" "file://$PWD/docs/images/social-preview.svg"
+  headline. Everything important stays inside the centre 1200×600. How to export the PNG is in
+  docs/development.md ("Social preview image").
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">
-  <title>Homepost: post from your phone to your own Hugo or Jekyll site, then to Mastodon and Bluesky</title>
+  <title>Homepost: post from your phone to your own blog, then to Mastodon and Bluesky</title>
   <style>
     .bg { fill: #f6f4ef; } .surface { fill: #ffffff; } .field { fill: #fbfaf7; }
     .edge { stroke: #e3e0d8; stroke-width: 1; } .ink { fill: #1d1f22; } .muted { fill: #6a6e74; }
@@ -25,8 +24,8 @@
   <!-- The name and the landing headline -->
   <rect class="accent" x="80" y="170" width="14" height="40" rx="3" />
   <text class="ink" x="108" y="203" font-size="36" font-weight="700">Homepost</text>
-  <text class="ink" font-size="40" font-weight="700"><tspan x="80" y="292">Post from your phone to</tspan><tspan x="80" y="344">your own Hugo or Jekyll</tspan><tspan x="80" y="396">site, then to Mastodon</tspan><tspan x="80" y="448">and Bluesky.</tspan></text>
-  <text class="muted" x="80" y="500" font-size="22">Free and open source. No app to install.</text>
+  <text class="ink" font-size="40" font-weight="700"><tspan x="80" y="300">Post from your phone to</tspan><tspan x="80" y="352">your own blog, then to</tspan><tspan x="80" y="404">Mastodon and Bluesky.</tspan></text>
+  <text class="muted" x="80" y="464" font-size="22">Free and open source. No app to install.</text>
 
   <!-- The README hero, scaled up: the note on a phone, the post on your site, the copies -->
   <svg x="600" y="155" width="616" height="330" viewBox="0 0 560 300" overflow="visible">
