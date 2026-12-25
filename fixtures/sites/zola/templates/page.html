@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>{{ page.title | default(value="Note") }}</title>
+  </head>
+  <body>
+    <h1>{{ page.title | default(value="Note") }}</h1>
+    {{ page.content | safe }} {% if page.taxonomies.tags %}
+    <ul>
+      {% for tag in page.taxonomies.tags %}
+      <li>{{ tag }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </body>
+</html>

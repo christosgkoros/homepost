@@ -1,0 +1,4 @@
+title: Homepost fixture
+theme: minima
+timezone: Etc/UTC
+exclude: [Gemfile, Gemfile.lock, vendor]

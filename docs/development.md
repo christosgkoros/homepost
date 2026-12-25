@@ -101,4 +101,29 @@ To check more of the app, add its folder to `include` in [`tsconfig.json`](../ts
 
 Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI doesn't run these yet, so run them when you change views, styles or `public/javascripts/`.
 
+## Fixture builds
+
+Unit tests check the files Homepost writes. [`scripts/fixture-build.mjs`](../scripts/fixture-build.mjs) checks that each generator actually builds them. It writes a titled note with a photo, an untitled note, a note whose tags have quotes and emoji, and a draft (where the generator offers drafts) into a starter site, using that generator's defaults and the real `publishNote`. Then it builds the site and fails if:
+
+- the build fails
+- a published note has no page
+- the draft has a page
+- the photo isn't in the output
+
+Hugo, Jekyll (minima) and Zola use the small sites in [`fixtures/sites/`](../fixtures/sites). Eleventy (eleventy-base-blog), Hexo (hexo-starter) and Astro (`examples/blog`) use the official starters, each fetched at the commit pinned in the script's `STARTERS`.
+
+```sh
+node scripts/fixture-build.mjs hugo   # or jekyll, eleventy, hexo, zola, astro
+```
+
+Each run needs that generator installed:
+
+- **Hugo, Zola:** `hugo` or `zola` on `PATH`.
+- **Jekyll:** Ruby 3.3 with `bundle`.
+- **Eleventy, Hexo, Astro:** nothing, since the starter's own `package.json` installs them.
+
+[`.github/workflows/fixture-build.yml`](../.github/workflows/fixture-build.yml) runs every generator when `util/`, the script or the fixtures change, and nightly. It pins Hugo's and Zola's versions. Astro is skipped, with a warning, until Homepost has an Astro preset.
+
+When you add a generator preset, add its fixture: a site under `fixtures/sites/` or a pinned starter, plus a `BUILDS` entry and its `pageFor` case.
+
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.

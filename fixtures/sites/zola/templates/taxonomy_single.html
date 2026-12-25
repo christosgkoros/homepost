@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>{{ term.name }}</title>
+  </head>
+  <body>
+    <ul>
+      {% for page in term.pages %}
+      <li><a href="{{ page.permalink }}">{{ page.title | default(value="Note") }}</a></li>
+      {% endfor %}
+    </ul>
+  </body>
+</html>
