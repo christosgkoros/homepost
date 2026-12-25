@@ -10,7 +10,9 @@ function createSessionStore(pool) {
   return new PgStore({ pool, tableName: "session", createTableIfMissing: false });
 }
 
-function sessionOptions({ secret, store, production }) {
+// publicUrl is PUBLIC_URL. When it is https, such as a Tailscale Serve address for a local
+// install, Homepost is used through it, so the cookie is Secure in local mode too.
+function sessionOptions({ secret, store, production, publicUrl = "" }) {
   return {
     secret,
     store,
@@ -18,9 +20,10 @@ function sessionOptions({ secret, store, production }) {
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      // Always Secure in production. Elsewhere "auto" still marks it Secure on any https
-      // request (trust proxy is set, so that includes Cloud Run) and allows http on localhost.
-      secure: production ? true : "auto",
+      // Always Secure in production or behind an https PUBLIC_URL. Elsewhere "auto" still marks
+      // it Secure on any https request (trust proxy is set, so that includes Cloud Run) and
+      // allows http on localhost.
+      secure: production || publicUrl.startsWith("https://") ? true : "auto",
       sameSite: "lax",
     },
   };

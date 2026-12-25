@@ -38,7 +38,7 @@ Stop the server and delete `.homepost-data/` (or your `HOMEPOST_DATA_DIR`): the 
 | `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production. Optional outside production: generated on first start (see [Local secrets](#local-secrets)). |
 | `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky in production; locally 127.0.0.1 needs none. See [Bluesky OAuth](#bluesky-oauth-optional).          |
 | `HUGO_HOST`                 | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                                                                      |
-| `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out.                                                                    |
+| `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out. Running it for yourself, see [`phone.md`](phone.md).               |
 | `COMMIT_SHA`                | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                                                                 |
 
 ### Local secrets

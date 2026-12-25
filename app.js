@@ -90,6 +90,7 @@ app.use(
       secret: config.express_session_secret,
       store: createSessionStore(getPool(config.database_url)),
       production: app.get("env") === "production",
+      publicUrl: config.public_url,
     }),
   ),
 );

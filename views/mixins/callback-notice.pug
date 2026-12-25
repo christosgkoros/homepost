@@ -1,0 +1,14 @@
+//- Running it for yourself: the GitHub App's sign-in callback URL no longer matches PUBLIC_URL
+//- (util/localGitHubApp.js callbackMismatch). Homepost can't change it, so it says how.
+mixin callbackNotice(mismatch)
+  .alert#github-callback(role="alert")
+    p
+      | Your GitHub App sends sign-ins back to#{" "}
+      code= mismatch.saved
+      | , but this Homepost is at#{" "}
+      code= mismatch.expected
+      | . In the#{" "}
+      a(href=mismatch.settingsUrl rel="noopener noreferrer" target="_blank") App's settings on github.com
+      | , set the callback URL to#{" "}
+      code= mismatch.expected
+      | #{" "}and save. Signing in at the new address then clears this notice.
