@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   problems,
   samplePng,
   settingsFor,
+  setUp,
   writeNotes,
 } from "./fixture-build.mjs";
 
@@ -103,5 +104,42 @@ describe("fixture-build", () => {
       "The draft note was published at b/index.html",
       "The photo images/p.png is missing",
     ]);
+  });
+
+  it("refuses notes that miss a key the site's schema requires, as the composer does", async () => {
+    // withastro/astro examples/blog src/content.config.ts, at the pinned commit
+    const site = tempSite();
+    mkdirSync(join(site, "src"), { recursive: true });
+    writeFileSync(
+      join(site, "src/content.config.ts"),
+      `import { defineCollection } from 'astro:content';
+import { glob } from 'astro/loaders';
+import { z } from 'astro/zod';
+const blog = defineCollection({
+  loader: glob({ base: './src/content/blog', pattern: '**/*.{md,mdx}' }),
+  schema: ({ image }) =>
+    z.object({
+      title: z.string(),
+      description: z.string(),
+      pubDate: z.coerce.date(),
+      updatedDate: z.coerce.date().optional(),
+      heroImage: z.optional(image()),
+    }),
+});
+export const collections = { blog };
+`,
+    );
+    const { settings, required } = await setUp("astro", site);
+    expect(settings).toMatchObject({ dateKey: "pubDate", descriptionKey: "description" });
+    expect(required.source).toBe("schema");
+    const { pages, refused } = await writeNotes("astro", site);
+    expect(refused).toEqual([{ name: "untitled", missing: ["title"] }]);
+    expect(pages.map((p) => p.page)).toEqual([
+      "blog/squeaky-gate-fixed/index.html",
+      "blog/she-said-hi/index.html",
+    ]);
+    const note = readFileSync(join(site, "src/content/blog/she-said-hi.md"), "utf8");
+    expect(note).toContain("pubDate:");
+    expect(note).toContain("description:");
   });
 });

@@ -10,7 +10,16 @@
 // zola, bundle) or comes from the starter's own package.json (Eleventy, Hexo, Astro).
 // .github/workflows/fixture-build.yml runs it for each generator.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -21,6 +30,8 @@ const require = createRequire(import.meta.url);
 const github = require("../util/github");
 const { publishNote } = require("../util/hugo");
 const { GENERATOR_DEFAULTS, publishingSettings, supportsDrafts } = require("../util/publishing");
+const { checkPosts, missingKeys, requiredKeys, schemaSettings } = require("../util/postCheck");
+const { loadContentSchema } = require("../util/contentSchema");
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -130,14 +141,11 @@ export function fixtureNotes() {
   ];
 }
 
-// The settings a user of this starter has after setup: the generator's defaults. Eleventy's base
-// blog leaves out draft: true pages, so it offers drafts.
+// The settings a user of this starter has after setup, which saves the generator's defaults.
+// Eleventy's base blog leaves out draft: true pages, so it offers drafts.
 export function settingsFor(generator) {
   const siteSkipsDrafts = generator === "eleventy";
-  return {
-    ...publishingSettings({ generator, siteSkipsDrafts }, {}),
-    extraFrontMatter: GENERATOR_DEFAULTS[generator].extraFrontMatter,
-  };
+  return publishingSettings({ generator, siteSkipsDrafts, ...GENERATOR_DEFAULTS[generator] }, {});
 }
 
 // The page a generator makes for a note file, relative to its output folder
@@ -163,6 +171,41 @@ export function pageFor(generator, path, date) {
   }
 }
 
+// A util/githubApp.js repoReader over a local folder, for util/postCheck.js checkPosts
+export function folderReader(siteDir) {
+  const walk = (dir) =>
+    readdirSync(join(siteDir, dir), { withFileTypes: true }).flatMap((entry) => {
+      const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) return entry.name === "node_modules" ? [] : walk(path);
+      return /\.(md|markdown)$/i.test(entry.name) ? [path] : [];
+    });
+  return {
+    async listMarkdown(dir) {
+      return existsSync(join(siteDir, dir)) ? walk(dir.replace(/\/+$/, "")) : [];
+    },
+    async readFile(path) {
+      const file = join(siteDir, path);
+      if (!existsSync(file)) throw Object.assign(new Error("Not Found"), { status: 404 });
+      return statSync(file).isFile() ? readFileSync(file, "utf8") : null;
+    },
+  };
+}
+
+// What setup does before the first note: it reads the site's content schema, if it has one,
+// into the settings, then saves the keys the site requires (from the schema, or else from the
+// keys every existing post has). Returns the settings and those required keys.
+export async function setUp(generator, siteDir) {
+  const reader = folderReader(siteDir);
+  let settings = settingsFor(generator);
+  const config = await loadContentSchema(reader, settings.contentDir);
+  if (config?.schema) {
+    // eslint-disable-next-line no-unused-vars
+    const { fromSchema, ...fromConfig } = schemaSettings(config.schema);
+    settings = { ...settings, ...fromConfig };
+  }
+  return { settings, required: requiredKeys(await checkPosts(reader, settings)) };
+}
+
 // Writes the notes into siteDir as publishNote commits them. Returns what to look for after the
 // build, relative to the output folder: each note's page (and whether it should be there), and
 // each photo where its URL says it is served.
@@ -177,12 +220,19 @@ export async function writeNotes(generator, siteDir) {
     commits.push(files.map((file) => file.path));
     return {};
   };
-  const settings = settingsFor(generator);
+  const { settings, required } = await setUp(generator, siteDir);
   const pages = [];
   const photos = [];
+  const refused = [];
   try {
     for (const note of fixtureNotes()) {
       if (note.draft && !supportsDrafts(generator, settings.siteSkipsDrafts)) continue;
+      // As the composer does: a note missing a key the site requires is not published at all
+      const missing = missingKeys(required, settings, { ...note.data, draft: Boolean(note.draft) });
+      if (missing.length) {
+        refused.push({ name: note.name, missing });
+        continue;
+      }
       const target = { repo: "fixture/site", token: "", author: null };
       await publishNote(
         note.data,
@@ -203,7 +253,7 @@ export async function writeNotes(generator, siteDir) {
   } finally {
     github.commitFiles = commitFiles;
   }
-  return { pages, photos };
+  return { pages, photos, refused };
 }
 
 // The site's folder, ready for notes: a copy of fixtures/sites/<generator>, or the pinned
@@ -255,6 +305,13 @@ async function main([generator, work = mkdtempSync(join(tmpdir(), `fixture-${gen
   process.env.TZ = "UTC";
   const site = prepare(generator, work);
   const expected = await writeNotes(generator, site);
+  for (const { name, missing } of expected.refused) {
+    console.log(`Homepost refuses the ${name} note here: it would miss ${missing.join(", ")}`);
+  }
+  if (!expected.pages.some((p) => p.published)) {
+    console.error("Homepost would publish none of the notes, so there is nothing to check");
+    return 1;
+  }
   const { out, steps } = BUILDS[generator];
   for (const [command, args] of steps) {
     console.log(`$ ${command} ${args.join(" ")}`);
