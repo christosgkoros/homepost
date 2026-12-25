@@ -16,6 +16,9 @@ const { getPool } = require("../db/pool");
 const { MastodonError } = require("../util/mastodon");
 const { LIMITS, limiters } = require("../util/rateLimit");
 const app = require("../app");
+// As in production: without it every render recompiles the template, and the connect-limit test
+// renders the disclosure screen more times than the limit, which timed out on a busy machine
+app.set("view cache", true);
 
 const USER = { id: "1", github_user_id: "42", github_login: "mona", name: "Mona" };
 const INSTANCE = "https://mastodon.example";
