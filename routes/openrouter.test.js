@@ -121,7 +121,7 @@ describe("the AI section of /settings", () => {
     const html = await settingsPage();
     expect(client.keyInfo).toHaveBeenCalledWith(KEY);
     expect(html).toContain("Connected to OpenRouter");
-    expect(html).toContain("<strong>Homepost</strong>");
+    expect(html).toContain("Connected to OpenRouter with the key <strong>Homepost</strong>.");
     expect(html).toContain("$1.50 of a $10.00 limit");
     expect(html).toContain('action="/settings/openrouter/disconnect"');
     expect(html).toContain("can only be revoked on OpenRouter");
