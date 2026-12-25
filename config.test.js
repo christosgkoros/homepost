@@ -80,6 +80,38 @@ describe("config.data_dir", () => {
   });
 });
 
+describe("config.host", () => {
+  const originalHost = process.env.HOST;
+  const originalEnv = process.env.NODE_ENV;
+  afterEach(() => {
+    for (const [name, value] of [
+      ["HOST", originalHost],
+      ["NODE_ENV", originalEnv],
+    ]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("defaults to 127.0.0.1 outside production, since the data folder holds credentials", () => {
+    delete process.env.HOST;
+    process.env.NODE_ENV = "development";
+    expect(loadConfig().host).toBe("127.0.0.1");
+  });
+
+  it("defaults to every interface in production", () => {
+    delete process.env.HOST;
+    process.env.NODE_ENV = "production";
+    expect(loadConfig().host).toBe("");
+  });
+
+  it("reads HOST", () => {
+    process.env.HOST = " 0.0.0.0 ";
+    process.env.NODE_ENV = "development";
+    expect(loadConfig().host).toBe("0.0.0.0");
+  });
+});
+
 describe("config.commit_sha", () => {
   it("reads COMMIT_SHA", () => {
     process.env.COMMIT_SHA = "14215ca";

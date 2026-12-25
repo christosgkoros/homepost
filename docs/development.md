@@ -1,6 +1,18 @@
 # Development
 
-How to run Homepost on your own machine. The [README](../README.md#host-it-yourself) has the quick start; [`CLAUDE.md`](../CLAUDE.md) has the project's conventions.
+How to run Homepost on your own machine, and how to host it for others. The [README](../README.md#run-it-for-yourself) has the quick start; [`CLAUDE.md`](../CLAUDE.md) has the project's conventions.
+
+## Running it for yourself
+
+On a fresh clone, `npm ci` and `npm start` are enough. With no `.env` the first start creates `.homepost-data/` (or `HOMEPOST_DATA_DIR`), generates the [local secrets](#local-secrets), opens the [embedded Postgres](#embedded-no-setup) and applies its migrations, then logs `Open http://127.0.0.1:3000 to set up Homepost`. That page [creates your GitHub App](#local-github-app); after you install it and sign in, setup asks for your site's settings, and `/settings` connects Mastodon, Bluesky and OpenRouter. Later starts reuse the same folder.
+
+### Who can reach it
+
+Outside production the server listens on `127.0.0.1` only, because the data folder holds credentials: the GitHub App's private key and client secret, and the master key that decrypts your Mastodon, Bluesky and OpenRouter tokens. Set `HOST` to listen elsewhere, such as `HOST=0.0.0.0` for every interface. That exposes Homepost to anyone who can reach your machine on that port (your Wi-Fi, for example), over plain HTTP: they still have to sign in with a GitHub account the App allows (only its owner, by default), but the session cookie and everything you type travel unencrypted. Open it at `http://127.0.0.1:3000` all the same, since Bluesky only works on 127.0.0.1 and `[::1]`. In production (`NODE_ENV=production`) the default is every interface, as Cloud Run needs.
+
+### Starting over
+
+Stop the server and delete `.homepost-data/` (or your `HOMEPOST_DATA_DIR`): the next `npm start` begins again from the setup page. The GitHub App you created stays on github.com, so delete it there by hand (Settings > Developer settings > GitHub Apps > your App > Advanced > Delete GitHub App), and disconnect Homepost from Mastodon, Bluesky and OpenRouter there too if you had connected them.
 
 ## Settings
 
@@ -19,6 +31,8 @@ How to run Homepost on your own machine. The [README](../README.md#host-it-yours
 | `DATABASE_URL`              | Postgres for users, settings and sessions. Empty outside production: an embedded Postgres in `HOMEPOST_DATA_DIR` (see [Database](#database)).                                                                          |
 | `HOMEPOST_DATA_DIR`         | The embedded Postgres's data folder, used only while `DATABASE_URL` is empty outside production. Default `.homepost-data/` in the repo (gitignored), created with mode 0700.                                           |
 | `TEST_DATABASE_URL`         | Postgres for the database tests, which create and drop their own schema. Empty runs them on an in-memory embedded Postgres instead.                                                                                    |
+| `HOST`                      | The interface the server listens on. Default `127.0.0.1` outside production and every interface in production. `0.0.0.0` exposes it to your network (see [Who can reach it](#who-can-reach-it)).                       |
+| `PORT`                      | The port the server listens on. Default `3000`.                                                                                                                                                                        |
 | `NODE_ENV`                  | `production` on Cloud Run, so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                                                                                                      |
 | `KMS_KEY_NAME`              | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets. Set this or `LOCAL_MASTER_KEY`.                                                                |
 | `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production. Optional outside production: generated on first start (see [Local secrets](#local-secrets)). |
@@ -78,7 +92,7 @@ The production key is generated and stored in Secret Manager by the owner, not i
 
 | Command              | What it does                                                             |
 | -------------------- | ------------------------------------------------------------------------ |
-| `npm start`          | Dev server with reload (http://localhost:3000)                           |
+| `npm start`          | Dev server with reload (http://127.0.0.1:3000)                           |
 | `npm run check`      | Formatting check, lint, type check, knip, tests and audit (run this one) |
 | `npm run typecheck`  | Type check `util/` and `db/` with `tsc` (no output files)                |
 | `npm run knip`       | Fail on unused files, exports and dependencies                           |
@@ -120,4 +134,13 @@ To check more of the app, add its folder to `include` in [`tsconfig.json`](../ts
 
 Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI's `e2e` job runs them on every PR (and the agent loop waits for it), but run them yourself when you change views, styles or `public/javascripts/`. When it fails, the run's `playwright-report` artifact holds the HTML report and the traces.
 
-A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.
+## Hosting it for others
+
+Running Homepost as a service for other people (as [homepost.site](https://homepost.site) does) takes the long way: your own Postgres, settings in `.env` or your host's environment, and a GitHub App made by hand.
+
+1. Copy [`env.example`](../env.example) to `.env` and fill it in (see [Settings](#settings)); never commit it. Create the GitHub App yourself with the callback, setup and webhook URLs listed there, and set the `GITHUB_APP_*` variables; leave `GITHUB_ALLOWED_LOGINS` empty to let anyone sign in.
+2. Set `DATABASE_URL` to your Postgres and run `npm run db:migrate` (see [Your own Postgres](#your-own-postgres)).
+3. Set `KMS_KEY_NAME` for the encrypted secrets (`LOCAL_MASTER_KEY` is refused in production), a long random `SESSION_SECRET`, and `BLUESKY_OAUTH_PRIVATE_KEY` to offer Bluesky (see [Bluesky OAuth](#bluesky-oauth-optional)).
+4. Run it with `NODE_ENV=production`: it then never generates secrets, reads the data folder or loads the embedded Postgres, and listens on every interface.
+
+A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`; it sets `NODE_ENV=production` and exposes port 3000 (`PORT` overrides it). Homepost itself runs on Cloud Run from that image, with the variables above as Cloud Run environment variables and secrets.

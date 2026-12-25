@@ -20,6 +20,10 @@ const config = {
   //postgres://user:password@host:5432/db. Empty outside production: embedded Postgres in data_dir
   database_url: process.env.DATABASE_URL,
   production: process.env.NODE_ENV === "production",
+  //the interface bin/www listens on: default 127.0.0.1 outside production, since the data folder
+  //holds credentials, and every interface in production. 0.0.0.0 exposes it to your network.
+  host:
+    (process.env.HOST || "").trim() || (process.env.NODE_ENV === "production" ? "" : "127.0.0.1"),
   //the folder for the embedded Postgres (PGlite) used when DATABASE_URL is empty, outside production
   data_dir: path.resolve(process.env.HOMEPOST_DATA_DIR || path.join(__dirname, ".homepost-data")),
   kms_key_name: process.env.KMS_KEY_NAME, //projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>
