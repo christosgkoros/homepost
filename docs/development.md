@@ -134,6 +134,16 @@ To check more of the app, add its folder to `include` in [`tsconfig.json`](../ts
 
 Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on any browser console error or uncaught page error, and on `serious` or `critical` axe violations: call `expectAccessible(page)` after each page loads (the last page is checked anyway). A failure keeps a trace in `test-results/`; open it with `npx playwright show-trace <path>`. CI's `e2e` job runs them on every PR (and the agent loop waits for it), but run them yourself when you change views, styles or `public/javascripts/`. When it fails, the run's `playwright-report` artifact holds the HTML report and the traces.
 
+## Social preview image
+
+[`docs/images/social-preview.svg`](images/social-preview.svg) is the card shown when the repo or the landing page is shared; the landing page serves its PNG export as `og:image`. After changing the SVG, export it again and commit both:
+
+```sh
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 --screenshot="$PWD/public/images/social-preview.png" "file://$PWD/docs/images/social-preview.svg"
+```
+
+Then upload the PNG as the repo's social preview (Settings → General → Social preview).
+
 ## Fixture builds
 
 Unit tests check the files Homepost writes. [`scripts/fixture-build.mjs`](../scripts/fixture-build.mjs) checks that each generator actually builds them. It writes a titled note with a photo, an untitled note, a note whose tags have quotes and emoji, and a draft (where the generator offers drafts) into a starter site, using that generator's defaults and the real `publishNote`. Then it builds the site and fails if:

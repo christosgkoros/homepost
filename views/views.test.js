@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -335,6 +336,45 @@ describe("landing", () => {
     expect(page).toContain(`<meta name="twitter:description" content="${description}">`);
     expect(page).toContain("<code>content/2026/05/12/squeaky-gate-fixed.md</code>");
     expect(page).toContain("+++");
+  });
+
+  it("sets og:image with an absolute URL and a large card only when publicUrl is set", () => {
+    const withUrl = render("landing", { publicUrl: "https://homepost.site" });
+    expect(withUrl).toContain(
+      '<meta property="og:image" content="https://homepost.site/images/social-preview.png">',
+    );
+    expect(withUrl).toContain('<meta property="og:image:width" content="1280">');
+    expect(withUrl).toContain('<meta property="og:image:height" content="640">');
+    expect(withUrl).toMatch(/<meta property="og:image:alt" content="Homepost: [^"]+">/);
+    expect(withUrl).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(withUrl).not.toContain('content="summary">');
+
+    const without = render("landing", {});
+    expect(without).not.toContain("og:image");
+    expect(without).toContain('<meta name="twitter:card" content="summary">');
+    expect(without).not.toContain("summary_large_image");
+  });
+
+  it("serves the social preview PNG", async () => {
+    const app = express();
+    app.use(express.static(path.join(views, "..", "public")));
+    const res = await request(app).get("/images/social-preview.png");
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("image/png");
+    expect(res.body.length).toBeLessThan(1024 * 1024);
+  });
+
+  // GitHub and browsers render an SVG only if it is well-formed XML, and an XML comment may not
+  // contain "--" (a command line pasted into one broke social-preview.svg once).
+  it("keeps the images in docs/images well-formed enough to render", () => {
+    const dir = path.join(views, "..", "docs", "images");
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".svg"))) {
+      const svg = fs.readFileSync(path.join(dir, name), "utf8");
+      expect(svg, name).toMatch(/<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+      for (const [, comment] of svg.matchAll(/<!--([\s\S]*?)-->/g)) {
+        expect(comment, name).not.toContain("--");
+      }
+    }
   });
 
   it("hides every icon from screen readers", () => {
