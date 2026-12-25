@@ -1,4 +1,10 @@
-const { DATE_KEYS, TAGS_KEYS, DESCRIPTION_KEYS, supportsDrafts } = require("./publishing");
+const {
+  DATE_KEYS,
+  TAGS_KEYS,
+  DESCRIPTION_KEYS,
+  FIELD_KEY,
+  supportsDrafts,
+} = require("./publishing");
 const { loadContentSchema } = require("./contentSchema");
 const { formatTags } = require("./formatting");
 
@@ -190,13 +196,39 @@ function compareSchema(schema, settings) {
   return { source: "schema", collection: schema.collection, required, unfilled, mismatched };
 }
 
+// The Astro settings a content schema (util/contentSchema.js readContentSchema) calls for: the
+// schema's date key among DATE_KEYS, its description, summary or excerpt string, its tags list
+// among TAGS_KEYS and its first image key, such as heroImage. A date or tags key it doesn't have
+// is left out (the defaults stay; zod drops unknown keys, so tags are written anyway); a
+// description it doesn't have is null. fromSchema names the keys found, for setup to show.
+function schemaSettings(schema) {
+  const keys = schema?.keys || [];
+  const find = (type, names) => keys.find((f) => f.type === type && names.includes(f.key))?.key;
+  const dateKey = find("date", DATE_KEYS);
+  const tagsKey = find("stringList", TAGS_KEYS);
+  const descriptionKey = find("string", DESCRIPTION_KEYS) || null;
+  const imageKey = keys.find((f) => f.type === "image" && FIELD_KEY.test(f.key))?.key || null;
+  return {
+    ...(dateKey ? { dateKey } : {}),
+    ...(tagsKey ? { tagsKey } : {}),
+    descriptionKey,
+    imageKey,
+    fromSchema: [dateKey, descriptionKey, tagsKey, imageKey].filter(Boolean),
+  };
+}
+
 // Checks the settings against the site's content schema when it has one that can be read (Astro's
 // src/content.config.ts), or else against up to 5 posts below the content folder, both read with
 // a util/githubApp.js repoReader. Posts that aren't readable text (over 64 KB) are left out.
 async function checkPosts(reader, settings) {
   const config = await loadContentSchema(reader, settings.contentDir);
   if (config?.schema) {
-    return { ...compareSchema(config.schema, settings), schemaPath: config.path };
+    const { imageKey } = schemaSettings(config.schema);
+    return {
+      ...compareSchema(config.schema, settings),
+      schemaPath: config.path,
+      ...(imageKey ? { imageKey } : {}),
+    };
   }
   const paths = samplePosts(await reader.listMarkdown(settings.contentDir), settings.contentDir);
   const texts = (await Promise.all(paths.map((path) => reader.readFile(path)))).filter(
@@ -254,6 +286,7 @@ module.exports = {
   keysHomepostWrites,
   comparePosts,
   compareSchema,
+  schemaSettings,
   checkPosts,
   requiredKeys,
   missingKeys,

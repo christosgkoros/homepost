@@ -19,6 +19,25 @@ const connected = {
   contentDir: "content/notes",
 };
 
+// withastro/astro examples/blog/src/content.config.ts
+const ASTRO_BLOG_SCHEMA = `import { defineCollection, z } from 'astro:content';
+import { glob } from 'astro/loaders';
+
+const blog = defineCollection({
+	loader: glob({ base: './src/content/blog', pattern: '**/*.{md,mdx}' }),
+	schema: ({ image }) =>
+		z.object({
+			title: z.string(),
+			description: z.string(),
+			pubDate: z.coerce.date(),
+			updatedDate: z.coerce.date().optional(),
+			heroImage: image().optional(),
+		}),
+});
+
+export const collections = { blog };
+`;
+
 function memorySettings(initial) {
   let row = initial;
   return {
@@ -405,20 +424,53 @@ describe("where notes go", () => {
     expect(page.text).not.toContain('name="site_skips_drafts"');
   });
 
-  it("warns that Other mode will probably break an Astro build, and still allows it", async () => {
-    const repoReader = stubReader({ "astro.config.mjs": "export default {}" });
-    const { app } = buildApp({ settings: picked(), repoReader });
+  it("suggests Astro with the keys its content schema names, and saves them", async () => {
+    const repoReader = stubReader({
+      "package.json": JSON.stringify({ dependencies: { astro: "5" } }),
+      "astro.config.mjs": "export default defineConfig({\n  site: 'https://example.com',\n});\n",
+      "src/content.config.ts": ASTRO_BLOG_SCHEMA,
+    });
+    const settings = picked();
+    const { app } = buildApp({ settings, repoReader });
     const res = await request(app).get("/setup/content");
-    expect(checked(res.text)).toBe("other");
-    expect(res.text).toMatch(/name="content_dir" value="content"/);
-    expect(res.text).toContain('role="alert"');
-    expect(res.text).toContain("This looks like an Astro site");
-    expect(res.text).toContain("the blog template needs pubDate and description");
-    expect(res.text).toContain("will probably break your site's build");
+    expect(checked(res.text)).toBe("astro");
+    expect(res.text).toMatch(/name="content_dir" value="src\/content\/blog"/);
+    expect(res.text).not.toContain("which Homepost has no preset for yet");
     expect(res.text).toContain(
-      'or <a href="https://github.com/christosgkoros/homepost/issues" rel="noopener noreferrer" target="_blank">ask for Astro support</a>.',
+      "From your src/content.config.ts, for Astro: pubDate, description, heroImage.",
     );
-    expect(res.text).toContain("Use these settings");
+    expect(res.text).toContain("tags are written anyway");
+    expect(res.text).toContain("Post links will look like https://example.com/blog/{slug}/.");
+    const hidden = Object.fromEntries(
+      [...res.text.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => m.slice(1)),
+    );
+    expect(hidden).toMatchObject({
+      schema_read: "on",
+      date_key: "pubDate",
+      tags_key: "",
+      description_key: "description",
+      image_key: "heroImage",
+    });
+    const save = await request(app)
+      .post("/setup/content")
+      .type("form")
+      .send({ ...hidden, generator: "astro", content_dir: "src/content/blog" });
+    expect(save.headers.location).toBe("/");
+    expect(settings.saveSetup.mock.calls[0][1]).toMatchObject({
+      generator: "astro",
+      contentDir: "src/content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "public/images",
+      urlTemplate: "https://example.com/blog/{slug}/",
+      dateKey: "pubDate",
+      tagsKey: "tags",
+      descriptionKey: "description",
+      imageKey: "heroImage",
+    });
+    // The check at the end of setup reads the same schema
+    const [, required] = settings.saveRequiredKeys.mock.calls[0];
+    expect(required.keys.map(({ key }) => key)).toEqual(["title", "description", "pubDate"]);
   });
 
   it("keeps a folder saved before when the site type is the same", async () => {
@@ -540,8 +592,8 @@ describe("where notes go", () => {
     [{ generator: "hugo", content_dir: "" }, "Enter a content folder"],
     [{ generator: "hugo", content_dir: "/etc" }, "must be relative"],
     [
-      { generator: "astro", content_dir: "content" },
-      "Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other",
+      { generator: "gatsby", content_dir: "content" },
+      "Choose Hugo, Jekyll, Eleventy, Hexo, Zola, Astro or Other",
     ],
     [
       { generator: "jekyll", content_dir: "_posts", image_url: "/a/../b" },

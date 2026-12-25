@@ -6,7 +6,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Settings
-      p.muted Where notes go in your Hugo or Jekyll site and how they link back.
+      p.muted Where notes go in your site and how they link back.
 
     if errors
       .alert(role="alert")
@@ -47,6 +47,17 @@ block content
       if zola
         .field-meta
           span Zola builds pages only in a section, so the content folder needs an _index.md section file. Tags go under [taxonomies], and only if your config defines a tags taxonomy; other keys go under [extra].
+      if values.generator === 'astro'
+        .field-meta#astro-notes
+          span Astro checks every post against src/content.config.ts, and its build fails when a post misses a key the schema requires. "Check against my posts", below, catches required keys.
+        .field-meta
+          span An untitled note gets no title, which the blog template requires, so the check will stop untitled notes until you decide otherwise.
+        if values.imageKey
+          .field-meta
+            if values.pathTemplate.endsWith('/index.md')
+              span A note's first photo goes into #{values.imageKey}, next to index.md.
+            else
+              span Photos are only linked in the body. Choose Page bundle to fill #{values.imageKey} with a note's first photo.
       //- Found at setup in the site's _config.yml (util/siteDetection.js hexoDeploysWithGit)
       if hexoDeploys
         .alert(role="alert")

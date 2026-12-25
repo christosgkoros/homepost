@@ -27,7 +27,7 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         `SELECT installation_id, repo_id, repo_full_name, content_dir, path_template, front_matter,
            url_template, branch, draft, ai_model, blog_description, repo_last_used_at,
            generator, image_dir, image_url, extra_front_matter, site_skips_drafts, date_key, tags_key,
-           description_key, hexo_deploys, required_keys
+           description_key, hexo_deploys, required_keys, image_key
          FROM settings WHERE user_id = $1`,
         [userId],
       );
@@ -62,6 +62,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         hexoDeploys: row.hexo_deploys === true,
         // NULL means none known, else { source, keys: [{ key, type? }] } (util/postCheck.js)
         requiredKeys: row.required_keys ?? null,
+        // NULL means none: the content schema's image key, such as heroImage (Astro only)
+        imageKey: row.image_key ?? null,
       };
     },
 
@@ -214,7 +216,8 @@ function createSettings(pool, secrets = require("../util/secrets")) {
     // The /setup/content step (util/publishing.js parseSetupForm): the site type, its folder and
     // that type's defaults, whether detection found the site leaves out draft: true pages, and
     // whether it found a Hexo site deployed with hexo deploy. A null post URL template or tags key
-    // keeps the saved one (only Zola sets the tags key); branch and draft stay.
+    // keeps the saved one (Zola and Astro set the tags key). Astro also sets the date, description
+    // and image keys, read from its content schema; branch and draft stay.
     async saveSetup(
       userId,
       {
@@ -229,13 +232,18 @@ function createSettings(pool, secrets = require("../util/secrets")) {
         siteSkipsDrafts,
         hexoDeploys,
         tagsKey,
+        dateKey,
+        descriptionKey,
+        imageKey,
       },
     ) {
       await db().query(
         `UPDATE settings SET generator = $2, content_dir = $3, path_template = $4,
            front_matter = $5, image_dir = $6, image_url = $7, extra_front_matter = $8::jsonb,
            url_template = COALESCE($9, url_template), site_skips_drafts = $10, hexo_deploys = $11,
-           tags_key = COALESCE($12, tags_key),
+           tags_key = COALESCE($12, tags_key), date_key = COALESCE($13, date_key),
+           description_key = CASE WHEN $2 = 'astro' THEN $14 ELSE description_key END,
+           image_key = $15,
            required_keys = ${keepKeysUnlessSiteChanges("$2", "$3")}
          WHERE user_id = $1`,
         [
@@ -251,8 +259,19 @@ function createSettings(pool, secrets = require("../util/secrets")) {
           Boolean(siteSkipsDrafts),
           Boolean(hexoDeploys),
           tagsKey || null,
+          dateKey || null,
+          descriptionKey || null,
+          imageKey || null,
         ],
       );
+    },
+
+    // The content schema's image key from "Check against my posts", or null for none
+    async saveImageKey(userId, imageKey) {
+      await db().query("UPDATE settings SET image_key = $2 WHERE user_id = $1", [
+        userId,
+        imageKey || null,
+      ]);
     },
 
     // A new installation forgets the repo picked from the old one

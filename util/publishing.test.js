@@ -116,7 +116,7 @@ describe("publishingSettings", () => {
   });
 
   it("treats a NULL or unknown generator as Hugo and keeps the known ones", () => {
-    for (const generator of [null, undefined, "", "astro", "HUGO"]) {
+    for (const generator of [null, undefined, "", "gatsby", "HUGO"]) {
       expect(p.publishingSettings({ generator }, {}).generator).toBe("hugo");
     }
     for (const generator of ["hugo", "jekyll", "other"]) {
@@ -210,9 +210,95 @@ describe("generator defaults", () => {
         dateKey: "date",
         tagsKey: "tags",
       },
+      astro: {
+        contentDir: "src/content/blog",
+        pathTemplate: "{slug}.md",
+        frontMatter: "yaml",
+        imageDir: "public/images",
+        imageUrl: "/images",
+        extraFrontMatter: [],
+        dateKey: "pubDate",
+        tagsKey: "tags",
+        descriptionKey: "description",
+      },
       other: hugo,
     });
-    expect(p.defaultsFor("astro")).toBe(p.GENERATOR_DEFAULTS.hugo);
+    expect(p.defaultsFor("gatsby")).toBe(p.GENERATOR_DEFAULTS.hugo);
+  });
+
+  it("gives Astro YAML only, page bundles, no drafts, and its schema's image key", () => {
+    expect(p.GENERATORS).toContainEqual({ value: "astro", label: "Astro" });
+    expect(p.supportsDrafts("astro")).toBe(false);
+    expect(p.offersToml("astro")).toBe(false);
+    expect(p.offersPageBundle("astro")).toBe(true);
+    const row = { generator: "astro", draft: true, imageKey: "heroImage" };
+    expect(p.publishingSettings(row, {})).toMatchObject({
+      generator: "astro",
+      contentDir: "src/content/blog",
+      frontMatter: "yaml",
+      dateKey: "pubDate",
+      draft: false,
+      imageKey: "heroImage",
+    });
+    expect(p.publishingSettings({ ...row, imageKey: "title" }, {}).imageKey).toBeNull();
+    const form = {
+      generator: "astro",
+      content_dir: "src/content/blog",
+      path_preset: "{slug}/index.md",
+      front_matter: "toml",
+    };
+    expect(p.parseSettingsForm(form, "astro").errors).toEqual([
+      "Astro's content collections read YAML front matter, so choose YAML.",
+    ]);
+  });
+
+  it("switches Hugo to Astro's defaults, description included, and back", () => {
+    const form = {
+      generator: "astro",
+      content_dir: "content",
+      path_preset: "{yyyy}/{mm}/{dd}/{slug}.md",
+      front_matter: "toml",
+      date_key: "date",
+      tags_key: "tags",
+      description_key: "none",
+    };
+    const { values, errors, changed } = p.parseSettingsForm(form, "hugo");
+    expect(errors).toEqual([]);
+    expect(values).toMatchObject({
+      contentDir: "src/content/blog",
+      pathTemplate: "{slug}.md",
+      frontMatter: "yaml",
+      imageDir: "public/images",
+      dateKey: "pubDate",
+      descriptionKey: "description",
+    });
+    expect(changed).toContain("descriptionKey");
+    const back = { ...form, generator: "hugo", description_key: "description" };
+    expect(p.parseSettingsForm(back, "astro").values.descriptionKey).toBeNull();
+  });
+
+  it("takes an Astro site's schema keys at setup, falling back to its defaults", () => {
+    const base = { generator: "astro", content_dir: "src/content/blog" };
+    expect(p.parseSetupForm(base).values).toMatchObject({ descriptionKey: "description" });
+    const read = {
+      ...base,
+      schema_read: "on",
+      date_key: "pubDatetime",
+      tags_key: "keywords",
+      description_key: "",
+      image_key: "heroImage",
+      url_template: "https://example.com/blog/{slug}/",
+    };
+    expect(p.parseSetupForm(read).values).toMatchObject({
+      dateKey: "pubDatetime",
+      tagsKey: "keywords",
+      descriptionKey: null,
+      imageKey: "heroImage",
+      urlTemplate: "https://example.com/blog/{slug}/",
+    });
+    const crafted = { ...read, date_key: "updated", tags_key: "none", image_key: "draft" };
+    const { values } = p.parseSetupForm(crafted);
+    expect([values.dateKey, values.tagsKey, values.imageKey]).toEqual(["pubDate", "tags", null]);
   });
 
   it("gives Zola drafts, TOML and YAML, and every layout", () => {
@@ -383,7 +469,7 @@ describe("switching generator", () => {
   it("names only known fields and generators in the notice", () => {
     expect(p.switchNotice("jekyll", [])).toBe("");
     expect(p.switchNotice("jekyll", ["toString", "<b>"])).toBe("");
-    expect(p.switchNotice("astro", ["contentDir"])).toBe("");
+    expect(p.switchNotice("gatsby", ["contentDir"])).toBe("");
     expect(p.switchNotice("hugo", ["imageUrl"])).toBe(
       "Changed to Hugo's defaults: photo URL prefix.",
     );
@@ -919,14 +1005,14 @@ describe("settings validation", () => {
     expect(changed).toEqual(["contentDir", "pathTemplate", "frontMatter", "imageDir"]);
   });
 
-  it("accepts the six site generators and rejects anything else", () => {
+  it("accepts the seven site generators and rejects anything else", () => {
     const form = {
       content_dir: "content",
       path_preset: "{slug}.md",
       front_matter: "yaml",
       draft: "on",
     };
-    for (const generator of ["hugo", "jekyll", "eleventy", "hexo", "zola", "other"]) {
+    for (const generator of ["hugo", "jekyll", "eleventy", "hexo", "zola", "astro", "other"]) {
       const { values, errors } = p.parseSettingsForm({ ...form, generator });
       expect(errors).toEqual([]);
       expect(values.generator).toBe(generator);
@@ -934,9 +1020,9 @@ describe("settings validation", () => {
       // save one)
       expect(values.draft).toBe(["hugo", "jekyll", "hexo", "zola"].includes(generator));
     }
-    for (const generator of [undefined, "", "astro", ["hugo"]]) {
+    for (const generator of [undefined, "", "gatsby", ["hugo"]]) {
       expect(p.parseSettingsForm({ ...form, generator }).errors).toEqual([
-        "Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.",
+        "Choose Hugo, Jekyll, Eleventy, Hexo, Zola, Astro or Other Markdown site.",
       ]);
     }
   });

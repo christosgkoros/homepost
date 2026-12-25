@@ -10,6 +10,7 @@ const {
   compareSchema,
   checkPosts,
   requiredKeys,
+  schemaSettings,
   missingKeys,
 } = require("./postCheck");
 const { SCHEMA_PATHS, readContentSchema } = require("./contentSchema");
@@ -276,8 +277,24 @@ export const collections = { blog };
       mismatched: result.mismatched,
     });
 
-    it("with the defaults, names pubDate and description as unfilled", () => {
-      const result = compareSchema(schema, settingsFor({ generator: "astro" }));
+    it("gives the settings it calls for: pubDate, description and heroImage, tags kept", () => {
+      expect(schemaSettings(schema)).toEqual({
+        dateKey: "pubDate",
+        descriptionKey: "description",
+        imageKey: "heroImage",
+        fromSchema: ["pubDate", "description", "heroImage"],
+      });
+      const keys = [
+        field("pubDatetime", "date"),
+        field("summary", "number"),
+        field("excerpt", "string", false),
+        field("keywords", "stringList"),
+      ];
+      expect(schemaSettings({ keys }).fromSchema).toEqual(["pubDatetime", "excerpt", "keywords"]);
+    });
+
+    it("with Hugo's date key and no description, names pubDate and description as unfilled", () => {
+      const result = compareSchema(schema, settingsFor({ generator: "astro", dateKey: "date" }));
       expect(summary(result)).toEqual({
         required: [
           ["title", true, true],

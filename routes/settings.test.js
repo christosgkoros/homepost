@@ -20,6 +20,8 @@ let settingsRow;
 let updates;
 // What saveRequiredKeys stored, parsed: null clears them
 let keySaves;
+// What saveImageKey stored (Astro only)
+let imageKeySaves;
 const realGitHubApp = app.locals.githubApp;
 
 beforeEach(() => {
@@ -36,6 +38,7 @@ beforeEach(() => {
   };
   updates = [];
   keySaves = [];
+  imageKeySaves = [];
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql, params) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
@@ -48,6 +51,10 @@ beforeEach(() => {
     }
     if (sql.includes("UPDATE settings SET required_keys")) {
       keySaves.push(params[1] === null ? null : JSON.parse(params[1]));
+      return { rows: [] };
+    }
+    if (sql.includes("UPDATE settings SET image_key")) {
+      imageKeySaves.push(params[1]);
       return { rows: [] };
     }
     throw new Error(`Unexpected query in test: ${sql}`);
@@ -656,7 +663,7 @@ describe("/settings", () => {
     expect(res.text).toContain('value="{slug}/index.md"');
     expect(res.text).toContain('value="toml"');
     expect(res.text).toContain("By date (default):");
-    expect(res.text).toContain("Hugo or Jekyll site");
+    expect(res.text).toContain("Where notes go in your site");
     expect(res.text).not.toContain("untitled note");
   });
 
@@ -668,9 +675,11 @@ describe("/settings", () => {
   });
 
   it("rejects an unknown site generator and saves nothing", async () => {
-    const res = await save({ ...VALID, generator: "astro" });
+    const res = await save({ ...VALID, generator: "gatsby" });
     expect(res.status).toBe(400);
-    expect(res.text).toContain("Choose Hugo, Jekyll, Eleventy, Hexo, Zola or Other Markdown site.");
+    expect(res.text).toContain(
+      "Choose Hugo, Jekyll, Eleventy, Hexo, Zola, Astro or Other Markdown site.",
+    );
     expect(updates).toEqual([]);
   });
 
@@ -961,6 +970,20 @@ export const collections = { blog };`;
       "<code>tags</code>: the schema expects text, Homepost writes a list of text.",
     );
     expect(res.text).not.toContain("<code>heroImage</code>");
+    expect(imageKeySaves).toEqual([]); //a Hugo site keeps no image key
+
+    // An Astro site's check saves the schema's image key, and /settings explains it
+    settingsRow = { ...settingsRow, generator: "astro", front_matter: "yaml" };
+    const astro = await check();
+    expect(imageKeySaves).toEqual(["heroImage"]);
+    expect(astro.text).toContain("Astro checks every post against src/content.config.ts");
+    expect(astro.text).toContain(
+      "An untitled note gets no title, which the blog template requires",
+    );
+    expect(astro.text).toContain("Choose Page bundle to fill heroImage");
+    settingsRow = { ...settingsRow, path_template: "{slug}/index.md", image_key: "heroImage" };
+    const bundle = await request(signedIn()).get("/settings");
+    expect(bundle.text).toContain("A note's first photo goes into heroImage, next to index.md.");
   });
 
   it("falls back to existing posts when the schema can't be read", async () => {
