@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
-import pg from "pg";
 import { createBlueskyStore, LOCK_NAMESPACE } from "./bluesky.js";
 import { createSecrets, pgKeyStore, LocalKeyWrapper } from "../util/secrets.js";
-import { migrate } from "./migrate.js";
+import { openTestDatabase } from "./testDatabase.js";
 
 const masterKey = crypto.randomBytes(32).toString("base64");
 
@@ -196,6 +195,35 @@ describe("createBlueskyStore", () => {
       expect(pool.queries.map((q) => q.sql)).not.toContain("COMMIT");
       expect(pool.released).toEqual([undefined]);
     });
+
+    it("locks in memory on a one-connection pool, serialising one name only", async () => {
+      const pool = Object.assign(fakePool(), { options: { max: 1 } });
+      const store = createBlueskyStore(pool, memorySecrets());
+      const events = [];
+      let releaseFirst;
+      const first = store.requestLock("same", async () => {
+        events.push("first start");
+        await new Promise((done) => (releaseFirst = done));
+        events.push("first end");
+      });
+      const second = store.requestLock("same", async () => events.push("second"));
+      expect(await store.requestLock("other", async () => "other")).toBe("other");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(events).toEqual(["first start"]);
+      releaseFirst();
+      await Promise.all([first, second]);
+      expect(events).toEqual(["first start", "first end", "second"]);
+
+      await expect(
+        store.requestLock("same", async () => {
+          throw new Error("boom");
+        }),
+      ).rejects.toThrow("boom");
+      expect(await store.requestLock("same", async () => "again")).toBe("again");
+      // No connection taken, no advisory lock
+      expect(pool.queries).toEqual([]);
+      expect(pool.released).toEqual([]);
+    });
   });
 
   it("maps the connection without the session", async () => {
@@ -221,27 +249,16 @@ describe("createBlueskyStore", () => {
   });
 });
 
-// Runs against a real Postgres when TEST_DATABASE_URL is set, in a throwaway schema
-const databaseUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!databaseUrl)("createBlueskyStore (against Postgres)", () => {
-  const schema = `test_bluesky_${process.pid}_${Date.now()}`;
-  let admin;
+// Against TEST_DATABASE_URL's Postgres in a throwaway schema, or an in-memory PGlite without it
+describe("createBlueskyStore (against a database)", () => {
+  let db;
   let pool;
   let store;
   let userId;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
-    const client = await pool.connect();
-    try {
-      await migrate(client);
-    } finally {
-      client.release();
-    }
+    db = await openTestDatabase("bluesky");
+    pool = db.pool;
     const {
       rows: [user],
     } = await pool.query(
@@ -256,9 +273,7 @@ describe.skipIf(!databaseUrl)("createBlueskyStore (against Postgres)", () => {
   });
 
   afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin?.end();
+    await db?.close();
   });
 
   it("round-trips state encrypted, hides expired state and cleans it up", async () => {
@@ -362,5 +377,22 @@ describe.skipIf(!databaseUrl)("createBlueskyStore (against Postgres)", () => {
     releaseFirst();
     await Promise.all([first, second]);
     expect(events).toEqual(["first start", "other", "first end", "second start"]);
+  });
+
+  // The library refreshes the session inside the lock, through the pool: on PGlite's single
+  // connection that must not wait for the connection the lock holds
+  it("lets the locked function use the store", async () => {
+    await store.sessionStore(userId).set(did, session);
+    const got = await store.requestLock(did, () => store.sessionStore(userId).get(did));
+    expect(got).toEqual(session);
+  });
+
+  it("releases the lock when the locked function throws", async () => {
+    await expect(
+      store.requestLock("did:plc:fails", async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(await store.requestLock("did:plc:fails", async () => "again")).toBe("again");
   });
 });

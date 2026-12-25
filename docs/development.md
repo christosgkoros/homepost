@@ -1,34 +1,69 @@
 # Development
 
-How to run Homepost on your own machine. The [README](../README.md#host-it-yourself) has the quick start; [`CLAUDE.md`](../CLAUDE.md) has the project's conventions.
+How to run Homepost on your own machine, and how to host it for others. The [README](../README.md#run-it-for-yourself) has the quick start; [`CLAUDE.md`](../CLAUDE.md) has the project's conventions.
+
+## Running it for yourself
+
+On a fresh clone, `npm ci` and `npm start` are enough. With no `.env` the first start creates `.homepost-data/` (or `HOMEPOST_DATA_DIR`), generates the [local secrets](#local-secrets), opens the [embedded Postgres](#embedded-no-setup) and applies its migrations, then logs `Open http://127.0.0.1:3000 to set up Homepost`. That page [creates your GitHub App](#local-github-app); after you install it and sign in, setup asks for your site's settings, and `/settings` connects Mastodon, Bluesky and OpenRouter. Later starts reuse the same folder.
+
+### Who can reach it
+
+Outside production the server listens on `127.0.0.1` only, because the data folder holds credentials: the GitHub App's private key and client secret, and the master key that decrypts your Mastodon, Bluesky and OpenRouter tokens. Set `HOST` to listen elsewhere, such as `HOST=0.0.0.0` for every interface. That exposes Homepost to anyone who can reach your machine on that port (your Wi-Fi, for example), over plain HTTP: they still have to sign in with a GitHub account the App allows (only its owner, by default), but the session cookie and everything you type travel unencrypted. Open it at `http://127.0.0.1:3000` all the same, since Bluesky only works on 127.0.0.1 and `[::1]`. In production (`NODE_ENV=production`) the default is every interface, as Cloud Run needs.
+
+### Starting over
+
+Stop the server and delete `.homepost-data/` (or your `HOMEPOST_DATA_DIR`): the next `npm start` begins again from the setup page. The GitHub App you created stays on github.com, so delete it there by hand (Settings > Developer settings > GitHub Apps > your App > Advanced > Delete GitHub App), and disconnect Homepost from Mastodon, Bluesky and OpenRouter there too if you had connected them.
 
 ## Settings
 
 [`config.js`](../config.js) reads every variable below; [`env.example`](../env.example) lists them with comments. Copy it to `.env` and fill it in, and never commit `.env`. Mastodon, Bluesky and OpenRouter are connected per user on `/settings`, not through variables.
 
-| Variable                    | Purpose                                                                                                                                                                     |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GITHUB_APP_ID`             | The GitHub App used for sign-in and publishing. Its callback URL is `<host>/auth/github/callback`, its setup URL `<host>/setup/github`, and it needs Contents read & write. |
-| `GITHUB_APP_CLIENT_ID`      | The App's OAuth client ID, for sign-in.                                                                                                                                     |
-| `GITHUB_APP_CLIENT_SECRET`  | The App's OAuth client secret.                                                                                                                                              |
-| `GITHUB_APP_SLUG`           | The App's URL name, for the install link.                                                                                                                                   |
-| `GITHUB_APP_WEBHOOK_SECRET` | The App's webhook secret. Webhook URL `<host>/webhooks/github`, with the Installation and Installation repositories events. Every webhook gets 401 while it is empty.       |
-| `GITHUB_APP_PRIVATE_KEY`    | The App's private key (PEM; multi-line, or one line with `\n`). Publishing mints short-lived tokens with it, limited to the user's chosen repository.                       |
-| `GITHUB_ALLOWED_LOGINS`     | Comma-separated GitHub logins allowed to sign in. Empty lets anyone sign in.                                                                                                |
-| `SESSION_SECRET`            | Signs the session cookie.                                                                                                                                                   |
-| `DATABASE_URL`              | Postgres for users, settings and sessions. Sign-in needs it; without it sessions stay in memory.                                                                            |
-| `TEST_DATABASE_URL`         | Postgres for the database tests, which create and drop their own schema. Empty skips them.                                                                                  |
-| `NODE_ENV`                  | `production` on Cloud Run, so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                                                           |
-| `KMS_KEY_NAME`              | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets. Set this or `LOCAL_MASTER_KEY`.                     |
-| `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production.                                                   |
-| `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky. See [Bluesky OAuth](#bluesky-oauth-optional).           |
-| `HUGO_HOST`                 | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                           |
-| `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out.                         |
-| `COMMIT_SHA`                | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                      |
+| Variable                    | Purpose                                                                                                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`             | The GitHub App used for sign-in and publishing. Its callback URL is `<host>/auth/github/callback`, its setup URL `<host>/setup/github`, and it needs Contents read & write.                                            |
+| `GITHUB_APP_CLIENT_ID`      | The App's OAuth client ID, for sign-in.                                                                                                                                                                                |
+| `GITHUB_APP_CLIENT_SECRET`  | The App's OAuth client secret.                                                                                                                                                                                         |
+| `GITHUB_APP_SLUG`           | The App's URL name, for the install link.                                                                                                                                                                              |
+| `GITHUB_APP_WEBHOOK_SECRET` | The App's webhook secret. Webhook URL `<host>/webhooks/github`, with the Installation and Installation repositories events. Every webhook gets 401 while it is empty.                                                  |
+| `GITHUB_APP_PRIVATE_KEY`    | The App's private key (PEM; multi-line, or one line with `\n`). Publishing mints short-lived tokens with it, limited to the user's chosen repository.                                                                  |
+| `GITHUB_ALLOWED_LOGINS`     | Comma-separated GitHub logins allowed to sign in. Empty lets anyone sign in.                                                                                                                                           |
+| `SESSION_SECRET`            | Signs the session cookie. Optional outside production: generated on first start (see [Local secrets](#local-secrets)).                                                                                                 |
+| `DATABASE_URL`              | Postgres for users, settings and sessions. Empty outside production: an embedded Postgres in `HOMEPOST_DATA_DIR` (see [Database](#database)).                                                                          |
+| `HOMEPOST_DATA_DIR`         | The embedded Postgres's data folder, used only while `DATABASE_URL` is empty outside production. Default `.homepost-data/` in the repo (gitignored), created with mode 0700.                                           |
+| `TEST_DATABASE_URL`         | Postgres for the database tests, which create and drop their own schema. Empty runs them on an in-memory embedded Postgres instead.                                                                                    |
+| `HOST`                      | The interface the server listens on. Default `127.0.0.1` outside production and every interface in production. `0.0.0.0` exposes it to your network (see [Who can reach it](#who-can-reach-it)).                       |
+| `PORT`                      | The port the server listens on. Default `3000`.                                                                                                                                                                        |
+| `NODE_ENV`                  | `production` on Cloud Run, so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                                                                                                      |
+| `KMS_KEY_NAME`              | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets. Set this or `LOCAL_MASTER_KEY`.                                                                |
+| `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production. Optional outside production: generated on first start (see [Local secrets](#local-secrets)). |
+| `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky in production; locally 127.0.0.1 needs none. See [Bluesky OAuth](#bluesky-oauth-optional).          |
+| `HUGO_HOST`                 | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                                                                      |
+| `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out. Running it for yourself, see [`phone.md`](phone.md).               |
+| `COMMIT_SHA`                | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                                                                 |
 
-## Postgres
+### Local secrets
 
-Sign-in stores users in Postgres. Without `DATABASE_URL` the app starts with sessions in memory, but the GitHub callback fails.
+Outside production you can leave `SESSION_SECRET` and `LOCAL_MASTER_KEY` empty. On first start the app generates whichever is missing (`LOCAL_MASTER_KEY` only when `KMS_KEY_NAME` is empty too) with `node:crypto`, saves them in `HOMEPOST_DATA_DIR/secrets.json` (mode 0600) and reads the same values back on later starts. Values set in the environment always win over the file. Startup logs one line saying the secrets were created or loaded, never the values.
+
+Keep the file with the rest of the data folder: the master key in it decrypts the secrets stored in the database. If the file can't be read or isn't valid, the app stops with a message instead of replacing the keys. In production (`NODE_ENV=production`) nothing is generated or read from the data folder.
+
+### Local GitHub App
+
+Outside production you don't have to create a GitHub App by hand. While `GITHUB_APP_ID` is empty and none is saved, every page (but static files and `/healthz`) sends you to `/setup/local`. Its "Create my GitHub App" button posts a preset [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) to GitHub: a private App with Contents read & write and Metadata read, the callback, setup and redirect URLs on `PUBLIC_URL` (or the address you opened), and webhooks off, since GitHub can't reach your machine. After you confirm on github.com, the app trades GitHub's one-time code for the App's ID, slug, client ID and secret and private key, saves them in `HOMEPOST_DATA_DIR/github-app.json` (mode 0600, never logged) and sends you to install the App on your blog repository, then to sign in.
+
+On later starts `config.js` reads the file whenever `GITHUB_APP_ID` is empty; any `GITHUB_APP_*` value in the environment wins. `GITHUB_ALLOWED_LOGINS` then defaults to the App's owner, so only you can sign in. Delete the file (and the App on GitHub) to start over. In production `/setup/local` is 404 and the file is never read or written.
+
+## Database
+
+Users, settings and sessions live in Postgres.
+
+### Embedded (no setup)
+
+Leave `DATABASE_URL` empty and `npm start` runs [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly) inside the app. It keeps its data in `HOMEPOST_DATA_DIR` (default `.homepost-data/` in the repo, gitignored, created with mode 0700), applies pending migrations before it listens, and logs one line saying where the data is. Sessions are stored there too, so they survive restarts. Delete the folder to start over.
+
+It is one connection in one process: requests take turns, and only one app may use a data folder at a time. In production (`NODE_ENV=production`) the app never loads PGlite: an empty `DATABASE_URL` behaves as it always has (sessions in memory, so sign-in fails), so set it there.
+
+### Your own Postgres
 
 1. `npm run db:up` starts Postgres 17 from `docker-compose.yml` on `localhost:5432` (user, password and database are all `notes`).
 2. Set `DATABASE_URL=postgres://notes:notes@localhost:5432/notes` in `.env`.
@@ -39,19 +74,17 @@ Add a schema change as a new file such as `migrations/002_add_something.sql`; ne
 
 ## Bluesky OAuth (optional)
 
-Bluesky uses atproto OAuth and needs `DATABASE_URL`. Without `BLUESKY_OAUTH_PRIVATE_KEY` the Bluesky features stay hidden and `/oauth/bluesky/client-metadata.json` and `/oauth/bluesky/jwks.json` return 404.
+Bluesky uses atproto OAuth and needs `DATABASE_URL`. Without `BLUESKY_OAUTH_PRIVATE_KEY`, `/oauth/bluesky/client-metadata.json` and `/oauth/bluesky/jwks.json` return 404, and in production the Bluesky features stay hidden.
 
 In production the app is a confidential client: its `client_id` is `<host>/oauth/bluesky/client-metadata.json`, it authenticates with `private_key_jwt` using the key's public half from `/oauth/bluesky/jwks.json`, and its redirect URI is `<host>/oauth/bluesky/callback`, built from the request host.
 
-For local development:
+For local development you need no key. Open the app at http://127.0.0.1:3000 (or `http://[::1]:3000`), not `localhost`. On those hosts the app uses atproto's loopback client (`client_id` `http://localhost?redirect_uri=…&scope=…`, redirect `http://127.0.0.1:3000/oauth/bluesky/callback`, no client authentication, so no key), and authorization servers never need to reach your machine. The session cookie is set for the host you opened, so the callback on `127.0.0.1` only finds your session if you started there; on `localhost`, `/settings` says to open `127.0.0.1` instead of offering to connect. Without a key, Bluesky stays hidden on any other host, and when `NODE_ENV` is `production`.
 
-1. Generate a key and put the printed line in `.env` as `BLUESKY_OAUTH_PRIVATE_KEY`:
+To try the confidential client's documents locally, generate a key and put the printed line in `.env` as `BLUESKY_OAUTH_PRIVATE_KEY`:
 
-   ```sh
-   node -e "require('@atproto/oauth-client-node').JoseKey.generate(['ES256'],'bluesky-1').then(k=>console.log(JSON.stringify(k.privateJwk)))"
-   ```
-
-2. Open the app at http://127.0.0.1:3000, not `localhost`. On a loopback host the app uses atproto's loopback client instead (`client_id` `http://localhost?redirect_uri=…&scope=…`, redirect `http://127.0.0.1:3000/oauth/bluesky/callback`, no client authentication), so authorization servers never need to reach your machine. The session cookie is set for the host you opened, so the callback on `127.0.0.1` only finds your session if you started there.
+```sh
+node -e "require('@atproto/oauth-client-node').JoseKey.generate(['ES256'],'bluesky-1').then(k=>console.log(JSON.stringify(k.privateJwk)))"
+```
 
 The production key is generated and stored in Secret Manager by the owner, not in this repository.
 
@@ -59,7 +92,7 @@ The production key is generated and stored in Secret Manager by the owner, not i
 
 | Command              | What it does                                                             |
 | -------------------- | ------------------------------------------------------------------------ |
-| `npm start`          | Dev server with reload (http://localhost:3000)                           |
+| `npm start`          | Dev server with reload (http://127.0.0.1:3000)                           |
 | `npm run check`      | Formatting check, lint, type check, knip, tests and audit (run this one) |
 | `npm run typecheck`  | Type check `util/` and `db/` with `tsc` (no output files)                |
 | `npm run knip`       | Fail on unused files, exports and dependencies                           |
@@ -72,7 +105,7 @@ The production key is generated and stored in Secret Manager by the owner, not i
 | `npm run db:up`      | Start the local Postgres from `docker-compose.yml`                       |
 | `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database                  |
 
-To include the database tests:
+The database tests (`db/*.test.js`, `util/secrets.test.js`) run on an in-memory embedded Postgres by default. CI runs them against real Postgres; to do the same:
 
 ```sh
 npm run db:up
@@ -128,4 +161,13 @@ Each run needs that generator installed:
 
 When you add a generator preset, add its fixture: a site under `fixtures/sites/` or a pinned starter, plus a `BUILDS` entry and its `pageFor` case.
 
-A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`.
+## Hosting it for others
+
+Running Homepost as a service for other people (as [homepost.site](https://homepost.site) does) takes the long way: your own Postgres, settings in `.env` or your host's environment, and a GitHub App made by hand.
+
+1. Copy [`env.example`](../env.example) to `.env` and fill it in (see [Settings](#settings)); never commit it. Create the GitHub App yourself with the callback, setup and webhook URLs listed there, and set the `GITHUB_APP_*` variables; leave `GITHUB_ALLOWED_LOGINS` empty to let anyone sign in.
+2. Set `DATABASE_URL` to your Postgres and run `npm run db:migrate` (see [Your own Postgres](#your-own-postgres)).
+3. Set `KMS_KEY_NAME` for the encrypted secrets (`LOCAL_MASTER_KEY` is refused in production), a long random `SESSION_SECRET`, and `BLUESKY_OAUTH_PRIVATE_KEY` to offer Bluesky (see [Bluesky OAuth](#bluesky-oauth-optional)).
+4. Run it with `NODE_ENV=production`: it then never generates secrets, reads the data folder or loads the embedded Postgres, and listens on every interface.
+
+A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`; it sets `NODE_ENV=production` and exposes port 3000 (`PORT` overrides it). Homepost itself runs on Cloud Run from that image, with the variables above as Cloud Run environment variables and secrets.

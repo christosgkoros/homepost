@@ -1,6 +1,7 @@
 const express = require("express");
 const github = require("../auth/github");
 const { limiters } = require("../util/rateLimit");
+const { callbackUrl, rememberCallbackUrl } = require("../util/localGitHubApp");
 
 // GitHub App sign-in. The user-to-server token is used once to read the profile, then dropped:
 // it is never put in the session, the database or the logs.
@@ -8,10 +9,14 @@ function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
   const router = express.Router();
   // Every OAuth route and logout, per client IP
   router.use(limiters.signIn);
-  const allowed = config.github_allowed_logins;
 
-  // req.protocol honours X-Forwarded-Proto (trust proxy), so this stays https behind Cloud Run
-  const redirectUri = (req) => `${req.protocol}://${req.get("host")}/auth/github/callback`;
+  // req.protocol honours X-Forwarded-Proto (trust proxy), so this stays https behind Cloud Run.
+  // Running it for yourself, PUBLIC_URL wins (such as a Tailscale Serve address), as it does in
+  // the App's manifest, whatever headers the proxy in front sends.
+  const redirectUri = (req) =>
+    callbackUrl(
+      (!config.production && config.public_url) || `${req.protocol}://${req.get("host")}`,
+    );
 
   router.get("/github", (req, res, next) => {
     const state = github.createState();
@@ -53,8 +58,16 @@ function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
       return res.redirect("/login?error=github");
     }
 
+    //read per sign-in: /setup/local sets it to the new App's owner (util/localGitHubApp.js)
+    const allowed = config.github_allowed_logins;
     if (allowed.length && !allowed.includes(profile.login.toLowerCase())) {
       return res.redirect("/login?error=account");
+    }
+
+    try {
+      rememberCallbackUrl(config, redirectUri(req));
+    } catch (err) {
+      console.error(`Saving the GitHub App's callback URL failed: ${err.message}`); //not fatal
     }
 
     try {

@@ -138,8 +138,9 @@ function createHandleResolver({ safeFetch = defaultSafeFetch, resolveTxt } = {})
 
 /**
  * @param {object} options
- * @param {object} options.key private ES256 JWK with a `kid`, or a Key from the atproto jwk package
- *   (an "@" here would start a new JSDoc tag)
+ * @param {object|null} options.key private ES256 JWK with a `kid`, or a Key from the atproto jwk
+ *   package (an "@" here would start a new JSDoc tag); null only for a client whose
+ *   token_endpoint_auth_method is "none" (the loopback client)
  * @param {object} options.stateStore { get, set, del } for pending authorizations
  * @param {object} options.sessionStore { get, set, del } for sessions, keyed by DID
  * @param {import("@atproto/oauth-client-node").RuntimeLock} options.requestLock (name, fn) => fn()
@@ -160,18 +161,22 @@ async function buildClient({
   safeFetch = defaultSafeFetch,
   resolveTxt,
 }) {
-  if (!key) throw new TypeError("buildClient needs a private key");
   if (!stateStore || !sessionStore) throw new TypeError("buildClient needs both stores");
   if (typeof requestLock !== "function") throw new TypeError("buildClient needs a requestLock");
   if (!clientMetadata) throw new TypeError("buildClient needs client metadata");
+  // Only a client without authentication (the loopback client) runs without a key
+  if (!key && clientMetadata.token_endpoint_auth_method !== "none") {
+    throw new TypeError("buildClient needs a private key");
+  }
 
   // ESM-only package; require(esm) is supported on the Node versions in .nvmrc
   const { NodeOAuthClient, JoseKey, Key } = require("@atproto/oauth-client-node");
-  const signingKey = key instanceof Key ? key : await JoseKey.fromImportable(key, key.kid);
+  let keyset;
+  if (key) keyset = [key instanceof Key ? key : await JoseKey.fromImportable(key, key.kid)];
 
   return new NodeOAuthClient({
     clientMetadata: { ...clientMetadata, scope: SCOPE },
-    keyset: [signingKey],
+    keyset,
     stateStore,
     sessionStore,
     requestLock,

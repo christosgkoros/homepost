@@ -33,6 +33,7 @@ beforeEach(() => {
       return { rows: [{ installation_id: "7", repo_id: "8", repo_full_name: "mona/blog" }] };
     }
     if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
+    if (sql.includes("FROM bluesky_connections")) return { rows: [] }; //keyless loopback client
     throw new Error(`Unexpected query in test: ${sql}`);
   });
   vi.spyOn(console, "error").mockImplementation(() => {});

@@ -14,7 +14,7 @@ config.express_session_secret = "test-secret";
 config.database_url = "postgres://test:test@127.0.0.1:1/unused"; //never connected: query is stubbed
 const { getPool } = require("../db/pool");
 const { SCOPE, buildClient } = require("../util/bluesky/client");
-const { clientMetadata } = require("../util/bluesky/oauth");
+const { clientMetadata, blueskyClientFactory } = require("../util/bluesky/oauth");
 const { limiters } = require("../util/rateLimit");
 const app = require("../app");
 
@@ -218,7 +218,7 @@ async function startFlow(handle) {
 }
 
 describe("the Bluesky section of /settings", () => {
-  it("is hidden without BLUESKY_OAUTH_PRIVATE_KEY", async () => {
+  it("is hidden in production without BLUESKY_OAUTH_PRIVATE_KEY (no client)", async () => {
     app.locals.blueskyClientFor = null;
     const html = await settingsPage();
     expect(html).not.toContain("Bluesky");
@@ -324,7 +324,7 @@ describe("POST /settings/bluesky/connect", () => {
     expect(network.calls).toHaveLength(0);
   });
 
-  it("is 404 without BLUESKY_OAUTH_PRIVATE_KEY", async () => {
+  it("is 404 in production without BLUESKY_OAUTH_PRIVATE_KEY (no client)", async () => {
     const _csrf = await csrf();
     app.locals.blueskyClientFor = null;
     const res = await request(as())
@@ -500,9 +500,111 @@ describe("POST /settings/bluesky/disconnect", () => {
     expect(oauthSessions.has(`1:${DID}`)).toBe(true);
   });
 
-  it("is 404 without BLUESKY_OAUTH_PRIVATE_KEY", async () => {
+  it("is 404 in production without BLUESKY_OAUTH_PRIVATE_KEY (no client)", async () => {
     const _csrf = await csrf();
     app.locals.blueskyClientFor = null;
     expect((await disconnect({ _csrf })).status).toBe(404);
+  });
+});
+
+describe("without BLUESKY_OAUTH_PRIVATE_KEY, outside production", () => {
+  // What app.js builds without a key when NODE_ENV isn't production, over the fake network
+  beforeEach(() => {
+    app.locals.blueskyClientFor = blueskyClientFactory({
+      key: null,
+      production: false,
+      store: {
+        stateStore: (userId) => userStore(states, userId),
+        sessionStore: (userId) => userStore(oauthSessions, userId),
+        requestLock: async (name, fn) => fn(),
+      },
+      buildClient: (options) =>
+        buildClient({ ...options, safeFetch: network.safeFetch, resolveTxt }),
+    });
+  });
+
+  const pageAt = async (host) => {
+    const page = await request(as()).get("/settings").set("Host", host);
+    expect(page.status).toBe(200);
+    return page.text;
+  };
+  const connectAt = async (host) => {
+    const _csrf = (await pageAt(host)).match(/name="_csrf" value="([\w-]+)"/)[1];
+    return request(as())
+      .post("/settings/bluesky/connect")
+      .set("Host", host)
+      .type("form")
+      .send({ _csrf, handle: "alice.example.com" });
+  };
+
+  it("is what the real app.js has in tests (NODE_ENV=test, no key)", () => {
+    expect(realLocals.clientFor).toBeTypeOf("function");
+    expect(realLocals.clientFor.offers("http://127.0.0.1:3000")).toBe(true);
+    expect(realLocals.clientFor.offers("https://homepost.example")).toBe(false);
+  });
+
+  it.each(["127.0.0.1:3000", "[::1]:3000"])(
+    "offers Bluesky on %s and connects through the loopback client",
+    async (host) => {
+      const html = await pageAt(host);
+      expect(html).toContain("Connect Bluesky");
+      expect(html).not.toContain('id="bluesky-hint"');
+
+      const res = await connectAt(host);
+      expect(res.headers.location).toMatch(/^https:\/\/auth\.example\.com\/oauth\/authorize\?/);
+      const { form } = par();
+      expect(new URL(form.client_id).origin).toBe("http://localhost");
+      expect(form.redirect_uri).toBe(`http://${host}/oauth/bluesky/callback`);
+      expect(form).not.toHaveProperty("client_assertion"); //no key, no client authentication
+
+      const done = await request(as())
+        .get(
+          `/oauth/bluesky/callback?${new URLSearchParams({ code: DID, state: form.state, iss: ISSUER })}`,
+        )
+        .set("Host", host);
+      expect(done.headers.location).toBe("/settings?bluesky=connected");
+      expect(oauthSessions.has(`1:${DID}`)).toBe(true);
+    },
+  );
+
+  it("stays hidden on a host that isn't loopback", async () => {
+    const host = "homepost.example";
+    const html = await pageAt(host);
+    expect(html).not.toContain("Bluesky");
+    expect((await connectAt(host)).status).toBe(404);
+    const cb = await request(as()).get("/oauth/bluesky/callback?code=x&state=y").set("Host", host);
+    expect(cb.status).toBe(404);
+    expect(network.calls).toHaveLength(0);
+  });
+
+  it.each(["client-metadata.json", "jwks.json"])("still serves no %s", async (file) => {
+    const res = await request(app).get(`/oauth/bluesky/${file}`).set("Host", HOST);
+    expect(res.status).toBe(404);
+  });
+
+  it("says on localhost to open 127.0.0.1 instead, with no connect form", async () => {
+    const html = await pageAt("localhost:3000");
+    expect(html).toContain('id="bluesky-hint"');
+    expect(html).toContain('href="http://127.0.0.1:3000/settings"');
+    expect(html).not.toContain("/settings/bluesky/connect");
+    expect((await connectAt("localhost:3000")).status).toBe(404);
+  });
+
+  it("shows no hint on localhost in production", async () => {
+    const env = app.get("env");
+    app.set("env", "production");
+    try {
+      expect(await pageAt("localhost:3000")).not.toContain("bluesky-hint");
+    } finally {
+      app.set("env", env);
+    }
+  });
+});
+
+describe("with a key on localhost", () => {
+  it("says to open 127.0.0.1, where the loopback client's callback lands", async () => {
+    const page = await request(as()).get("/settings").set("Host", "localhost:3000");
+    expect(page.text).toContain('href="http://127.0.0.1:3000/settings"');
+    expect(page.text).not.toContain("/settings/bluesky/connect");
   });
 });

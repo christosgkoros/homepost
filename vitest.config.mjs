@@ -3,6 +3,9 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
+    // A GitHub App is configured, so the app's pages don't redirect to /setup/local
+    // (routes/localSetup.test.js covers that redirect)
+    env: { GITHUB_APP_ID: "1" },
     include: ["**/*.test.{js,mjs}"],
     // e2e/ is Playwright's (npm run test:e2e)
     exclude: ["node_modules/**", ".agent/**", "e2e/**"],
