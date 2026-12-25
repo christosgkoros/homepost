@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Run it for yourself without Docker: with `DATABASE_URL` empty (outside production) the app keeps its data in an embedded Postgres (PGlite) in `HOMEPOST_DATA_DIR` and applies its migrations at start.
+- Outside production, a missing `SESSION_SECRET` or `LOCAL_MASTER_KEY` is generated on first start and kept in `HOMEPOST_DATA_DIR/secrets.json` (mode 0600), so a local run needs no hand-made keys.
 
 ## [0.1.0] - TBD
 

@@ -113,7 +113,10 @@ describe("bin/www", () => {
       `const http = require("node:http");
 http.Server.prototype.listen = function () {
   const pglite = Object.keys(require.cache).some((file) => file.includes("@electric-sql"));
-  process.stdout.write("REPORT " + JSON.stringify({ pglite }) + "\\n");
+  const config = require(${JSON.stringify(path.join(root, "config.js"))});
+  const sessionSecret = config.express_session_secret || null;
+  const masterKey = config.local_master_key || null;
+  process.stdout.write("REPORT " + JSON.stringify({ pglite, sessionSecret, masterKey }) + "\\n");
   process.exit(0);
 };
 `,
@@ -163,5 +166,60 @@ http.Server.prototype.listen = function () {
       expect.stringContaining(dataDir),
     ]);
     expect(fs.existsSync(dataDir)).toBe(true);
+  }, 60_000);
+
+  it("generates the session secret and master key on first start and reuses them", async () => {
+    const dataDir = path.join(dir, "generated-data");
+    const env = { SESSION_SECRET: undefined, HOMEPOST_DATA_DIR: dataDir };
+    const first = await start(env);
+    expect(first.report.sessionSecret).toBeTruthy();
+    expect(Buffer.from(first.report.masterKey, "base64")).toHaveLength(32);
+    expect(fs.statSync(path.join(dataDir, "secrets.json")).mode & 0o777).toBe(0o600);
+    expect(first.stdout).toContain("Created local secrets in");
+    const logged = first.stdout.split("\n").filter((line) => !line.startsWith("REPORT "));
+    expect(logged.join("\n")).not.toContain(first.report.sessionSecret);
+    expect(logged.join("\n")).not.toContain(first.report.masterKey);
+
+    const second = await start(env);
+    expect(second.report).toMatchObject({
+      pglite: true,
+      sessionSecret: first.report.sessionSecret,
+      masterKey: first.report.masterKey,
+    });
+    expect(second.stdout).toContain("Loaded local secrets from");
+  }, 120_000);
+
+  it("generates nothing in production when neither is set", async () => {
+    const dataDir = path.join(dir, "prod-none");
+    const { stdout, report } = await start({
+      NODE_ENV: "production",
+      SESSION_SECRET: undefined,
+      HOMEPOST_DATA_DIR: dataDir,
+    });
+    expect(report).toMatchObject({ sessionSecret: null, masterKey: null });
+    expect(fs.existsSync(dataDir)).toBe(false);
+    expect(stdout).not.toContain("local secrets");
+  }, 60_000);
+
+  it("still refuses LOCAL_MASTER_KEY in production", async () => {
+    const dataDir = path.join(dir, "prod-local-key");
+    await expect(
+      start({
+        NODE_ENV: "production",
+        LOCAL_MASTER_KEY: Buffer.alloc(32).toString("base64"),
+        HOMEPOST_DATA_DIR: dataDir,
+      }),
+    ).rejects.toMatchObject({ stderr: expect.stringContaining("must not be used in production") });
+    expect(fs.existsSync(dataDir)).toBe(false);
+  }, 60_000);
+
+  it("stops with a clear message when secrets.json is malformed", async () => {
+    const dataDir = path.join(dir, "broken-data");
+    fs.mkdirSync(dataDir);
+    fs.writeFileSync(path.join(dataDir, "secrets.json"), "{");
+    await expect(
+      start({ SESSION_SECRET: undefined, HOMEPOST_DATA_DIR: dataDir }),
+    ).rejects.toMatchObject({ stderr: expect.stringContaining("is not valid JSON") });
+    expect(fs.readFileSync(path.join(dataDir, "secrets.json"), "utf8")).toBe("{");
   }, 60_000);
 });

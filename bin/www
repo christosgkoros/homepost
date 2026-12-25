@@ -6,6 +6,7 @@
 
 var config = require("../config");
 var { usesLocalDatabase, openLocalDatabase } = require("../db/local");
+var { ensureLocalSecrets } = require("../util/localSecrets");
 var debug = require("debug")("homepost:server");
 var http = require("http");
 
@@ -23,6 +24,9 @@ start().catch(function (err) {
  */
 
 async function start() {
+  // Outside production, generate or read back a missing SESSION_SECRET and LOCAL_MASTER_KEY
+  ensureLocalSecrets(config, { log: console.log });
+
   if (usesLocalDatabase(config)) {
     var db = await openLocalDatabase({ dataDir: config.data_dir, log: console.log });
     // Close PGlite cleanly so its files are flushed (node --watch restarts with SIGTERM)
