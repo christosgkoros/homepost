@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
-import pg from "pg";
 import {
   createSecrets,
   pgKeyStore,
@@ -9,7 +8,7 @@ import {
   LocalKeyWrapper,
   KmsKeyWrapper,
 } from "./secrets.js";
-import { migrate } from "../db/migrate.js";
+import { openTestDatabase } from "../db/testDatabase.js";
 
 const masterKey = crypto.randomBytes(32).toString("base64");
 
@@ -194,31 +193,18 @@ describe("keyWrapperFromConfig", () => {
   });
 });
 
-// Runs against a real Postgres when TEST_DATABASE_URL is set, in a throwaway schema
-const databaseUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!databaseUrl)("secrets (against Postgres)", () => {
-  const schema = `test_secrets_${process.pid}_${Date.now()}`;
-  let admin;
+// Against TEST_DATABASE_URL's Postgres in a throwaway schema, or an in-memory PGlite without it
+describe("secrets (against a database)", () => {
+  let db;
   let pool;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
-    const client = await pool.connect();
-    try {
-      await migrate(client);
-    } finally {
-      client.release();
-    }
+    db = await openTestDatabase("secrets");
+    pool = db.pool;
   });
 
   afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin?.end();
+    await db?.close();
   });
 
   it("stores data keys in user_keys and records in secrets, and decrypts them back", async () => {

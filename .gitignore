@@ -167,6 +167,9 @@ cython_debug/
 *.pem
 .env.*
 
+# The embedded Postgres (PGlite) data folder used when DATABASE_URL is empty
+.homepost-data/
+
 # Local agent loop transcripts
 .agent/
 

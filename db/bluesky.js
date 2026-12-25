@@ -124,9 +124,30 @@ function createBlueskyStore(pool, secrets = require("../util/secrets")) {
     };
   }
 
+  // A pool of one connection (the embedded PGlite, db/local.js) serves one process only, and fn
+  // queries through the pool, so holding its only connection would deadlock: lock in memory there.
+  const localLocks = new Map();
+  async function requestLocalLock(name, fn) {
+    const key = String(name);
+    const previous = localLocks.get(key) ?? Promise.resolve();
+    /** @type {(value?: unknown) => void} */
+    let release = () => {};
+    const done = new Promise((resolve) => (release = resolve));
+    const tail = previous.then(() => done);
+    localLocks.set(key, tail);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (localLocks.get(key) === tail) localLocks.delete(key);
+    }
+  }
+
   // The library's RuntimeLock: runs fn while holding a transaction-scoped advisory lock on name,
   // so Postgres releases it when the transaction ends, or when the connection drops.
   async function requestLock(name, fn) {
+    if (db().options?.max === 1) return requestLocalLock(name, fn);
     const client = await db().connect();
     let broken;
     try {

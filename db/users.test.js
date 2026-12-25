@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
 import { createUsers } from "./users.js";
-import { migrate } from "./migrate.js";
+import { openTestDatabase } from "./testDatabase.js";
 
 describe("createUsers (without a database)", () => {
   it("says sign-in needs DATABASE_URL", async () => {
@@ -48,31 +47,18 @@ describe("createUsers (without a database)", () => {
   });
 });
 
-// Runs against a real Postgres when TEST_DATABASE_URL is set, in a throwaway schema
-const databaseUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!databaseUrl)("createUsers (against Postgres)", () => {
-  const schema = `test_users_${process.pid}_${Date.now()}`;
-  let admin;
+// Against TEST_DATABASE_URL's Postgres in a throwaway schema, or an in-memory PGlite without it
+describe("createUsers (against a database)", () => {
+  let db;
   let pool;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
-    const client = await pool.connect();
-    try {
-      await migrate(client);
-    } finally {
-      client.release();
-    }
+    db = await openTestDatabase("users");
+    pool = db.pool;
   });
 
   afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin?.end();
+    await db?.close();
   });
 
   it("creates a new user, then reuses them on the next sign-in", async () => {

@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import pg from "pg";
 import { listMigrations, migrate } from "./migrate.js";
+import { openTestDatabase } from "./testDatabase.js";
 import { createSessionStore } from "../auth/session.js";
 
 async function tempDir(files) {
@@ -97,26 +97,21 @@ describe("migrate (without a database)", () => {
   });
 });
 
-// Runs against a real Postgres when TEST_DATABASE_URL is set (npm run db:up locally, a service in CI).
-// Everything happens in a throwaway schema, so it never touches the app's own tables.
-const databaseUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
-  const schema = `test_${process.pid}_${Date.now()}`;
-  let admin;
+// Against a real Postgres when TEST_DATABASE_URL is set (npm run db:up locally, a service in CI),
+// in a throwaway schema so it never touches the app's own tables; without it, an in-memory PGlite.
+describe("migrate (against a database)", () => {
+  let db;
   let pool;
+  let schema;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
+    db = await openTestDatabase("migrate", { migrated: false });
+    pool = db.pool;
+    schema = db.schema;
   });
 
   afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin?.end();
+    await db?.close();
   });
 
   async function withClient(fn) {
@@ -128,8 +123,8 @@ describe.skipIf(!databaseUrl)("migrate (against Postgres)", () => {
     }
   }
 
-  it("applies the migrations once, then has nothing left to do", async () => {
-    expect(await withClient((client) => migrate(client))).toContain("001_initial.sql");
+  it("applies every migration once, in order from empty, then has nothing left to do", async () => {
+    expect(await withClient((client) => migrate(client))).toEqual(await listMigrations());
     expect(await withClient((client) => migrate(client))).toEqual([]);
 
     const { rows } = await pool.query(

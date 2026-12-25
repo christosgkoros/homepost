@@ -1,3 +1,4 @@
+const path = require("node:path");
 const dotenv = require("dotenv");
 //Vitest sets VITEST: the tests must not depend on the developer's own .env
 if (!process.env.VITEST) dotenv.config();
@@ -16,8 +17,11 @@ const config = {
     .map((login) => login.trim().toLowerCase())
     .filter(Boolean),
   express_session_secret: process.env.SESSION_SECRET,
-  database_url: process.env.DATABASE_URL, //postgres://user:password@host:5432/db; sessions stay in memory without it
+  //postgres://user:password@host:5432/db. Empty outside production: embedded Postgres in data_dir
+  database_url: process.env.DATABASE_URL,
   production: process.env.NODE_ENV === "production",
+  //the folder for the embedded Postgres (PGlite) used when DATABASE_URL is empty, outside production
+  data_dir: path.resolve(process.env.HOMEPOST_DATA_DIR || path.join(__dirname, ".homepost-data")),
   kms_key_name: process.env.KMS_KEY_NAME, //projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>
   local_master_key: process.env.LOCAL_MASTER_KEY, //32 bytes, base64; development and tests only
   //private ES256 JWK (JSON, with a kid) for Bluesky OAuth; Bluesky stays hidden without it
