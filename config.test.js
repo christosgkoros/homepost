@@ -62,6 +62,24 @@ describe("loading .env", () => {
   });
 });
 
+describe("config.data_dir", () => {
+  const originalDir = process.env.HOMEPOST_DATA_DIR;
+  afterEach(() => {
+    if (originalDir === undefined) delete process.env.HOMEPOST_DATA_DIR;
+    else process.env.HOMEPOST_DATA_DIR = originalDir;
+  });
+
+  it("defaults to .homepost-data in the repo", () => {
+    delete process.env.HOMEPOST_DATA_DIR;
+    expect(loadConfig().data_dir).toBe(join(import.meta.dirname, ".homepost-data"));
+  });
+
+  it("reads HOMEPOST_DATA_DIR as an absolute path", () => {
+    process.env.HOMEPOST_DATA_DIR = "some/data";
+    expect(loadConfig().data_dir).toBe(join(process.cwd(), "some/data"));
+  });
+});
+
 describe("config.commit_sha", () => {
   it("reads COMMIT_SHA", () => {
     process.env.COMMIT_SHA = "14215ca";

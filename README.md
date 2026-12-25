@@ -45,14 +45,15 @@ Tokens are stored encrypted. [`SECURITY.md`](SECURITY.md) says what is stored, h
 
 ## Host it yourself
 
-With the Node version in [`.nvmrc`](.nvmrc) and Docker for Postgres:
+With the Node version in [`.nvmrc`](.nvmrc):
 
 ```sh
 npm ci
-cp env.example .env   # then fill it in
-npm run db:up && npm run db:migrate
+cp env.example .env   # then fill it in; leave DATABASE_URL empty for the embedded Postgres
 npm start             # http://localhost:3000
 ```
+
+With `DATABASE_URL` empty the app keeps its data in an embedded Postgres in `.homepost-data/`. To use your own Postgres instead, set `DATABASE_URL` and run `npm run db:migrate`.
 
 Everything else (Postgres, Bluesky OAuth, every environment variable, the scripts and the database tests) is in [`docs/development.md`](docs/development.md). Planned work is in the [open `task` issues](https://github.com/christosgkoros/homepost/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
 

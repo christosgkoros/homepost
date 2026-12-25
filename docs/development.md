@@ -6,29 +6,38 @@ How to run Homepost on your own machine. The [README](../README.md#host-it-yours
 
 [`config.js`](../config.js) reads every variable below; [`env.example`](../env.example) lists them with comments. Copy it to `.env` and fill it in, and never commit `.env`. Mastodon, Bluesky and OpenRouter are connected per user on `/settings`, not through variables.
 
-| Variable                    | Purpose                                                                                                                                                                     |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GITHUB_APP_ID`             | The GitHub App used for sign-in and publishing. Its callback URL is `<host>/auth/github/callback`, its setup URL `<host>/setup/github`, and it needs Contents read & write. |
-| `GITHUB_APP_CLIENT_ID`      | The App's OAuth client ID, for sign-in.                                                                                                                                     |
-| `GITHUB_APP_CLIENT_SECRET`  | The App's OAuth client secret.                                                                                                                                              |
-| `GITHUB_APP_SLUG`           | The App's URL name, for the install link.                                                                                                                                   |
-| `GITHUB_APP_WEBHOOK_SECRET` | The App's webhook secret. Webhook URL `<host>/webhooks/github`, with the Installation and Installation repositories events. Every webhook gets 401 while it is empty.       |
-| `GITHUB_APP_PRIVATE_KEY`    | The App's private key (PEM; multi-line, or one line with `\n`). Publishing mints short-lived tokens with it, limited to the user's chosen repository.                       |
-| `GITHUB_ALLOWED_LOGINS`     | Comma-separated GitHub logins allowed to sign in. Empty lets anyone sign in.                                                                                                |
-| `SESSION_SECRET`            | Signs the session cookie.                                                                                                                                                   |
-| `DATABASE_URL`              | Postgres for users, settings and sessions. Sign-in needs it; without it sessions stay in memory.                                                                            |
-| `TEST_DATABASE_URL`         | Postgres for the database tests, which create and drop their own schema. Empty skips them.                                                                                  |
-| `NODE_ENV`                  | `production` on Cloud Run, so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                                                           |
-| `KMS_KEY_NAME`              | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets. Set this or `LOCAL_MASTER_KEY`.                     |
-| `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production.                                                   |
-| `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky. See [Bluesky OAuth](#bluesky-oauth-optional).           |
-| `HUGO_HOST`                 | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                           |
-| `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out.                         |
-| `COMMIT_SHA`                | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                      |
+| Variable                    | Purpose                                                                                                                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`             | The GitHub App used for sign-in and publishing. Its callback URL is `<host>/auth/github/callback`, its setup URL `<host>/setup/github`, and it needs Contents read & write.  |
+| `GITHUB_APP_CLIENT_ID`      | The App's OAuth client ID, for sign-in.                                                                                                                                      |
+| `GITHUB_APP_CLIENT_SECRET`  | The App's OAuth client secret.                                                                                                                                               |
+| `GITHUB_APP_SLUG`           | The App's URL name, for the install link.                                                                                                                                    |
+| `GITHUB_APP_WEBHOOK_SECRET` | The App's webhook secret. Webhook URL `<host>/webhooks/github`, with the Installation and Installation repositories events. Every webhook gets 401 while it is empty.        |
+| `GITHUB_APP_PRIVATE_KEY`    | The App's private key (PEM; multi-line, or one line with `\n`). Publishing mints short-lived tokens with it, limited to the user's chosen repository.                        |
+| `GITHUB_ALLOWED_LOGINS`     | Comma-separated GitHub logins allowed to sign in. Empty lets anyone sign in.                                                                                                 |
+| `SESSION_SECRET`            | Signs the session cookie.                                                                                                                                                    |
+| `DATABASE_URL`              | Postgres for users, settings and sessions. Empty outside production: an embedded Postgres in `HOMEPOST_DATA_DIR` (see [Database](#database)).                                |
+| `HOMEPOST_DATA_DIR`         | The embedded Postgres's data folder, used only while `DATABASE_URL` is empty outside production. Default `.homepost-data/` in the repo (gitignored), created with mode 0700. |
+| `TEST_DATABASE_URL`         | Postgres for the database tests, which create and drop their own schema. Empty runs them on an in-memory embedded Postgres instead.                                          |
+| `NODE_ENV`                  | `production` on Cloud Run, so the session cookie is `Secure`. The cookie is always `httpOnly` and `SameSite=Lax`.                                                            |
+| `KMS_KEY_NAME`              | Cloud KMS key (`projects/…/locations/…/keyRings/…/cryptoKeys/…`) that wraps each user's data key for encrypted secrets. Set this or `LOCAL_MASTER_KEY`.                      |
+| `LOCAL_MASTER_KEY`          | Development and tests only: 32 bytes, base64 (`openssl rand -base64 32`). The app refuses to start with it in production.                                                    |
+| `BLUESKY_OAUTH_PRIVATE_KEY` | Private ES256 JWK (JSON on one line, with a `kid`) that signs Bluesky OAuth client assertions. Empty hides Bluesky. See [Bluesky OAuth](#bluesky-oauth-optional).            |
+| `HUGO_HOST`                 | The published blog. Users without their own post URL template get links of the form `<HUGO_HOST>/notes/{yyyy}/{mm}/{dd}/{slug}/`.                                            |
+| `PUBLIC_URL`                | Optional: the service's public address, such as `https://homepost.site`, for the landing page's `og:url` and canonical link. Empty leaves them out.                          |
+| `COMMIT_SHA`                | The deployed commit. The footer links its first 7 characters to GitHub. Ignored unless it is a 7–40 character hex SHA.                                                       |
 
-## Postgres
+## Database
 
-Sign-in stores users in Postgres. Without `DATABASE_URL` the app starts with sessions in memory, but the GitHub callback fails.
+Users, settings and sessions live in Postgres.
+
+### Embedded (no setup)
+
+Leave `DATABASE_URL` empty and `npm start` runs [PGlite](https://pglite.dev) (Postgres compiled to WebAssembly) inside the app. It keeps its data in `HOMEPOST_DATA_DIR` (default `.homepost-data/` in the repo, gitignored, created with mode 0700), applies pending migrations before it listens, and logs one line saying where the data is. Sessions are stored there too, so they survive restarts. Delete the folder to start over.
+
+It is one connection in one process: requests take turns, and only one app may use a data folder at a time. In production (`NODE_ENV=production`) the app never loads PGlite: an empty `DATABASE_URL` behaves as it always has (sessions in memory, so sign-in fails), so set it there.
+
+### Your own Postgres
 
 1. `npm run db:up` starts Postgres 17 from `docker-compose.yml` on `localhost:5432` (user, password and database are all `notes`).
 2. Set `DATABASE_URL=postgres://notes:notes@localhost:5432/notes` in `.env`.
@@ -72,7 +81,7 @@ The production key is generated and stored in Secret Manager by the owner, not i
 | `npm run db:up`      | Start the local Postgres from `docker-compose.yml`                       |
 | `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database                  |
 
-To include the database tests:
+The database tests (`db/*.test.js`, `util/secrets.test.js`) run on an in-memory embedded Postgres by default. CI runs them against real Postgres; to do the same:
 
 ```sh
 npm run db:up

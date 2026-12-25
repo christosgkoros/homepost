@@ -4,30 +4,54 @@
  * Module dependencies.
  */
 
-var app = require("../app");
+var config = require("../config");
+var { usesLocalDatabase, openLocalDatabase } = require("../db/local");
 var debug = require("debug")("homepost:server");
 var http = require("http");
 
-/**
- * Get port from environment and store in Express.
- */
-
 var port = normalizePort(process.env.PORT || "3000");
-app.set("port", port);
+var server;
+
+start().catch(function (err) {
+  console.error(err.message);
+  process.exit(1);
+});
 
 /**
- * Create HTTP server.
+ * Without DATABASE_URL outside production, open the embedded Postgres and apply pending
+ * migrations first; then load the app (which takes its pool at load) and listen.
  */
 
-var server = http.createServer(app);
+async function start() {
+  if (usesLocalDatabase(config)) {
+    var db = await openLocalDatabase({ dataDir: config.data_dir, log: console.log });
+    // Close PGlite cleanly so its files are flushed (node --watch restarts with SIGTERM)
+    var stop = function () {
+      db.close().finally(function () {
+        process.exit(0);
+      });
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  }
 
-/**
- * Listen on provided port, on all network interfaces.
- */
+  var app = require("../app");
+  app.set("port", port);
 
-server.listen(port);
-server.on("error", onError);
-server.on("listening", onListening);
+  /**
+   * Create HTTP server.
+   */
+
+  server = http.createServer(app);
+
+  /**
+   * Listen on provided port, on all network interfaces.
+   */
+
+  server.listen(port);
+  server.on("error", onError);
+  server.on("listening", onListening);
+}
 
 /**
  * Normalize a port into a number, string, or false.
