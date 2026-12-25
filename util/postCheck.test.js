@@ -7,8 +7,10 @@ const {
   frontMatterKeys,
   keysHomepostWrites,
   comparePosts,
+  compareSchema,
   checkPosts,
 } = require("./postCheck");
+const { SCHEMA_PATHS } = require("./contentSchema");
 const { publishingSettings } = require("./publishing");
 
 const settingsFor = (row) => publishingSettings(row, { hugo_host: "" });
@@ -185,8 +187,124 @@ describe("checkPosts", () => {
       },
     };
     const result = await checkPosts(reader, settingsFor({ contentDir: "content" }));
-    expect(read).toEqual(["content/2024/01/02/a.md", "content/2024/01/01/b.md"]);
+    expect(read).toEqual([...SCHEMA_PATHS, "content/2024/01/02/a.md", "content/2024/01/01/b.md"]);
+    expect(result.source).toBe("posts");
     expect(result.sampled).toBe(1);
     expect(result.missing.map(({ key }) => key)).toEqual(["image"]);
+  });
+
+  it("uses the content schema when there is one, without reading posts", async () => {
+    const reader = {
+      listMarkdown: async () => {
+        throw new Error("posts shouldn't be listed");
+      },
+      readFile: async (path) =>
+        path === "src/content.config.mjs"
+          ? "const blog = defineCollection({ schema: z.object({ title: z.string() }) });"
+          : null,
+    };
+    const result = await checkPosts(reader, settingsFor({ contentDir: "src/content/blog" }));
+    expect(result).toEqual({
+      source: "schema",
+      schemaPath: "src/content.config.mjs",
+      collection: "blog",
+      required: [{ key: "title", type: "string", written: true, fits: true }],
+      unfilled: [],
+      mismatched: [],
+    });
+  });
+});
+
+describe("compareSchema", () => {
+  const field = (key, type, required = true, values) => ({ key, type, required, values });
+  const astro = settingsFor({
+    generator: "astro",
+    dateKey: "pubDate",
+    descriptionKey: "description",
+  });
+
+  it("lists each required key and whether Homepost writes it with the right type", () => {
+    const schema = {
+      collection: "blog",
+      keys: [
+        field("title", "string"),
+        field("description", "string"),
+        field("pubDate", "date"),
+        field("updatedDate", "date", false),
+        field("heroImage", "image", false),
+        field("tags", "stringList", false),
+      ],
+    };
+    expect(compareSchema(schema, astro)).toEqual({
+      source: "schema",
+      collection: "blog",
+      required: [
+        { key: "title", type: "string", written: true, fits: true },
+        { key: "description", type: "string", written: true, fits: true },
+        { key: "pubDate", type: "date", written: true, fits: true },
+      ],
+      unfilled: [],
+      mismatched: [],
+    });
+  });
+
+  it("names required keys Homepost can't fill, with hints", () => {
+    const schema = {
+      collection: "blog",
+      keys: [
+        field("date", "date"),
+        field("updated", "date"),
+        field("heroImage", "image"),
+        field("kind", "enum", true, ["note", "post"]),
+        field("author", "string"),
+      ],
+    };
+    const result = compareSchema(schema, astro);
+    expect(result.required.every(({ written }) => !written)).toBe(true);
+    expect(result.unfilled).toEqual([
+      { key: "date", hint: "Choose date as the date key." },
+      { key: "updated", hint: expect.stringContaining("can't write a date under this name") },
+      { key: "heroImage", hint: expect.stringContaining("mark it .optional()") },
+      { key: "kind", hint: "Add it as extra front matter with one of: note, post." },
+      { key: "author", hint: "Add it as extra front matter, such as author: value." },
+    ]);
+  });
+
+  it("names keys Homepost writes with another type, required or not", () => {
+    const settings = settingsFor({
+      generator: "astro",
+      tagsKey: "categories",
+      extraFrontMatter: [
+        { key: "kind", value: "essay" },
+        { key: "featured", value: true },
+        { key: "cover", value: "./cover.jpg" },
+        { key: "series", value: "x" },
+      ],
+    });
+    const schema = {
+      collection: "blog",
+      keys: [
+        field("title", "boolean"),
+        field("categories", "string", false),
+        field("kind", "enum", true, ["note", "post"]),
+        field("featured", "boolean"),
+        field("cover", "image"),
+        field("series", "unknown"),
+      ],
+    };
+    const result = compareSchema(schema, settings);
+    expect(result.mismatched).toEqual([
+      { key: "title", expected: "true or false", writes: "text" },
+      { key: "categories", expected: "text", writes: "a list of text" },
+      { key: "kind", expected: "one of note, post", writes: "text" },
+    ]);
+    expect(result.required.map(({ key, written, fits }) => [key, written, fits])).toEqual([
+      ["title", true, false],
+      ["kind", true, false],
+      ["featured", true, true],
+      ["cover", true, true],
+      ["series", true, true],
+    ]);
+    expect(result.unfilled).toEqual([]);
   });
 });
