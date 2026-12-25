@@ -27,7 +27,8 @@ const {
 } = require("../util/publishing");
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
-const { installUrl } = require("../util/githubApp");
+const { installUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
+const { checkPosts } = require("../util/postCheck");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
@@ -486,20 +487,24 @@ async function renderSettings(req, res, values, extra = {}) {
 // A NULL folder isn't shown as saved: the choice suggests Hugo's content root. NULL photo
 // settings are shown empty, with the defaults as placeholders. Extra front matter is shown in
 // the form it is typed in.
+function savedValues(req) {
+  const publishing = publishingSettings(req.publishing, config);
+  return {
+    ...publishing,
+    contentDir: undefined,
+    imageDir: req.publishing.imageDir || "",
+    imageUrl: req.publishing.imageUrl || "",
+    extraFrontMatterText: formatFrontMatterFields(publishing.extraFrontMatter),
+  };
+}
+
 router.get("/settings", limiters.pages, isAuthenticated, hasSettings, async (req, res, next) => {
   try {
-    const publishing = publishingSettings(req.publishing, config);
-    const values = {
-      ...publishing,
-      contentDir: undefined,
-      imageDir: req.publishing.imageDir || "",
-      imageUrl: req.publishing.imageUrl || "",
-      extraFrontMatterText: formatFrontMatterFields(publishing.extraFrontMatter),
-    };
+    const values = savedValues(req);
     const changed = typeof req.query.changed === "string" ? req.query.changed.split(",") : [];
     await renderSettings(req, res, values, {
       saved: "saved" in req.query,
-      switched: switchNotice(publishing.generator, changed),
+      switched: switchNotice(values.generator, changed),
     });
   } catch (err) {
     next(err);
@@ -521,6 +526,41 @@ router.post("/settings", limiters.pages, isAuthenticated, hasSettings, async (re
     next(err);
   }
 });
+
+// "Check against my posts": compares the saved settings with the front matter keys of up to 5
+// existing posts on the publishing branch (util/postCheck.js). Nothing read is kept or logged,
+// and a GitHub failure shows a short message, never the response.
+router.post(
+  "/settings/check-posts",
+  limiters.pages,
+  isAuthenticated,
+  limiters.publish,
+  hasSettings,
+  async (req, res, next) => {
+    try {
+      const publishing = publishingSettings(req.publishing, config);
+      const { installationId, repoId, repoFullName } = req.publishing;
+      let postCheck;
+      if (!repoId) {
+        postCheck = { error: "Reconnect your repository to check your posts." };
+      } else {
+        try {
+          const reader = await req.app.locals.githubApp.repoReader(
+            { installationId, repoId, repoFullName, branch: publishing.branch },
+            { signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
+          );
+          postCheck = await checkPosts(reader, publishing);
+        } catch (err) {
+          console.error(`Post check failed: ${err.status || "no response"}`);
+          postCheck = { error: "Couldn't read your posts from GitHub. Try again in a moment." };
+        }
+      }
+      await renderSettings(req, res, savedValues(req), { postCheck });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 module.exports = router;
 module.exports.commitAuthor = commitAuthor;
