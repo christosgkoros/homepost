@@ -3,8 +3,8 @@
 // connection, so a checked-out client holds it: pool.query() waits until release(), and a
 // transaction never sees another request's queries.
 //
-// Loaded only by the database tests (db/testDatabase.js) for now. Never require it from code
-// that runs in production.
+// Loaded only by the database tests (db/testDatabase.js) and by db/local.js in local mode.
+// Never require it from code that runs in production.
 const { types } = require("pg");
 const { PGlite } = require("@electric-sql/pglite");
 
