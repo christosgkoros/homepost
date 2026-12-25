@@ -36,6 +36,7 @@ beforeEach(async () => {
   await limiters.openrouter.resetKey(`user:${USER.id}`);
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
+    if (sql.includes("FROM bluesky_connections")) return { rows: [] }; //keyless loopback client
     throw new Error(`Unexpected query in test: ${sql}`);
   });
   vi.spyOn(console, "error").mockImplementation(() => {});

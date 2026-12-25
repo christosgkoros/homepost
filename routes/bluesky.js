@@ -17,7 +17,9 @@ const { limiters } = require("../util/rateLimit");
 //
 // app.locals.blueskyClientFor(userId, origin) builds a client whose state and session stores only
 // see that user's rows (db/bluesky.js), so a state started by another user is never found.
-// It is null without BLUESKY_OAUTH_PRIVATE_KEY, and then both routes are 404.
+// It is null in production without BLUESKY_OAUTH_PRIVATE_KEY, and then every route is 404; the
+// keyless loopback client of local development offers Bluesky only on 127.0.0.1 and [::1]
+// (blueskyClientFor.offers), and the routes are 404 on any other host.
 // app.locals.blueskyStore is db/bluesky.js. Tokens and keys live only in the sealed stores;
 // errors from the library carry no tokens, so their messages are safe to log.
 const router = express.Router();
@@ -25,8 +27,27 @@ const router = express.Router();
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 const back = (res, outcome) => res.redirect(`/settings?bluesky=${outcome}`);
 
+/** Whether Bluesky is offered at the host of this request */
+function blueskyOffered(req) {
+  const clientFor = req.app.locals.blueskyClientFor;
+  if (!clientFor) return false;
+  return typeof clientFor.offers === "function" ? clientFor.offers(origin(req)) : true;
+}
+
+/**
+ * Outside production on http://localhost, where the loopback client can't finish (its callback
+ * goes to 127.0.0.1, which has no session cookie from localhost): the address to open instead.
+ * Otherwise null.
+ */
+function loopbackAddressHint(req) {
+  if (req.app.get("env") === "production") return null;
+  const { protocol, hostname, port } = new URL(origin(req));
+  if (protocol !== "http:" || hostname !== "localhost") return null;
+  return `http://127.0.0.1${port ? `:${port}` : ""}`;
+}
+
 function enabled(req, res, next) {
-  if (!req.app.locals.blueskyClientFor) return next("router");
+  if (!blueskyOffered(req)) return next("router");
   next();
 }
 
@@ -135,10 +156,12 @@ router.post("/settings/bluesky/disconnect", guards, async (req, res, next) => {
 // Revokes and deletes the signed-in user's Bluesky connection, if any. Used by routes/account.js
 // when the account is deleted. Returns whether the user was connected.
 async function disconnectBluesky(req) {
-  if (!req.app.locals.blueskyClientFor) return false;
+  if (!blueskyOffered(req)) return false;
   return blueskySessions(req).disconnectBluesky(req.user.id, origin(req));
 }
 
 module.exports = router;
+module.exports.blueskyOffered = blueskyOffered;
+module.exports.loopbackAddressHint = loopbackAddressHint;
 module.exports.blueskySessions = blueskySessions;
 module.exports.disconnectBluesky = disconnectBluesky;

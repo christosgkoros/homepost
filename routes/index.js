@@ -30,7 +30,7 @@ const { limiters } = require("../util/rateLimit");
 const { installUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
 const { checkPosts, requiredKeys, missingKeys, TYPE_NAMES } = require("../util/postCheck");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
-const { blueskySessions } = require("./bluesky");
+const { blueskySessions, blueskyOffered, loopbackAddressHint } = require("./bluesky");
 const { noteCounters } = require("../util/postLimits");
 const { REPO_URL } = require("../util/version");
 const { MAX_IMAGES, imageLocation } = require("../util/images");
@@ -117,12 +117,11 @@ async function hasMastodon(req) {
   }
 }
 
-// Without BLUESKY_OAUTH_PRIVATE_KEY there is no client, so nothing is posted to Bluesky
+// Where Bluesky isn't offered (no client, or no key off 127.0.0.1), nothing is posted to Bluesky
 async function hasBluesky(req) {
-  const { blueskyClientFor, blueskyStore } = req.app.locals;
-  if (!blueskyClientFor) return false;
+  if (!blueskyOffered(req)) return false;
   try {
-    return Boolean(await blueskyStore.getConnection(req.user.id));
+    return Boolean(await req.app.locals.blueskyStore.getConnection(req.user.id));
   } catch (err) {
     console.error(`Bluesky lookup failed: ${err.message}`);
     return false;
@@ -139,9 +138,9 @@ async function recordUse(what, mark) {
   }
 }
 
-// Bluesky, for users who connected it; nothing without BLUESKY_OAUTH_PRIVATE_KEY (no client)
+// Bluesky, for users who connected it; nothing where Bluesky isn't offered
 async function blueskyTargets(req) {
-  if (!req.app.locals.blueskyClientFor) return [];
+  if (!blueskyOffered(req)) return [];
   const sessions = blueskySessions(req);
   const getSession = () => sessions.getBlueskySession(req.user.id, origin(req));
   return social.blueskyTargets(req.user.id, { store: req.app.locals.blueskyStore, getSession });
@@ -386,11 +385,11 @@ async function hasSettings(req, res, next) {
     if (!req.publishing) return res.redirect("/setup");
     req.mastodonConnection = await req.app.locals.mastodonStore.getConnection(req.user.id);
     req.openrouter = await openRouterStatus(req);
-    // Without BLUESKY_OAUTH_PRIVATE_KEY there is no client and no Bluesky section
-    const { blueskyClientFor, blueskyStore } = req.app.locals;
-    req.bluesky = blueskyClientFor
-      ? { connection: await blueskyStore.getConnection(req.user.id) }
+    // No Bluesky section where Bluesky isn't offered; on localhost, a pointer to 127.0.0.1
+    req.bluesky = blueskyOffered(req)
+      ? { connection: await req.app.locals.blueskyStore.getConnection(req.user.id) }
       : null;
+    req.blueskyHint = loopbackAddressHint(req);
     next();
   } catch (err) {
     next(err);
@@ -488,6 +487,7 @@ async function renderSettings(req, res, values, extra = {}) {
     openrouterError: pick(OPENROUTER_ERRORS, openrouterOutcome),
     openrouterNotice: pick(OPENROUTER_NOTICES, openrouterOutcome),
     bluesky: req.bluesky,
+    blueskyHint: req.blueskyHint,
     blueskyError: pick(BLUESKY_ERRORS, req.query.bluesky),
     blueskyNotice: pick(BLUESKY_NOTICES, req.query.bluesky),
     requiredKeys: req.publishing.requiredKeys,

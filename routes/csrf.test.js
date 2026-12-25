@@ -35,6 +35,7 @@ beforeEach(() => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
     if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
+    if (sql.includes("FROM bluesky_connections")) return { rows: [] }; //keyless loopback client
     throw new Error(`Unexpected query in test: ${sql}`);
   });
 });
