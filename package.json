@@ -7,6 +7,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run knip && npm test && npm run audit",
@@ -38,7 +39,9 @@
     "node": ">=24"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",

@@ -57,9 +57,10 @@ block content
         p Your posts are plain files in your own repository, and they stay there if you stop using Homepost.
         if sample
           figure.file-card
-            figcaption.file-card-head
+            //- Both scroll sideways on a narrow screen, so they take keyboard focus to scroll
+            figcaption.file-card-head(tabindex="0")
               code= sample.path
-            pre.file-card-body
+            pre.file-card-body(tabindex="0")
               code= sample.content
 
     section.landing-section

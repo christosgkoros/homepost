@@ -7,6 +7,10 @@
     "scripts/*.mjs",
     "public/javascripts/composer.js",
     "**/*.test.{js,mjs}",
+    // Playwright (npm run test:e2e) starts e2e/server.js and runs the specs
+    "e2e/server.js",
+    "e2e/*.spec.js",
+    "playwright.config.js",
     // Claude Code runs this hook itself; nothing imports it
     ".claude/hooks/*.mjs",
   ],

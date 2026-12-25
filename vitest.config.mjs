@@ -4,7 +4,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/*.test.{js,mjs}"],
-    exclude: ["node_modules/**", ".agent/**"],
+    // e2e/ is Playwright's (npm run test:e2e)
+    exclude: ["node_modules/**", ".agent/**", "e2e/**"],
     coverage: {
       enabled: true,
       provider: "v8",

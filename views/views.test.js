@@ -204,10 +204,10 @@ describe("landing", () => {
         .replace(/"/g, "&quot;");
     expect(page).toContain("<h2>It's just a Markdown file</h2>");
     expect(page).toContain(
-      `<figcaption class="file-card-head"><code>${escape(sample.path)}</code>`,
+      `<figcaption class="file-card-head" tabindex="0"><code>${escape(sample.path)}</code>`,
     );
     expect(page).toContain(
-      `<pre class="file-card-body"><code>${escape(sample.content)}</code></pre>`,
+      `<pre class="file-card-body" tabindex="0"><code>${escape(sample.content)}</code></pre>`,
     );
     expect(page).toContain("they stay there if you stop using Homepost.</p>");
   });
