@@ -11,6 +11,8 @@ var debug = require("debug")("homepost:server");
 var http = require("http");
 
 var port = normalizePort(process.env.PORT || "3000");
+// 127.0.0.1 outside production (the data folder holds credentials); all interfaces in production
+var host = config.host;
 var server;
 
 start().catch(function (err) {
@@ -49,10 +51,11 @@ async function start() {
   server = http.createServer(app);
 
   /**
-   * Listen on provided port, on all network interfaces.
+   * Listen on the port, on HOST (all interfaces when it is empty, as in production).
    */
 
-  server.listen(port);
+  if (host) server.listen(port, host);
+  else server.listen(port);
   server.on("error", onError);
   server.on("listening", onListening);
 }
@@ -111,4 +114,20 @@ function onListening() {
   var addr = server.address();
   var bind = typeof addr === "string" ? "pipe " + addr : "port " + addr.port;
   debug("Listening on " + bind);
+  if (!config.production && addr && typeof addr !== "string") {
+    var action = config.github_app_id ? "use" : "set up";
+    console.log("Open " + localUrl(addr) + " to " + action + " Homepost");
+  }
+}
+
+/**
+ * The address to open in a browser: 127.0.0.1 when listening on every interface, not
+ * localhost, since Bluesky's loopback client only works on 127.0.0.1 and [::1].
+ */
+
+function localUrl(addr) {
+  var name = addr.address;
+  if (name === "0.0.0.0" || name === "::") name = "127.0.0.1";
+  else if (name.includes(":")) name = "[" + name + "]";
+  return "http://" + name + ":" + addr.port;
 }

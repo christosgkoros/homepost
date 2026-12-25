@@ -43,19 +43,24 @@ Finally fixed the squeaky gate. Two screws and a bit of oil.
 
 Tokens are stored encrypted. [`SECURITY.md`](SECURITY.md) says what is stored, how it is protected and how to report a vulnerability.
 
-## Host it yourself
+## Run it for yourself
 
-With the Node version in [`.nvmrc`](.nvmrc):
+With the Node version in [`.nvmrc`](.nvmrc), in a clone of this repository:
 
 ```sh
 npm ci
-cp env.example .env   # then fill it in; leave DATABASE_URL empty for the embedded Postgres
-npm start             # http://localhost:3000
+npm start
 ```
 
-With `DATABASE_URL` empty the app keeps its data in an embedded Postgres in `.homepost-data/`. To use your own Postgres instead, set `DATABASE_URL` and run `npm run db:migrate`.
+Then open http://127.0.0.1:3000 (the address `npm start` prints). No `.env`, database or keys are needed: the page walks you through the rest.
 
-Everything else (Postgres, Bluesky OAuth, every environment variable, the scripts and the database tests) is in [`docs/development.md`](docs/development.md). Planned work is in the [open `task` issues](https://github.com/christosgkoros/homepost/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
+1. Create your own GitHub App in one click, install it on your blog's repository, and sign in with GitHub.
+2. Choose your site's settings: the generator (detected from the repository), where notes go and how they are linked.
+3. Optionally connect Mastodon, Bluesky and OpenRouter (for title and tag suggestions) on `/settings`.
+
+Everything is kept in `.homepost-data/` in the clone: the database, the GitHub App's credentials and the keys that encrypt your tokens. Keep that folder private. The server listens on 127.0.0.1 only; [`docs/development.md`](docs/development.md#running-it-for-yourself) says how to change that and what it exposes. To start over, stop the server and delete `.homepost-data/`, then delete the GitHub App by hand on github.com (Settings > Developer settings > GitHub Apps), since Homepost can't do that for you.
+
+To host Homepost for others, with your own Postgres, `.env` and Cloud Run, see [Hosting it for others](docs/development.md#hosting-it-for-others). Every environment variable, the scripts and the tests are in [`docs/development.md`](docs/development.md) too. Planned work is in the [open `task` issues](https://github.com/christosgkoros/homepost/issues?q=is%3Aissue+is%3Aopen+label%3Atask).
 
 What changed in each release is in [`CHANGELOG.md`](CHANGELOG.md). To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
