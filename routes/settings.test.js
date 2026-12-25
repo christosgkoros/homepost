@@ -831,7 +831,72 @@ describe("Check against my posts", () => {
     };
     const res = await check();
     expect(res.status).toBe(200);
-    expect(res.text).toContain("No posts found in the content folder");
+    expect(res.text).toContain("no posts found in the content folder");
+  });
+
+  it("checks against the content schema when the site has one", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog" };
+    const config = `import { defineCollection, z } from "astro:content";
+import { glob } from "astro/loaders";
+const blog = defineCollection({
+  loader: glob({ base: "./src/content/blog", pattern: "**/*.md" }),
+  schema: ({ image }) => z.object({
+    title: z.string(),
+    pubDate: z.coerce.date(),
+    category: z.enum(["notes", "essays"]),
+    tags: z.string(),
+    heroImage: image().optional(),
+  }),
+});
+export const collections = { blog };`;
+    const read = [];
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => Object.keys(POSTS),
+        readFile: async (path) => {
+          read.push(path);
+          if (path === "src/content.config.ts") return config;
+          const err = new Error("GitHub GET failed: 404");
+          err.status = 404;
+          throw err;
+        },
+      }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(read).toEqual(["src/content.config.ts"]); //no posts read
+    expect(res.text).toMatch(
+      /schema of the\s<code>blog<\/code>\scollection in\s<code>src\/content\.config\.ts<\/code>/,
+    );
+    expect(res.text).toContain("<code>title</code>: Homepost writes it");
+    expect(res.text).toContain("<code>pubDate</code>: Homepost doesn't write it");
+    expect(res.text).toContain("<code>tags</code>: Homepost writes it, with another type");
+    expect(res.text).toContain("<code>pubDate</code>: Choose pubDate as the date key.");
+    expect(res.text).toContain(
+      "<code>category</code>: Add it as extra front matter with one of: notes, essays.",
+    );
+    expect(res.text).toContain(
+      "<code>tags</code>: the schema expects text, Homepost writes a list of text.",
+    );
+    expect(res.text).not.toContain("<code>heroImage</code>");
+  });
+
+  it("falls back to existing posts when the schema can't be read", async () => {
+    settingsRow = { ...settingsRow, content_dir: "src/content/blog" };
+    const files = {
+      ...POSTS,
+      "src/content/config.ts": "const blog = defineCollection({ schema: shared });",
+    };
+    app.locals.githubApp = {
+      repoReader: async () => ({
+        listMarkdown: async () => Object.keys(POSTS),
+        readFile: async (path) => files[path] ?? null,
+      }),
+    };
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("so this compares with your existing posts");
+    expect(res.text).toContain("Checked 2 posts.");
   });
 
   it("shows a short message when GitHub fails, never the response", async () => {
