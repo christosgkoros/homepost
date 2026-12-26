@@ -1,7 +1,12 @@
 const express = require("express");
 const { isAuthenticated } = require("../auth/isAuthenticated");
 const { limiters } = require("../util/rateLimit");
-const { installUrl: appInstallUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
+const {
+  installUrl: appInstallUrl,
+  installationSettingsUrl,
+  MAX_REPOS,
+  READ_TIMEOUT_MS,
+} = require("../util/githubApp");
 const {
   GENERATORS,
   chosenContentDir,
@@ -34,6 +39,28 @@ const DETECTED_SITES = {
 };
 const ISSUES_URL = "https://github.com/christosgkoros/homepost/issues";
 
+// How long a page waits to learn whether the App was given all repositories
+const SELECTION_TIMEOUT_MS = 3000;
+
+// The installation's settings on GitHub, when it was given all the account's repositories, for
+// the notice that suggests "Only select repositories" (views/mixins/all-repos-notice.pug).
+// Advice only: undefined for "selected", without an installation, and when GitHub fails or is
+// slow, which logs the status only.
+async function allReposNotice(githubApp, installationId) {
+  if (!installationId || typeof githubApp?.getRepositorySelection !== "function") return undefined;
+  try {
+    const selection = await githubApp.getRepositorySelection(installationId, {
+      signal: AbortSignal.timeout(SELECTION_TIMEOUT_MS),
+    });
+    return selection === "all"
+      ? { settingsUrl: installationSettingsUrl(installationId) }
+      : undefined;
+  } catch (err) {
+    console.error(`Installation lookup failed: ${err.status || "no response"}`);
+    return undefined;
+  }
+}
+
 // Connecting the blog: install the GitHub App, pick the one repo notes are committed to, then
 // the folder inside it they go to
 function createSetupRouter({ config, settings, githubApp }) {
@@ -60,12 +87,22 @@ function createSetupRouter({ config, settings, githubApp }) {
           cancelLabel: "Cancel and sign out",
         });
       }
-      const repos = await githubApp.listRepos(current.installationId);
+      const [{ repos, capped }, allRepos] = await Promise.all([
+        githubApp.listRepos(current.installationId),
+        allReposNotice(githubApp, current.installationId),
+      ]);
       if (repos.length === 1) {
         await settings.saveRepo(req.user.id, repos[0]);
         return res.redirect("/setup/content");
       }
-      res.render("setup", { pageTitle: "Choose your blog", repos, installUrl });
+      res.render("setup", {
+        pageTitle: "Choose your blog",
+        repos,
+        capped,
+        maxRepos: MAX_REPOS.toLocaleString("en"),
+        installUrl,
+        allRepos,
+      });
     } catch (err) {
       next(err);
     }
@@ -98,7 +135,7 @@ function createSetupRouter({ config, settings, githubApp }) {
     try {
       const current = await settings.get(req.user.id);
       if (!current?.installationId) return res.redirect("/setup");
-      const repos = await githubApp.listRepos(current.installationId);
+      const { repos } = await githubApp.listRepos(current.installationId);
       const repo = repos.find((r) => String(r.id) === req.body.repo_id);
       if (!repo) return res.redirect("/setup");
       await settings.saveRepo(req.user.id, repo);
@@ -224,4 +261,4 @@ function createSetupRouter({ config, settings, githubApp }) {
   return router;
 }
 
-module.exports = { createSetupRouter };
+module.exports = { createSetupRouter, allReposNotice };

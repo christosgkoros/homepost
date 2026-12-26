@@ -34,12 +34,12 @@ Finally fixed the squeaky gate. Two screws and a bit of oil.
 
 ## What it can access
 
-| Service      | Access                                                                                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub       | One repository, the one you install the App on, and only its file contents (read and write).                                             |
-| Mastodon     | Post statuses and upload their photos (`write:statuses`, `write:media`). When you connect, it reads your account name to show which one. |
-| Bluesky      | Create posts and upload the photos in them, nothing else.                                                                                |
-| AI, optional | Title and tag suggestions go through your own OpenRouter account, which you connect if you want them.                                    |
+| Service      | Access                                                                                                                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub       | Writes only to the repository you choose, and only its file contents (read and write). Choosing "Only select repositories" when you install the App keeps it from reaching your other repositories at all. |
+| Mastodon     | Post statuses and upload their photos (`write:statuses`, `write:media`). When you connect, it reads your account name to show which one.                                                                   |
+| Bluesky      | Create posts and upload the photos in them, nothing else.                                                                                                                                                  |
+| AI, optional | Title and tag suggestions go through your own OpenRouter account, which you connect if you want them.                                                                                                      |
 
 Tokens are stored encrypted. [`SECURITY.md`](SECURITY.md) says what is stored, how it is protected and how to report a vulnerability.
 

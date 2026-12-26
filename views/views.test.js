@@ -293,8 +293,9 @@ describe("landing", () => {
     expect(panel).toContain(
       "<strong>Bluesky:</strong> create posts and upload the photos in them, nothing else.",
     );
+    expect(panel).toContain("<strong>GitHub:</strong> it writes only to the repository you choose");
     expect(panel).toContain(
-      "<strong>GitHub:</strong> one repository, the one you install the App on",
+      "Choosing Only select repositories when you install the App keeps it from reaching your other repositories at all.",
     );
     expect(panel).toContain("<strong>AI, optional:</strong> title and tag suggestions");
     expect(page).toContain(

@@ -1,6 +1,7 @@
 extends layout
 include mixins/content-dir
 include mixins/callback-notice
+include mixins/all-repos-notice
 
 block content
   form.composer(action="/settings" method="POST")
@@ -11,6 +12,9 @@ block content
 
     if callbackMismatch
       +callbackNotice(callbackMismatch)
+
+    if allRepos
+      +allReposNotice(allRepos)
 
     if errors
       .alert(role="alert")

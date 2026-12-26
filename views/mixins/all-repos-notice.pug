@@ -1,0 +1,7 @@
+//- The GitHub App was given all repositories (routes/setup.js allReposNotice). Advice only:
+//- Homepost writes to the chosen repository either way.
+mixin allReposNotice(notice)
+  p.muted#all-repos(role="note")
+    | Homepost only needs your blog's repository. It writes to that one only, but you gave the App all of your repositories: in the#{" "}
+    a(href=notice.settingsUrl rel="noopener noreferrer" target="_blank") installation's settings on GitHub
+    | , choose Only select repositories and pick your blog, so the App can't reach the others at all.

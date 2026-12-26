@@ -28,6 +28,7 @@ const {
 const config = require("../config");
 const { limiters } = require("../util/rateLimit");
 const { installUrl, READ_TIMEOUT_MS } = require("../util/githubApp");
+const { allReposNotice } = require("./setup");
 const { checkPosts, requiredKeys, missingKeys, TYPE_NAMES } = require("../util/postCheck");
 const { openRouterStatus, BLOG_DESCRIPTION_MAX } = require("./openrouter");
 const { blueskySessions, blueskyOffered, loopbackAddressHint } = require("./bluesky");
@@ -502,7 +503,12 @@ async function renderSettings(req, res, values, extra = {}) {
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   const defaults = defaultsFor(values.generator);
   const drafts = supportsDrafts(values.generator, values.siteSkipsDrafts);
+  const [publicDrafts, allRepos] = await Promise.all([
+    draftsArePublic(req, drafts),
+    allReposNotice(req.app.locals.githubApp, req.publishing.installationId),
+  ]);
   res.render("settings", {
+    allRepos,
     pageTitle: "Settings",
     values: { ...values, contentDir },
     generators: GENERATORS,
@@ -513,7 +519,7 @@ async function renderSettings(req, res, values, extra = {}) {
     tagsKeys: TAGS_KEYS,
     descriptionKeys: DESCRIPTION_KEYS,
     drafts,
-    publicDrafts: await draftsArePublic(req, drafts),
+    publicDrafts,
     // Found at setup (util/siteDetection.js hexoDeploys); shown while Hexo is picked
     hexoDeploys: values.generator === "hexo" && req.publishing.hexoDeploys === true,
     defaultImageDir: defaults.imageDir,
