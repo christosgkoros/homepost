@@ -269,13 +269,22 @@ function landingIfSignedOut(req, res, next) {
   });
 }
 
+// What the public privacy and terms pages share: the links and the contact address (CONTACT_EMAIL,
+// or the repository's issues while it is empty)
+const policyPageLocals = () => ({
+  sourceUrl: REPO_URL,
+  securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
+  contactEmail: config.contact_email,
+});
+
 // The public privacy page, the same signed in or out
 router.get("/privacy", limiters.pages, (req, res) => {
-  res.render("privacy", {
-    pageTitle: "Privacy",
-    sourceUrl: REPO_URL,
-    securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
-  });
+  res.render("privacy", { pageTitle: "Privacy", ...policyPageLocals() });
+});
+
+// The public terms of use, the same signed in or out
+router.get("/terms", limiters.pages, (req, res) => {
+  res.render("terms", { pageTitle: "Terms of use", ...policyPageLocals() });
 });
 
 /* GET home page. */

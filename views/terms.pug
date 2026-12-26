@@ -1,0 +1,49 @@
+extends layout
+
+//- The public terms of use at /terms (routes/index.js). A draft: a qualified person reviews it
+//- before the first release (#167). Change the date below by hand with every change.
+
+block content
+  .landing.privacy
+    h1 Terms of use
+    p.landing-note Last updated: 26 December 2026
+
+    p These terms say what Homepost is, what you may use it for and what happens if someone breaks them. By using Homepost you agree to them.
+
+    section.landing-section
+      h2 What Homepost is
+      p Homepost is a free service that publishes the notes you write to your own blog's GitHub repository and, if you choose, shares them on Mastodon and Bluesky. It comes with no warranty: it is provided as it is, it may have bugs or be unavailable, and it may change or stop at any time. Keep your own copies of what matters to you; your notes live in your repository, not in Homepost.
+
+    section.landing-section
+      h2 What you may not use it for
+      p Don't use Homepost to publish or share:
+      ul.landing-list
+        li spam, or posts sent in bulk or automatically to many people who didn't ask for them;
+        li harassment, threats or hate directed at anyone;
+        li content that is illegal where you or the people who see it are;
+        li posts that pretend to be someone else;
+        li malware, or links meant to trick people into harming their devices or accounts.
+      p And only connect repositories and accounts that are yours, or that you are allowed to post to. Don't use Homepost to post to anyone else's.
+
+    section.landing-section
+      h2 What you publish is yours
+      p You are responsible for everything you publish through Homepost to your blog and to your accounts, and for following the rules of GitHub, your Mastodon server and Bluesky. Homepost doesn't check or keep your notes; it sends them where you tell it to.
+
+    section.landing-section
+      h2 Suspending and deleting accounts
+      p The operator may suspend or delete an account that breaks these terms, or that puts the service or other people at risk, without notice. You can delete your own account at any time on your #[a(href="/account") account page]; it removes everything Homepost stores about you, as the #[a(href="/privacy") privacy page] explains.
+
+    section.landing-section
+      h2 Reporting abuse
+      if contactEmail
+        p If you see Homepost being used against these terms, email #[a(href="mailto:" + contactEmail)= contactEmail] with a link to what was posted.
+      else
+        p If you see Homepost being used against these terms, open an #[a(href=sourceUrl + "/issues") issue on GitHub] with a link to what was posted.
+
+    section.landing-section
+      h2 Open source
+      p Homepost's code is open source under the GNU Affero General Public License v3.0 (AGPL-3.0). You can read, run and change it from #[a(href=sourceUrl) its repository on GitHub]. To report a vulnerability, follow #[a(href=securityUrl) SECURITY.md] instead of opening a public issue.
+
+    section.landing-section
+      h2 Changes
+      p These terms may change as the service does. Every change to this page is in the #[a(href=sourceUrl + "/commits/main/views/terms.pug") history of its file] on GitHub.

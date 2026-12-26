@@ -8,6 +8,13 @@ test("the privacy page", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
+test("the terms page", async ({ page }) => {
+  await page.goto("/terms");
+  await expect(page.getByRole("heading", { level: 1, name: "Terms of use" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Terms", exact: true })).toBeVisible();
+  await expectAccessible(page);
+});
+
 // Chromium logs the 404 status itself as a console error, which the fixture would fail on, so
 // this test uses the plain page and fails on CSP violations and page errors only
 base.test("the error page", async ({ page }) => {
