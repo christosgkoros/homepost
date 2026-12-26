@@ -185,3 +185,5 @@ Running Homepost as a service for other people (as [homepost.site](https://homep
 4. Run it with `NODE_ENV=production`: it then never generates secrets, reads the data folder or loads the embedded Postgres, and listens on every interface.
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`; it sets `NODE_ENV=production` and exposes port 3000 (`PORT` overrides it). Homepost itself runs on Cloud Run from that image, with the variables above as Cloud Run environment variables and secrets. A `v*` tag deploys it through the [`Release`](../.github/workflows/release.yml) workflow, which also attests the image's build provenance ([`SECURITY.md`](../SECURITY.md#build-provenance)).
+
+Looking users up, suspending someone, ending their sessions and deleting their data on request are done by hand with SQL: see the [operations runbook](operations.md).
