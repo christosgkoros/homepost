@@ -1,14 +1,15 @@
 extends layout
 
 //- The public privacy page at /privacy (routes/index.js). Each line follows the code: the tables in
-//- migrations/ and db/, the session cookie in auth/session.js, the logging in app.js and routes/,
-//- and the deletion in routes/account.js and db/account.js. Update it when they change, and
-//- change the date below by hand.
+//- migrations/ and db/, the session cookie in auth/session.js, the installation tokens in
+//- util/githubApp.js, the logging in util/requestLog.js, app.js and routes/, and the deletion in
+//- routes/account.js and db/account.js. Update it when they change, and change the date below by
+//- hand.
 
 block content
   .landing.privacy
     h1 Privacy
-    p.landing-note Last updated: 24 December 2026
+    p.landing-note Last updated: 26 December 2026
 
     p Homepost keeps as little about you as it can to post your notes. This page says what that is, who else sees it and how to delete it.
 
@@ -49,7 +50,7 @@ block content
           |  A note's text, title and tags go straight to your repository as a commit (and, when you share it, to the networks you pick). Homepost doesn't keep a copy. Drafts are committed to your repository too.
         li
           strong GitHub tokens.
-          |  Each publish asks GitHub for a short-lived token for your one repository and uses it for that commit only. When you pick the folder for your notes, a short-lived read-only token lists the files at the top of your repository and reads _config.yml, Gemfile or an older Hugo config.* there, if they exist, to guess whether the site uses Hugo or Jekyll. Nothing it reads is kept, apart from the settings you then save.
+          |  To publish, Homepost asks GitHub for a token that can only write files (#[code contents: write]) in your one repository. GitHub expires it after an hour. Homepost keeps it in the server's memory, for that installation and repository, and reuses it for later publishes until 5 minutes before it expires. It is never written to the database or the logs, and it is gone when the server restarts. When you pick the folder for your notes, a short-lived read-only token lists the files at the top of your repository and reads _config.yml, Gemfile or an older Hugo config.* there, if they exist, to guess whether the site uses Hugo or Jekyll. Nothing it reads is kept, apart from the settings you then save.
 
     section.landing-section
       h2 How secrets are protected
@@ -83,11 +84,19 @@ block content
 
     section.landing-section
       h2 Logs
-      p The server logs a line for each request (the method, the address on Homepost, the status and the time it took) and short error messages, such as a failed post to a network. Logs never include tokens, keys or the text of your notes. One exception to know about: the address GitHub, Mastodon, Bluesky or OpenRouter sends you back to after signing in or connecting carries a one-time code, so that code is in the request line. It can't be used again once it has been exchanged.
+      p There are two kinds of logs:
+      ul.landing-list
+        li
+          strong Homepost's own log
+          |  has a line for each request (the method, the path on Homepost without the query string after the #[code ?], the status and the time it took) and short error messages, such as a failed post to a network. It never includes tokens, keys, the text of your notes, your IP address or your browser's user agent.
+        li
+          strong Google Cloud's request log
+          |  (kept by Cloud Run, not by Homepost) records the address each request came from, the full URL, your browser's user agent and the status. The address GitHub, Mastodon, Bluesky or OpenRouter sends you back to after signing in or connecting carries a one-time code, so that code is in this log. It can't be used again once it has been exchanged.
+      p Both are kept for 30 days in the default log bucket of Homepost's Google Cloud project, which only the operator can read, and then deleted.
 
     section.landing-section
       h2 Deleting your data
-      p The delete action on your #[a(href="/account") account page] removes everything Homepost stores about you: your account, settings, connections, keys and sessions. It revokes your Mastodon and Bluesky tokens first. Disconnecting a network on its own revokes its token where the network supports that: Mastodon and Bluesky do, but OpenRouter doesn't let apps revoke a key, so revoke it on OpenRouter as well. To remove the GitHub App from your repository, uninstall it in your GitHub settings.
+      p The delete action on your #[a(href="/account") account page] removes everything Homepost stores about you: your account, settings, connections, keys and sessions. It tries to revoke your Mastodon and Bluesky tokens first; if a server can't be reached, the deletion goes ahead and the tokens are deleted here anyway. Your OpenRouter key is deleted, but Homepost can't revoke it, so revoke it on OpenRouter too. Deletion can't reach the logs above, which are deleted after 30 days, or the database host's restore history, which keeps deleted data for a limited time so the database can be recovered after a failure. Disconnecting a network on its own revokes its token where the network supports that: Mastodon and Bluesky do, but OpenRouter doesn't let apps revoke a key, so revoke it on OpenRouter as well. To remove the GitHub App from your repository, uninstall it in your GitHub settings.
 
     section.landing-section
       h2 Contact

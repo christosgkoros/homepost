@@ -42,7 +42,7 @@ A copy of the database on its own exposes none of the tokens.
 ## GitHub
 
 - You sign in through a GitHub App. The token GitHub returns at sign-in is used once to read your profile and then dropped; it is never put in the session, the database or the logs ([`routes/auth.js`](routes/auth.js)).
-- **No GitHub token is stored.** To publish, the service signs a short-lived JWT with the App's private key and trades it for an installation token that is limited to the one repository you chose and to `contents: write` ([`util/githubApp.js`](util/githubApp.js)). GitHub expires these tokens after an hour; they are kept only in the server's memory until shortly before then.
+- **No GitHub token is stored.** To publish, the service signs a short-lived JWT with the App's private key and trades it for an installation token that is limited to the one repository you chose and to `contents: write` ([`util/githubApp.js`](util/githubApp.js)). GitHub expires these tokens after an hour. Each one is cached in the server's memory, per installation and repository, and reused for later publishes until 5 minutes before it expires; it is never written to the database or the logs, and it is gone when the server restarts.
 - The App's permissions are **contents read and write on the selected repository, and metadata read**. You choose which repository the App can see when you install it, and can remove it at any time at https://github.com/settings/installations.
 
 ## Mastodon
@@ -73,12 +73,29 @@ Mastodon instances and Bluesky servers (handles, DID documents, PDSes and author
 - redirects are refused, not followed
 - each request has a timeout (10 seconds) and the response body a size cap (1 MB)
 
+## Logs
+
+There are two kinds of logs, both kept for 30 days in the default log bucket of the hosting Google Cloud project, readable only by the operator, and then deleted:
+
+- **The app's own log** has one line per request: the method, the path **without the query string**, the status and the response time ([`util/requestLog.js`](util/requestLog.js), tested in [`util/requestLog.test.js`](util/requestLog.test.js)), plus short error messages, such as a failed post to a network. It has no IP address, user agent, referrer or cookies, and never tokens, keys or note text.
+- **The platform's request log** is written by Cloud Run, not by the app: the address the request came from, the full URL, the user agent and the status. OAuth callbacks carry a one-time code (and the OAuth state) in the URL, so those are in this log. A code can't be used again once it has been exchanged.
+
 ## Build provenance
 
-Not documented yet. How the deployed image is built from this repository and how you can check which commit is running will be described with the deployment work in #23. Until then, the site footer links the commit it was built from when that is known.
+A release tag `v*` triggers a Cloud Build build, set up in the hosting Google Cloud project rather than in this repository, of this repository's [`Dockerfile`](Dockerfile) at the tagged commit. It pushes the image to Artifact Registry, tagged with the commit SHA, and deploys it to Cloud Run. The site footer links the commit that's running, from `COMMIT_SHA` ([`util/version.js`](util/version.js), [`config.js`](config.js)). Signed provenance (build attestations) is still open in #23.
 
 ## Deleting your account
 
-Account deletion is tracked in #74 and isn't available yet. When it ships it will revoke your Mastodon token at the instance, revoke or delete your OpenRouter key, and delete your `users` row and your sessions; your settings, Mastodon connection, data keys and encrypted secrets are deleted with it (every one of those tables already references `users` with `ON DELETE CASCADE`, see [`migrations/`](migrations/)). The `mastodon_apps` rows aren't yours and stay. The service will never uninstall the GitHub App for you: you do that at https://github.com/settings/installations.
+The delete action on `/account` ([`routes/account.js`](routes/account.js), [`views/account-delete.pug`](views/account-delete.pug)) does this, in order:
 
-Until then you can disconnect Mastodon on `/settings` and uninstall the GitHub App yourself.
+1. **Revokes your Mastodon token** at your instance. This is best effort: if the instance can't be reached, the failure is logged and the deletion goes ahead ([`routes/mastodon.js`](routes/mastodon.js)).
+2. **Revokes your Bluesky session** at your authorization server, also best effort, and deletes the stored session and connection ([`util/bluesky/session.js`](util/bluesky/session.js)).
+3. **Leaves your OpenRouter key unrevoked.** OpenRouter's key-management API needs a provisioning key, so an app can't revoke the key it was given. The key is deleted here with your other secrets; revoke it yourself on OpenRouter.
+4. **Deletes your sessions and your `users` row** in one transaction ([`db/account.js`](db/account.js)). Your settings, Mastodon and Bluesky connections, pending Bluesky sign-ins, data key and encrypted secrets go with it: every one of those tables references `users` with `ON DELETE CASCADE` ([`migrations/`](migrations/), checked in [`db/account.test.js`](db/account.test.js)). The `mastodon_apps` rows aren't yours and stay.
+
+The service never uninstalls the GitHub App for you: you do that at https://github.com/settings/installations.
+
+What deletion can't reach:
+
+- **Logs** from before the deletion, which are deleted after 30 days (see [Logs](#logs)).
+- **The database host's point-in-time restore history**, which keeps deleted rows for a limited time so the database can be recovered after a failure. The window is confirmed in #244.
