@@ -147,6 +147,32 @@ async function blueskyTargets(req) {
   return social.blueskyTargets(req.user.id, { store: req.app.locals.blueskyStore, getSession });
 }
 
+// How long a page waits to learn whether the repo is public before showing no warning
+const VISIBILITY_TIMEOUT_MS = 3000;
+
+// Whether anyone can read this user's drafts on GitHub (the repo is public), for the warning next
+// to the draft options. Only asked where drafts are offered (drafts) and a repo is connected. A
+// failure or a slow answer shows no warning and blocks nothing; only the status is logged.
+async function draftsArePublic(req, drafts) {
+  const { installationId, repoId, repoFullName } = req.publishing;
+  if (!drafts || !repoId) return false;
+  try {
+    return await req.app.locals.githubApp.repoIsPublic(
+      { installationId, repoId, repoFullName },
+      { signal: AbortSignal.timeout(VISIBILITY_TIMEOUT_MS) },
+    );
+  } catch (err) {
+    console.error(`Repository visibility lookup failed: ${err.status || "no response"}`);
+    return false;
+  }
+}
+
+// Renders the composer, with the public drafts warning when it applies
+async function renderComposer(req, res, locals) {
+  res.locals.publicDrafts = await draftsArePublic(req, res.locals.drafts);
+  res.render("index", locals);
+}
+
 // Whether this note is a draft. The composer marks its form with draftChoice and sends draft=on
 // when the box is ticked; the box starts from the draft setting. A form without the mark, and
 // the composer before anything was sent, use the setting.
@@ -288,8 +314,8 @@ router.get("/terms", limiters.pages, (req, res) => {
 });
 
 /* GET home page. */
-router.get("/", limiters.pages, landingIfSignedOut, hasRepo, function (req, res) {
-  res.render("index", { title: "", note: "", tags: "", share: res.locals.networks });
+router.get("/", limiters.pages, landingIfSignedOut, hasRepo, async function (req, res) {
+  await renderComposer(req, res, { title: "", note: "", tags: "", share: res.locals.networks });
 });
 
 // Route to handle form submission
@@ -314,11 +340,11 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
   // Two buttons: Suggest (only with AI) fills the empty fields, anything else publishes what is
   // there. Title and tags are optional either way.
   if (data.note === "") {
-    res.render("index", data);
+    await renderComposer(req, res, data);
   } else if (req.body.action === "suggest") {
     // Without JavaScript: the page is rendered again, so chosen photos are lost (photosLost)
     const { data: filled, error, suggested } = await suggestTitleAndTags(req, res, data);
-    res.render("index", error ? { ...data, error } : { ...filled, suggested });
+    await renderComposer(req, res, error ? { ...data, error } : { ...filled, suggested });
   } else {
     const { installationId, repoId, repoFullName } = req.publishing;
     const draft = res.locals.draft;
@@ -328,7 +354,7 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
     const { requiredKeys } = req.publishing;
     const missing = missingKeys(requiredKeys, settings, { ...data, draft });
     if (missing.length) {
-      return res.render("index", {
+      return renderComposer(req, res, {
         ...data,
         missingKeys: { source: requiredKeys.source, missing },
       });
@@ -350,7 +376,10 @@ router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, asy
       );
     } catch (error) {
       if (!(error instanceof publishNote.ImageError)) console.error(error);
-      return res.render("index", { ...data, error: `Could not publish note: ${error.message}` });
+      return renderComposer(req, res, {
+        ...data,
+        error: `Could not publish note: ${error.message}`,
+      });
     }
     await recordUse("the blog repo", () => req.app.locals.settings.markRepoUsed(req.user.id));
     // Drafts aren't on the site yet, so they get no link and aren't shared anywhere
@@ -470,6 +499,7 @@ async function renderSettings(req, res, values, extra = {}) {
   const openrouterOutcome = req.query.openrouter;
   const contentDir = values.contentDir ?? suggestedContentDir(req.publishing.contentDir);
   const defaults = defaultsFor(values.generator);
+  const drafts = supportsDrafts(values.generator, values.siteSkipsDrafts);
   res.render("settings", {
     pageTitle: "Settings",
     values: { ...values, contentDir },
@@ -480,7 +510,8 @@ async function renderSettings(req, res, values, extra = {}) {
     dateKeys: DATE_KEYS,
     tagsKeys: TAGS_KEYS,
     descriptionKeys: DESCRIPTION_KEYS,
-    drafts: supportsDrafts(values.generator, values.siteSkipsDrafts),
+    drafts,
+    publicDrafts: await draftsArePublic(req, drafts),
     // Found at setup (util/siteDetection.js hexoDeploys); shown while Hexo is picked
     hexoDeploys: values.generator === "hexo" && req.publishing.hexoDeploys === true,
     defaultImageDir: defaults.imageDir,

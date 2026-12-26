@@ -97,6 +97,82 @@ describe("createGitHubApp", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  describe("repoIsPublic", () => {
+    // GitHub answering GET /repos/mona/blog with repo, or with status when it is a number
+    function repoApi(repo) {
+      return vi.fn(async (url) => {
+        if (url.endsWith("/access_tokens")) {
+          return Response.json({
+            token: "ghs_write",
+            expires_at: new Date(Date.now() + 3600_000).toISOString(),
+          });
+        }
+        if (url === "https://api.github.com/repos/mona/blog") {
+          return typeof repo === "number"
+            ? new Response("secret body", { status: repo })
+            : Response.json(repo);
+        }
+        return new Response("nope", { status: 404 });
+      });
+    }
+    const target = { installationId: "99", repoId: "7", repoFullName: "mona/blog" };
+
+    it("reads the repo with its cached token and says a public repo is public", async () => {
+      const fetch = repoApi({ id: 7, private: false, visibility: "public" });
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+
+      expect(await app.repoIsPublic(target)).toBe(true);
+      const [url, options] = fetch.mock.calls[1];
+      expect(url).toBe("https://api.github.com/repos/mona/blog");
+      expect(options.headers.Authorization).toBe("Bearer ghs_write");
+      expect(options.redirect).toBe("error");
+    });
+
+    it("says private and internal repos aren't public", async () => {
+      const privateApp = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: repoApi({ private: true, visibility: "private" }),
+      });
+      expect(await privateApp.repoIsPublic(target)).toBe(false);
+      const internalApp = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: repoApi({ private: true, visibility: "internal" }),
+      });
+      expect(await internalApp.repoIsPublic(target)).toBe(false);
+      const unclear = createGitHubApp({ appId: 1, privateKey, fetch: repoApi({}) });
+      expect(await unclear.repoIsPublic(target)).toBe(false);
+    });
+
+    it("remembers the answer for ten minutes", async () => {
+      let clock = Date.now();
+      const now = () => clock;
+      const fetch = repoApi({ private: false, visibility: "public" });
+      const app = createGitHubApp({ appId: 1, privateKey, fetch, now });
+
+      await app.repoIsPublic(target);
+      clock += 9 * 60 * 1000;
+      await app.repoIsPublic(target);
+      const repoCalls = () => fetch.mock.calls.filter(([url]) => url.endsWith("/mona/blog"));
+      expect(repoCalls()).toHaveLength(1);
+      clock += 2 * 60 * 1000;
+      await app.repoIsPublic(target);
+      expect(repoCalls()).toHaveLength(2);
+    });
+
+    it("fails with the status only and remembers nothing", async () => {
+      const fetch = repoApi(500);
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+
+      const error = await app.repoIsPublic(target).catch((err) => err);
+      expect(error.status).toBe(500);
+      expect(error.message).not.toContain("secret body");
+      await app.repoIsPublic(target).catch(() => {});
+      expect(fetch.mock.calls.filter(([url]) => url.endsWith("/mona/blog"))).toHaveLength(2);
+    });
+  });
+
   it("lists the installation's repos and reads its account", async () => {
     const fetch = mockGitHub({ now: Date.now });
     const app = createGitHubApp({ appId: 1, privateKey, fetch });

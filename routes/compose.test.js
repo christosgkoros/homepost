@@ -41,6 +41,7 @@ function buildApp() {
   app.set("view engine", "pug");
   app.locals.settings = settings;
   app.locals.mastodonStore = { getConnection: async () => null };
+  app.locals.githubApp = { repoIsPublic: async () => false };
   // Generous, so it never bites; the app's real limits are in util/rateLimit.js
   app.use(rateLimit({ windowMs: 60_000, limit: 10_000 }));
   app.use(express.urlencoded({ extended: false }));
@@ -191,6 +192,76 @@ describe("keys the site needs", () => {
     const { res, commit } = await publish({ note: "Hi", title: "", tags: "" });
     expect(res.text).toContain("<h1>Published</h1>");
     expect(commit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the public drafts warning in the composer", () => {
+  const WARNING = "Your repository is public, so anyone can read drafts on GitHub";
+
+  // The composer with repoIsPublic answering through isPublic
+  function composer(isPublic) {
+    const app = buildApp();
+    const repoIsPublic = vi.fn(isPublic);
+    app.locals.githubApp = { repoToken: async () => "ghs_token", repoIsPublic };
+    return { app, repoIsPublic };
+  }
+
+  it("warns next to Save as draft when the repo is public", async () => {
+    const { app, repoIsPublic } = composer(async () => true);
+    const res = await request(app).get("/");
+    expect(res.text).toContain(WARNING);
+    expect(res.text.indexOf(WARNING)).toBeGreaterThan(res.text.indexOf("Save as draft"));
+    expect(repoIsPublic).toHaveBeenCalledWith(
+      { installationId: "1", repoId: "2", repoFullName: "mona/blog" },
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it("shows nothing when the repo is private", async () => {
+    const { app } = composer(async () => false);
+    const res = await request(app).get("/");
+    expect(res.text).toContain("Save as draft");
+    expect(res.text).not.toContain(WARNING);
+  });
+
+  it("shows nothing and still works when the visibility can't be read", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { app } = composer(async () =>
+      Promise.reject(Object.assign(new Error("x"), { status: 503 })),
+    );
+    const res = await request(app).get("/");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Save as draft");
+    expect(res.text).not.toContain(WARNING);
+    expect(error).toHaveBeenCalledWith("Repository visibility lookup failed: 503");
+  });
+
+  it("keeps the warning on a re-render", async () => {
+    const { app } = composer(async () => true);
+    const res = await request(app).post("/").type("form").send({ note: "", action: "publish" });
+    expect(res.text).toContain(WARNING);
+  });
+
+  it("publishes a draft without asking for the visibility, even when it can't be read", async () => {
+    const github = require("../util/github");
+    const commit = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const { app, repoIsPublic } = composer(async () => Promise.reject(new Error("down")));
+    const res = await request(app)
+      .post("/")
+      .type("form")
+      .send({ action: "publish", note: "Hi", draftChoice: "1", draft: "on" });
+    expect(res.text).toContain("Saved as a draft");
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(repoIsPublic).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask where drafts aren't offered", async () => {
+    row = { ...row, generator: "eleventy" };
+    const { app, repoIsPublic } = composer(async () => true);
+    const res = await request(app).get("/");
+    expect(res.text).not.toContain("Save as draft");
+    expect(res.text).not.toContain(WARNING);
+    expect(repoIsPublic).not.toHaveBeenCalled();
   });
 });
 

@@ -47,7 +47,7 @@ block content
       ul.landing-list
         li
           strong Your notes.
-          |  A note's text, title and tags go straight to your repository as a commit (and, when you share it, to the networks you pick). Homepost doesn't keep a copy. Drafts are committed to your repository too.
+          |  A note's text, title and tags go straight to your repository as a commit (and, when you share it, to the networks you pick). Homepost doesn't keep a copy. Drafts are committed to your repository too: when the repository is public, anyone can read them on GitHub, and they stay in its history even after they are deleted or published.
         li
           strong GitHub tokens.
           |  To publish, Homepost asks GitHub for a token that can only write files (#[code contents: write]) in your one repository. GitHub expires it after an hour. Homepost keeps it in the server's memory, for that installation and repository, and reuses it for later publishes until 5 minutes before it expires. It is never written to the database or the logs, and it is gone when the server restarts. When you pick the folder for your notes, a short-lived read-only token lists the files at the top of your repository and reads _config.yml, Gemfile or an older Hugo config.* there, if they exist, to guess whether the site uses Hugo or Jekyll. Nothing it reads is kept, apart from the settings you then save.

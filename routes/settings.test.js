@@ -27,7 +27,8 @@ let mastodonRow;
 const realGitHubApp = app.locals.githubApp;
 
 beforeEach(() => {
-  app.locals.githubApp = {}; //the settings page makes no GitHub calls
+  //the settings page only asks whether the repo is public (for the drafts warning)
+  app.locals.githubApp = { repoIsPublic: async () => false };
   settingsRow = {
     installation_id: "7",
     repo_id: "8",
@@ -99,6 +100,52 @@ const VALID = {
   branch: "live",
   draft: "on",
 };
+
+describe("the public drafts warning on /settings", () => {
+  const WARNING = "Your repository is public, so anyone can read drafts on GitHub";
+
+  it("warns next to the drafts default when the repo is public", async () => {
+    const repoIsPublic = vi.fn(async () => true);
+    app.locals.githubApp = { repoIsPublic };
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(WARNING);
+    expect(res.text.indexOf(WARNING)).toBeGreaterThan(
+      res.text.indexOf("Save new content as drafts by default"),
+    );
+    expect(repoIsPublic).toHaveBeenCalledWith(
+      { installationId: "7", repoId: "8", repoFullName: "mona/blog" },
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it("shows nothing when the repo is private", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain("Save new content as drafts by default");
+    expect(res.text).not.toContain(WARNING);
+  });
+
+  it("shows nothing and still saves when the visibility can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    app.locals.githubApp = { repoIsPublic: async () => Promise.reject(new Error("down")) };
+    const page = await request(signedIn()).get("/settings");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("Save new content as drafts by default");
+    expect(page.text).not.toContain(WARNING);
+    const res = await save(VALID);
+    expect(res.status).toBe(302);
+    expect(updates).toHaveLength(1);
+  });
+
+  it("doesn't ask while the repo is disconnected", async () => {
+    settingsRow = { ...settingsRow, repo_id: null };
+    const repoIsPublic = vi.fn(async () => true);
+    app.locals.githubApp = { repoIsPublic };
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).not.toContain(WARNING);
+    expect(repoIsPublic).not.toHaveBeenCalled();
+  });
+});
 
 async function save(fields) {
   const agent = signedIn();

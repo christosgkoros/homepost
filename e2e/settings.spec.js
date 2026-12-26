@@ -13,6 +13,19 @@ test("saving the settings says so", async ({ page }) => {
   await expect(page.locator("#branch")).toHaveValue("live");
 });
 
+test("a public repo gets the drafts warning in the composer and on /settings", async ({ page }) => {
+  const warning =
+    "Your repository is public, so anyone can read drafts on GitHub, and they stay in its history.";
+  await page.goto("/__e2e/sign-in");
+  await expect(page.getByText("Save as draft")).toBeVisible();
+  await expect(page.locator("[data-public-drafts]")).toHaveText(warning);
+
+  await page.goto("/settings");
+  await expect(page.getByText("Save new content as drafts by default")).toBeVisible();
+  await expect(page.locator("[data-public-drafts]")).toHaveText(warning);
+  await expectAccessible(page);
+});
+
 test("checking against my posts lists the keys Homepost won't write", async ({ page }) => {
   await page.goto("/__e2e/sign-in?next=/settings");
   await page.getByRole("button", { name: "Check against my posts" }).click();
