@@ -365,7 +365,7 @@ describe("generator defaults", () => {
   it("lists Jekyll's layouts without Page bundle, with its default marked", () => {
     const jekyll = p.pathLayouts("_posts", date, "jekyll");
     expect(jekyll.map((l) => l.label)).toEqual(["By date", "Flat", "Date-prefixed (default)"]);
-    expect(jekyll[2].example).toBe("_posts/2026-01-05-my-note.md");
+    expect(jekyll[2].example).toBe("_posts/2026-01-05-my-post.md");
     expect(p.pathLayouts("content", date).map((l) => l.label)).toEqual([
       "By date (default)",
       "Flat",
@@ -542,10 +542,10 @@ describe("notePath", () => {
 
   it("lists every preset with an example path", () => {
     expect(p.pathLayouts("blog", date).map((layout) => layout.example)).toEqual([
-      "blog/2026/01/05/my-note.md",
-      "blog/my-note.md",
-      "blog/my-note/index.md",
-      "blog/2026-01-05-my-note.md",
+      "blog/2026/01/05/my-post.md",
+      "blog/my-post.md",
+      "blog/my-post/index.md",
+      "blog/2026-01-05-my-post.md",
     ]);
     expect(p.PATH_PRESETS[0].template).toBe(p.DEFAULT_PATH_TEMPLATE);
   });

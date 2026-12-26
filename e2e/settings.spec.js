@@ -22,7 +22,9 @@ test("checking against my posts lists the keys Homepost won't write", async ({ p
   await expect(result).toContainText("slug: Add it as extra front matter");
   // The keys are saved for publishing, with a way to clear them
   const saved = page.locator("[data-required-keys]");
-  await expect(saved).toContainText("Notes must have these keys, which every checked post has:");
+  await expect(saved).toContainText(
+    "Everything you publish must have these keys, which every checked post has:",
+  );
   await expect(saved).toContainText("title, date, slug.");
   await expect(saved.getByRole("button", { name: "My site doesn't need these" })).toBeVisible();
   await expectAccessible(page);

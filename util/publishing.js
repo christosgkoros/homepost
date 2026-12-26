@@ -211,15 +211,15 @@ function notePath(contentDir, pathTemplate, date, title, note = "") {
   return `${contentDir}/${fillTemplate(template, date, title, note)}`;
 }
 
-// The presets the generator can use, its default marked, each with the path a note titled
-// "My note" would get today
+// The presets the generator can use, its default marked, each with the path a post titled
+// "My post" would get today (shown on /settings, which says "post", not "note")
 function pathLayouts(contentDir, date = new Date(), generator = "hugo") {
   const { pathTemplate } = defaultsFor(generator);
   return PATH_PRESETS.filter((p) => offersPageBundle(generator) || !isPageBundle(p.template)).map(
     (preset) => ({
       ...preset,
       label: preset.template === pathTemplate ? `${preset.label} (default)` : preset.label,
-      example: notePath(contentDir, preset.template, date, "My note"),
+      example: notePath(contentDir, preset.template, date, "My post"),
     }),
   );
 }
@@ -304,7 +304,7 @@ function urlTemplateError(template) {
   try {
     url = new URL(postUrl(template, new Date(2026, 0, 5), "A note"));
   } catch {
-    return "The post URL template must be a full URL, such as https://example.com/notes/{slug}/";
+    return "The post URL template must be a full URL, such as https://example.com/posts/{slug}/";
   }
   if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
     return "The post URL template must be an https URL.";

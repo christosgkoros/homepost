@@ -7,7 +7,7 @@ block content
     input(type="hidden" name="_csrf" value=csrfToken)
     .composer-head
       h1 Settings
-      p.muted Where notes go in your site and how they link back.
+      p.muted Where your content goes in your site and how it links back.
 
     if callbackMismatch
       +callbackNotice(callbackMismatch)
@@ -37,7 +37,7 @@ block content
         span Saving with a different site fills in its defaults for the fields you haven't changed.
       if jekyll
         .field-meta
-          span Most Jekyll themes show an untitled note's file name as its title, so give notes a title.
+          span Most Jekyll themes show an untitled post's file name as its title, so give your posts a title.
       if values.generator === 'other'
         .field-meta#other-sites
           span
@@ -47,7 +47,7 @@ block content
             | .
       if eleventy
         .field-meta
-          span Notes appear in the blog list only if their folder adds your site's posts tag, as the Eleventy base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as notes.11tydata.js, in the content folder.
+          span Posts appear in the blog list only if their folder adds your site's posts tag, as the Eleventy base blog's content/blog/blog.11tydata.js does. A custom site may need a directory data file, such as posts.11tydata.js, in the content folder.
       if zola
         .field-meta
           span Zola builds pages only in a section, so the content folder needs an _index.md section file. Tags go under [taxonomies], and only if your config defines a tags taxonomy; other keys go under [extra].
@@ -55,13 +55,13 @@ block content
         .field-meta#astro-notes
           span Astro checks every post against src/content.config.ts, and its build fails when a post misses a key the schema requires. "Check against my posts", below, catches required keys.
         .field-meta
-          span An untitled note gets no title, which the blog template requires, so the check will stop untitled notes until you decide otherwise.
+          span An untitled post gets no title, which the blog template requires, so the check will stop untitled posts until you decide otherwise.
         if values.imageKey
           .field-meta
             if values.pathTemplate.endsWith('/index.md')
-              span A note's first photo goes into #{values.imageKey}, next to index.md.
+              span The first photo of each post goes into #{values.imageKey}, next to index.md.
             else
-              span Photos are only linked in the body. Choose Page bundle to fill #{values.imageKey} with a note's first photo.
+              span Photos are only linked in the body. Choose Page bundle to fill #{values.imageKey} with the first photo of each post.
       //- Found at setup in the site's _config.yml (util/siteDetection.js hexoDeploysWithGit)
       if hexoDeploys
         .alert(role="alert")
@@ -143,19 +143,19 @@ block content
         each key in descriptionKeys
           option(value=key selected=values.descriptionKey === key)= key
       .field-meta
-        span Taken from the note's first sentence, as plain text, for sites that need one, such as an Astro blog.
+        span Taken from the first sentence of each post, as plain text, for sites that need one, such as an Astro blog.
 
     .field
       label(for="extra_front_matter") Extra front matter
         span.optional optional
       textarea#extra_front_matter(name="extra_front_matter" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="layout: post")= values.extraFrontMatterText
       .field-meta
-        span One key: value per line, added to every note, such as layout: post or categories: [notes]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, the date, tags and description keys, draft and published are written by Homepost.
+        span One key: value per line, added to every post, such as layout: post or categories: [journal]. true and false are booleans and [a, b] is a list. Up to 20 keys; title, the date, tags and description keys, draft and published are written by Homepost.
 
     .field
       label(for="url_template") Post URL
         span.optional optional
-      input#url_template(type="text" name="url_template" value=values.urlTemplate inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://example.com/notes/{yyyy}/{mm}/{dd}/{slug}/")
+      input#url_template(type="text" name="url_template" value=values.urlTemplate inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://example.com/posts/{yyyy}/{mm}/{dd}/{slug}/")
       .field-meta
         span Use {yyyy}, {mm}, {dd} and {slug}. Used on the success page and in Mastodon posts; leave empty for no link.
 
@@ -181,26 +181,26 @@ block content
       .field
         label.choice
           input(type="checkbox" name="draft" checked=values.draft)
-          |  Save new notes as drafts by default
+          |  Save new content as drafts by default
 
     .composer-actions
       button.button.button-primary(type="submit") Save settings
-      a.button(href="/") Back to notes
+      a.button(href="/") Back to the composer
 
   //- routes/index.js /settings/check-posts, util/postCheck.js
   section.composer#post-check(aria-labelledby="post-check-title")
     .composer-head
       h2#post-check-title Check against my posts
-      p.muted Reads your site's content schema (Astro's src/content.config.ts) on the publishing branch, or else the front matter key names of up to 5 posts in your content folder, and compares them with what Homepost writes with your saved settings. Only the names of the keys your site needs are kept, and Homepost won't publish a note without them.
+      p.muted Reads your site's content schema (Astro's src/content.config.ts) on the publishing branch, or else the front matter key names of up to 5 posts in your content folder, and compares them with what Homepost writes with your saved settings. Only the names of the keys your site needs are kept, and Homepost won't publish anything without them.
     if keysCleared
-      p.muted(role="status") Cleared. Notes are published without checking for these keys.
+      p.muted(role="status") Cleared. Your content is published without checking for these keys.
     if requiredKeys
       div(data-required-keys)
         p
           if requiredKeys.source === 'schema'
-            | Notes must have these keys, from your site's schema:
+            | Everything you publish must have these keys, from your site's schema:
           else
-            | Notes must have these keys, which every checked post has:
+            | Everything you publish must have these keys, which every checked post has:
           |
           |
           each item, i in requiredKeys.keys
@@ -341,7 +341,7 @@ block content
             span.optional optional
           textarea#blog_description(name="blog_description" maxlength=blogDescriptionMax rows="3" placeholder="gardening and bees")= openrouter.blogDescription
           .field-meta
-            span Up to #{blogDescriptionMax} characters. Sent with your note to help the model suggest a title and tags.
+            span Up to #{blogDescriptionMax} characters. Sent with your text to help the model suggest a title and tags.
         .composer-actions
           button.button.button-primary(type="submit") Save AI settings
       form(action="/settings/openrouter/disconnect" method="POST")
@@ -361,7 +361,7 @@ block content
   section.composer#mastodon(aria-labelledby="mastodon-title")
     .composer-head
       h2#mastodon-title Mastodon
-      p.muted Share each published note from your Mastodon account. Only permission to post statuses and upload their photos is asked for.
+      p.muted Share everything you publish from your Mastodon account. Only permission to post statuses and upload their photos is asked for.
 
     if mastodonError
       .alert(role="alert")= mastodonError
@@ -377,7 +377,7 @@ block content
           | Connected on#{" "}
           strong= new URL(mastodonConnection.instance).host
       if mastodonWithoutPhotos
-        p.muted#mastodon-photos Reconnect Mastodon to share photos: disconnect, then connect again. Until then your notes are shared as text only.
+        p.muted#mastodon-photos Reconnect Mastodon to share photos: disconnect, then connect again. Until then your posts are shared as text only.
       form(action="/settings/mastodon/disconnect" method="POST")
         input(type="hidden" name="_csrf" value=csrfToken)
         .composer-actions
@@ -397,7 +397,7 @@ block content
     section.composer#bluesky(aria-labelledby="bluesky-title")
       .composer-head
         h2#bluesky-title Bluesky
-        p.muted Share each published note from your Bluesky account. Only permission to create posts and upload their photos is asked for. Connected before photos were shared? Reconnect to share them.
+        p.muted Share everything you publish from your Bluesky account. Only permission to create posts and upload their photos is asked for. Connected before photos were shared? Reconnect to share them.
 
       if blueskyError
         .alert(role="alert")= blueskyError

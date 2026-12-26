@@ -22,6 +22,8 @@ let updates;
 let keySaves;
 // What saveImageKey stored (Astro only)
 let imageKeySaves;
+// The Mastodon connection /settings shows, or null for none
+let mastodonRow;
 const realGitHubApp = app.locals.githubApp;
 
 beforeEach(() => {
@@ -39,10 +41,13 @@ beforeEach(() => {
   updates = [];
   keySaves = [];
   imageKeySaves = [];
+  mastodonRow = null;
   vi.spyOn(getPool(config.database_url), "query").mockImplementation(async (sql, params) => {
     if (sql.includes("FROM users")) return { rows: [USER] };
     if (sql.includes("FROM settings")) return { rows: settingsRow ? [settingsRow] : [] };
-    if (sql.includes("FROM mastodon_connections")) return { rows: [] };
+    if (sql.includes("FROM mastodon_connections")) {
+      return { rows: mastodonRow ? [mastodonRow] : [] };
+    }
     if (sql.includes("FROM secrets")) return { rows: [] }; //no OpenRouter key
     if (sql.includes("UPDATE settings SET repo_last_used_at")) return { rows: [] };
     if (sql.includes("UPDATE settings SET content_dir")) {
@@ -176,7 +181,7 @@ describe("/settings", () => {
     expect(res.text).toMatch(/\w: <code>\{/);
     expect(res.text).not.toMatch(/:<code>/);
     expect(res.text).toMatch(/value="toml" checked/);
-    expect(res.text).toContain("Save new notes as drafts by default");
+    expect(res.text).toContain("Save new content as drafts by default");
     expect(res.text).toMatch(/<input type="hidden" name="_csrf" value="[\w-]{43}">/);
     expect(res.text).toContain('<a class="link-button" href="/settings">Settings</a>');
   });
@@ -255,7 +260,7 @@ describe("/settings", () => {
     expect(res.text).toContain('<select id="description_key" name="description_key">');
     expect(res.text).toContain('<option value="none" selected>none</option>');
     expect(res.text).toContain('<option value="summary">summary</option>');
-    expect(res.text).toMatch(/Taken from the note(&#39;|')s first sentence/);
+    expect(res.text).toContain("Taken from the first sentence of each post");
     settingsRow.description_key = "excerpt";
     res = await request(signedIn()).get("/settings");
     expect(res.text).toContain('<option value="excerpt" selected>excerpt</option>');
@@ -298,7 +303,7 @@ describe("/settings", () => {
     expect(res.text).toMatch(/name="image_dir" value="" [^>]*placeholder="static\/images"/);
     expect(res.text).toMatch(/name="image_url" value="" [^>]*placeholder="\/images"/);
     expect(res.text).toMatch(
-      /<code>static\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code> and be linked as\s*<code>\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code>/,
+      /<code>static\/images\/\d{4}\/\d{2}\/\d{2}\/my-post-1\.jpg<\/code> and be linked as\s*<code>\/images\/\d{4}\/\d{2}\/\d{2}\/my-post-1\.jpg<\/code>/,
     );
   });
 
@@ -308,8 +313,8 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     expect(res.text).toContain('name="image_dir" value="assets/images"');
     expect(res.text).toContain('name="image_url" value="/myrepo/assets/images"');
-    expect(res.text).toMatch(/<code>assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg<\/code>/);
-    expect(res.text).toMatch(/<code>\/myrepo\/assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-note-1\.jpg/);
+    expect(res.text).toMatch(/<code>assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-post-1\.jpg<\/code>/);
+    expect(res.text).toMatch(/<code>\/myrepo\/assets\/images\/\d{4}\/\d{2}\/\d{2}\/my-post-1\.jpg/);
   });
 
   it("saves a photo folder and URL prefix", async () => {
@@ -407,7 +412,7 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     expect(res.text).toMatch(/name="generator" value="other" checked/);
     expect(res.text).not.toContain('name="draft"');
-    expect(res.text).not.toContain("Save new notes as drafts by default");
+    expect(res.text).not.toContain("Save new content as drafts by default");
   });
 
   it("shows the draft box on a Jekyll site, ticked from the setting", async () => {
@@ -416,7 +421,7 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     expect(res.text).toMatch(/name="generator" value="jekyll" checked/);
     expect(res.text).toMatch(/<input[^>]*name="draft"[^>]* checked/);
-    expect(res.text).toContain("Save new notes as drafts by default");
+    expect(res.text).toContain("Save new content as drafts by default");
   });
 
   it("saves Jekyll with its draft default", async () => {
@@ -541,7 +546,7 @@ describe("/settings", () => {
     expect(res.text).toMatch(/value="\{yyyy\}-\{mm\}-\{dd\}-\{slug\}\.md" checked/);
     expect(res.text).toContain("Date-prefixed (default):");
     expect(res.text).toContain('placeholder="assets/images"');
-    expect(res.text).toContain("show an untitled note's file name as its title");
+    expect(res.text).toContain("show an untitled post's file name as its title");
     expect(res.text).not.toContain("photos sit next to index.md");
   });
 
@@ -556,7 +561,7 @@ describe("/settings", () => {
     expect(res.text).toContain("only if their folder adds your site's posts tag");
     expect(res.text).toContain("may need a directory data file");
     expect(res.text).not.toContain('name="draft"');
-    expect(res.text).not.toContain("untitled note");
+    expect(res.text).not.toContain("untitled post");
   });
 
   it("offers Hexo only its layouts and YAML, with drafts as published: false", async () => {
@@ -630,7 +635,7 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     expect(res.text).toMatch(/<input type="checkbox" name="site_skips_drafts" checked>/);
     expect(res.text).toMatch(/<input[^>]*name="draft"[^>]* checked/);
-    expect(res.text).toContain("Save new notes as drafts by default");
+    expect(res.text).toContain("Save new content as drafts by default");
   });
 
   const ELEVENTY = {
@@ -712,8 +717,8 @@ describe("/settings", () => {
     expect(res.text).toContain('value="{slug}/index.md"');
     expect(res.text).toContain('value="toml"');
     expect(res.text).toContain("By date (default):");
-    expect(res.text).toContain("Where notes go in your site");
-    expect(res.text).not.toContain("untitled note");
+    expect(res.text).toContain("Where your content goes in your site");
+    expect(res.text).not.toContain("untitled post");
   });
 
   it("saves Other, and never a draft default with it", async () => {
@@ -745,10 +750,10 @@ describe("/settings", () => {
     for (const preset of ["{slug}.md", "{slug}/index.md", "{yyyy}-{mm}-{dd}-{slug}.md"]) {
       expect(res.text).toContain(`name="path_preset" value="${preset}"`);
     }
-    expect(res.text).toContain(`content/${yyyy}/${mm}/${dd}/my-note.md`);
-    expect(res.text).toContain("content/my-note.md");
-    expect(res.text).toContain("content/my-note/index.md");
-    expect(res.text).toContain(`content/${yyyy}-${mm}-${dd}-my-note.md`);
+    expect(res.text).toContain(`content/${yyyy}/${mm}/${dd}/my-post.md`);
+    expect(res.text).toContain("content/my-post.md");
+    expect(res.text).toContain("content/my-post/index.md");
+    expect(res.text).toContain(`content/${yyyy}-${mm}-${dd}-my-post.md`);
     expect(res.text).toMatch(/value="custom">/);
   });
 
@@ -758,7 +763,7 @@ describe("/settings", () => {
     const res = await request(signedIn()).get("/settings");
     expect(res.text).toMatch(/value="custom" checked/);
     expect(res.text).toContain('name="path_template" value="{yyyy}/{slug}.md"');
-    expect(res.text).toContain("posts/my-note/index.md");
+    expect(res.text).toContain("posts/my-post/index.md");
   });
 
   it("saves a custom layout", async () => {
@@ -895,7 +900,9 @@ describe("Check against my posts", () => {
         keys: [{ key: "title" }, { key: "pubDate" }, { key: "description" }, { key: "heroImage" }],
       },
     ]);
-    expect(res.text).toContain("Notes must have these keys, which every checked post has:");
+    expect(res.text).toContain(
+      "Everything you publish must have these keys, which every checked post has:",
+    );
     expect(res.text).toContain('action="/settings/required-keys/clear" method="POST"');
     expect(res.text).toContain("My site doesn't need these");
   });
@@ -913,7 +920,9 @@ describe("Check against my posts", () => {
     };
     const agent = signedIn();
     const page = await request(agent).get("/settings");
-    expect(page.text).toContain("Notes must have these keys, from your site's schema:");
+    expect(page.text).toContain(
+      "Everything you publish must have these keys, from your site's schema:",
+    );
     expect(page.text).toMatch(/<code>title<\/code> \(text\), <code>pubDate<\/code> \(a date\)\./);
     const _csrf = page.text.match(/name="_csrf" value="([\w-]+)"/)[1];
     const res = await request(agent)
@@ -926,8 +935,8 @@ describe("Check against my posts", () => {
 
     settingsRow = { ...settingsRow, required_keys: null };
     const cleared = await request(agent).get("/settings?keysCleared");
-    expect(cleared.text).toContain("Notes are published without checking for these keys.");
-    expect(cleared.text).not.toContain("Notes must have these keys");
+    expect(cleared.text).toContain("Your content is published without checking for these keys.");
+    expect(cleared.text).not.toContain("must have these keys");
   });
 
   it("refuses to clear the saved keys without the CSRF token", async () => {
@@ -1027,12 +1036,14 @@ export const collections = { blog };`;
     expect(imageKeySaves).toEqual(["heroImage"]);
     expect(astro.text).toContain("Astro checks every post against src/content.config.ts");
     expect(astro.text).toContain(
-      "An untitled note gets no title, which the blog template requires",
+      "An untitled post gets no title, which the blog template requires",
     );
     expect(astro.text).toContain("Choose Page bundle to fill heroImage");
     settingsRow = { ...settingsRow, path_template: "{slug}/index.md", image_key: "heroImage" };
     const bundle = await request(signedIn()).get("/settings");
-    expect(bundle.text).toContain("A note's first photo goes into heroImage, next to index.md.");
+    expect(bundle.text).toContain(
+      "The first photo of each post goes into heroImage, next to index.md.",
+    );
   });
 
   it("falls back to existing posts when the schema can't be read", async () => {
@@ -1084,5 +1095,113 @@ export const collections = { blog };`;
   it("refuses a POST without the CSRF token", async () => {
     const res = await request(signedIn()).post("/settings/check-posts").type("form").send({});
     expect(res.status).toBe(403);
+  });
+});
+
+// What people post isn't always a note: /settings says "content" or "post", never "note(s)".
+// Only the text a reader sees is checked, not ids, class names or other attributes.
+describe("/settings wording", () => {
+  const { GENERATORS } = require("../util/publishing");
+
+  function visibleText(html) {
+    return html
+      .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, "&");
+  }
+
+  function expectNoNotes(res) {
+    expect(res.status).toBeLessThan(500);
+    const text = visibleText(res.text);
+    expect(text).toContain("Settings");
+    expect(text.match(/\bnotes?\b/gi)).toBeNull();
+  }
+
+  const SCHEMA = `const blog = defineCollection({
+  schema: ({ image }) => z.object({
+    title: z.string(),
+    description: z.string(),
+    heroImage: image(),
+    kind: z.enum(["a", "b"]),
+  }),
+});
+export const collections = { blog };`;
+  const POSTS = {
+    "content/a.md": "---\ntitle: A\ndescription: d\nslug: a\n---\n",
+    "content/b.md": "---\ntitle: B\ndescription: d\nslug: b\n---\n",
+  };
+  const ALL_FIELDS = "contentDir,pathTemplate,frontMatter,imageDir,imageUrl,extraFrontMatter";
+
+  it.each(GENERATORS.map((g) => g.value))(
+    "never says note on the %s settings",
+    async (generator) => {
+      Object.assign(settingsRow, {
+        generator,
+        draft: true,
+        site_skips_drafts: true,
+        hexo_deploys: true,
+        image_key: "heroImage",
+        required_keys: { source: "schema", keys: [{ key: "title", type: "string" }] },
+      });
+      // Connected without photos, saved after a switch, with every outcome notice
+      mastodonRow = {
+        instance: "https://m.example",
+        account_handle: "@me",
+        scopes: "write:statuses",
+      };
+      expectNoNotes(
+        await request(signedIn()).get(
+          `/settings?saved&changed=${ALL_FIELDS},dateKey,tagsKey,descriptionKey&keysCleared&mastodon=failed&openrouter=failed`,
+        ),
+      );
+      mastodonRow = null;
+      settingsRow.required_keys = { source: "posts", keys: [{ key: "title" }] };
+      settingsRow.path_template = "{slug}/index.md";
+      expectNoNotes(await request(signedIn()).get("/settings?mastodon=connected&openrouter=saved"));
+      settingsRow.path_template = null;
+
+      // Every validation error at once
+      expectNoNotes(
+        await save({
+          generator,
+          content_dir: "/abs",
+          path_preset: "{slug}/index.md",
+          front_matter: "toml",
+          url_template: "not a url",
+          image_dir: "/x",
+          image_url: "x",
+          branch: "-x",
+          date_key: "created",
+          extra_front_matter: "title: x\nnot a line",
+        }),
+      );
+
+      // "Check against my posts", against a schema and then against posts
+      const agent = signedIn();
+      const _csrf = await tokenFrom(agent);
+      for (const files of [{ "src/content.config.ts": SCHEMA }, POSTS]) {
+        app.locals.githubApp = {
+          repoReader: async () => ({
+            listMarkdown: async () => Object.keys(files).filter((p) => p.endsWith(".md")),
+            readFile: async (path) => files[path] ?? null,
+          }),
+        };
+        settingsRow.content_dir = "content";
+        const res = await request(agent).post("/settings/check-posts").type("form").send({ _csrf });
+        expectNoNotes(res);
+        expect(res.text).toContain('id="post-check"');
+      }
+    },
+  );
+
+  it("uses a URL placeholder and a back link that don't say notes", async () => {
+    const res = await request(signedIn()).get("/settings");
+    expect(res.text).toContain('placeholder="https://example.com/posts/{yyyy}/{mm}/{dd}/{slug}/"');
+    expect(res.text).toContain('<a class="button" href="/">Back to the composer</a>');
+    settingsRow.generator = "eleventy";
+    const eleventy = await request(signedIn()).get("/settings");
+    expect(eleventy.text).toContain("such as posts.11tydata.js, in the content folder");
   });
 });
