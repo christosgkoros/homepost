@@ -1,0 +1,86 @@
+name: Release
+
+# A v* tag builds the Dockerfile at the tagged commit, pushes the image to Artifact Registry,
+# records signed build provenance for it (a GitHub attestation anyone can look up) and deploys
+# that exact image, by digest, to the Cloud Run service homepost.site runs on.
+#
+# Google Cloud trusts this workflow through Workload Identity Federation, so no key is stored
+# here: the provider only accepts tokens for this repository, for refs/tags/v*, from this file.
+# The homepost-deploy service account it acts as can push to the image repository, deploy the
+# homepost service and run it as homepost-runtime, and nothing else.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, and a running deploy is never cancelled halfway
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  WORKLOAD_IDENTITY_PROVIDER: projects/766145996552/locations/global/workloadIdentityPools/github/providers/homepost
+  SERVICE_ACCOUNT: homepost-deploy@trusty-axe-401008.iam.gserviceaccount.com
+  REGISTRY: europe-west8-docker.pkg.dev
+  IMAGE: europe-west8-docker.pkg.dev/trusty-axe-401008/cloud-run-source-deploy/homepost/homepost
+  SERVICE: homepost
+  REGION: europe-west1
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # the OIDC token Google Cloud and the attestation are signed with
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push the image
+        id: image
+        run: |
+          gcloud auth configure-docker "$REGISTRY" --quiet
+          docker build --no-cache --tag "$IMAGE:$GITHUB_SHA" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")"
+          digest="${digest#*@}"
+          case "$digest" in sha256:*) ;; *) echo "No digest for the pushed image"; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+
+      - name: Deploy to Cloud Run
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          gcloud run services update "$SERVICE" --region "$REGION" --quiet \
+            --image "$IMAGE@$DIGEST" \
+            --update-env-vars "COMMIT_SHA=$GITHUB_SHA" \
+            --update-labels "managed-by=github-actions,commit-sha=$GITHUB_SHA"
+
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          {
+            echo "### Deployed $GITHUB_REF_NAME"
+            echo
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Image: \`$IMAGE@$DIGEST\`"
+            echo
+            echo "Verify: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY\`"
+          } >> "$GITHUB_STEP_SUMMARY"

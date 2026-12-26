@@ -82,7 +82,18 @@ There are two kinds of logs, both kept for 30 days in the default log bucket of 
 
 ## Build provenance
 
-A release tag `v*` triggers a Cloud Build build, set up in the hosting Google Cloud project rather than in this repository, of this repository's [`Dockerfile`](Dockerfile) at the tagged commit. It pushes the image to Artifact Registry, tagged with the commit SHA, and deploys it to Cloud Run. The site footer links the commit that's running, from `COMMIT_SHA` ([`util/version.js`](util/version.js), [`config.js`](config.js)). Signed provenance (build attestations) is still open in #23.
+A release tag `v*` runs the [`Release`](.github/workflows/release.yml) workflow on GitHub Actions. It builds this repository's [`Dockerfile`](Dockerfile) at the tagged commit, pushes the image to Artifact Registry, records [build provenance](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) for the image's digest, and deploys that exact image, by digest, to Cloud Run. The provenance is a signed statement, made by GitHub's signing service rather than by the operator, that names the repository, the workflow, the tag and the commit the image was built from. The site footer links the commit that's running, from `COMMIT_SHA` ([`util/version.js`](util/version.js), [`config.js`](config.js)), which the workflow sets at deploy.
+
+The workflow holds no Google Cloud key. Google Cloud trusts it through Workload Identity Federation, and only for tokens issued to this repository's `Release` workflow on a `v*` tag. The service account it acts as can push to the image repository, deploy the one Cloud Run service and run it as its runtime account, and nothing else.
+
+Every release's attestation is listed at [github.com/christosgkoros/homepost/attestations](https://github.com/christosgkoros/homepost/attestations), and the release run's summary gives the image digest. To check an image, with access to its registry:
+
+```sh
+gh attestation verify oci://europe-west8-docker.pkg.dev/trusty-axe-401008/cloud-run-source-deploy/homepost/homepost@sha256:<digest> \
+  --repo christosgkoros/homepost
+```
+
+Without registry access, look the digest up: `gh api repos/christosgkoros/homepost/attestations/sha256:<digest>` returns the signed statement for it.
 
 ## Deleting your account
 
