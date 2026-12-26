@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest something Homepost could do, or do better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. For open-ended questions, [Discussions](https://github.com/christosgkoros/homepost/discussions) may be a better place.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What you'd like Homepost to do.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+      description: Other ways around the problem, including what you do now.
+    validations:
+      required: false
