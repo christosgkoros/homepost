@@ -24,3 +24,30 @@ describe("the production app", () => {
     expect(Object.keys(require.cache).some((path) => path.includes("/e2e/"))).toBe(false);
   });
 });
+
+describe("security headers", () => {
+  const expectHeaders = (res) => {
+    expect(res.headers["content-security-policy"]).toContain("default-src 'self'");
+    expect(res.headers["x-frame-options"]).toBe("DENY");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+    //the tests don't run in production, so no HSTS
+    expect(res.headers["strict-transport-security"]).toBeUndefined();
+  };
+
+  it("are on GET /", async () => {
+    expectHeaders(await request(app).get("/"));
+  });
+
+  it("are on a 404 page", async () => {
+    const res = await request(app).get("/no-such-page");
+    expect(res.status).toBe(404);
+    expectHeaders(res);
+  });
+
+  it("are on a static file", async () => {
+    const res = await request(app).get("/stylesheets/style.css");
+    expect(res.status).toBe(200);
+    expectHeaders(res);
+  });
+});

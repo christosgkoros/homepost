@@ -17,6 +17,7 @@ const { checkSecretsConfig } = require("./util/secrets");
 const { commitInfo } = require("./util/version");
 const { csrfProtection } = require("./util/csrf");
 const { multipartForm } = require("./util/multipart");
+const { securityHeaders } = require("./util/securityHeaders");
 
 const commit = commitInfo(config.commit_sha);
 
@@ -77,6 +78,9 @@ app.locals.blueskyClientFor = blueskyClientFactory({
   production: config.production,
 });
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
+
+//CSP, frame protection and (in production) HSTS on every response, before any route answers
+app.use(securityHeaders({ production: config.production }));
 
 //the uptime check: before sessions and the request log, so no cookie, no log line, no database
 app.use(createHealthRouter());

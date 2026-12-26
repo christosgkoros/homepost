@@ -688,7 +688,7 @@ describe("error", () => {
       error: { stack: "Error: Boom\n  at x" },
     });
     expect(html).toContain("Something went wrong");
-    expect(html).toContain('<pre class="stack">Error: Boom');
+    expect(html).toContain('<pre class="stack" tabindex="0">Error: Boom');
   });
 });
 

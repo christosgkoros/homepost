@@ -8,4 +8,5 @@ block content
     .done-actions
       a.button.button-primary(href="/") Back to notes
     if error.stack
-      pre.stack= error.stack
+      //- focusable, so a keyboard can scroll a long stack
+      pre.stack(tabindex="0")= error.stack
