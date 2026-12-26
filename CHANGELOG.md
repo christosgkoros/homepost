@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Outside production with no GitHub App configured, every page sends you to `/setup/local`, which creates your own GitHub App in one click from a manifest and keeps its credentials in `HOMEPOST_DATA_DIR/github-app.json` (mode 0600). Only the App's owner can sign in unless `GITHUB_ALLOWED_LOGINS` says otherwise.
 - Run it for yourself with `npm ci` and `npm start` on a fresh clone: it logs the address to open (`http://127.0.0.1:3000`) and the README walks through the rest. Outside production the server listens on `127.0.0.1` only unless `HOST` says otherwise.
 
-## [0.1.0] - TBD
+## [0.1.0] - 2026-12-26
 
 ### Added
 

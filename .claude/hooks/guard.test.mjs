@@ -1,9 +1,26 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const guard = fileURLToPath(new URL("./guard.mjs", import.meta.url));
+
+// A throwaway repo with `branch` checked out. The guard also blocks `git push` while main is
+// checked out, so the tests must not depend on this checkout's branch (CI on main checks out main).
+function repoOn(branch) {
+  const dir = mkdtempSync(join(tmpdir(), "guard-"));
+  execFileSync("git", ["init", "-q", "-b", branch, dir]);
+  // rev-parse --abbrev-ref HEAD needs a commit to name the branch
+  execFileSync("git", [
+    ...["-C", dir, "-c", "user.name=guard-test", "-c", "user.email=guard-test@example.invalid"],
+    ...["commit", "-q", "--allow-empty", "-m", "empty"],
+  ]);
+  return dir;
+}
+const featureRepo = repoOn("feat/x");
 
 function run(input) {
   const { status, stderr } = spawnSync(process.execPath, [guard], {
@@ -13,7 +30,25 @@ function run(input) {
   return { status, stderr };
 }
 
-const bash = (command) => run({ tool_name: "Bash", tool_input: { command } });
+const bash = (command, cwd = featureRepo) =>
+  run({ tool_name: "Bash", tool_input: { command }, cwd });
+
+describe("guard: pushing while main is checked out", () => {
+  const mainRepo = repoOn("main");
+
+  it.each(["git push", "git push origin HEAD", "git push -u origin HEAD"])(
+    "blocks %j on main",
+    (command) => {
+      const { status, stderr } = bash(command, mainRepo);
+      expect(status).toBe(2);
+      expect(stderr).toContain("main is checked out");
+    },
+  );
+
+  it.each(["git push", "git push -u origin HEAD"])("allows %j on a feature branch", (command) => {
+    expect(bash(command, featureRepo).status).toBe(0);
+  });
+});
 
 describe("guard: pushes to main", () => {
   it.each([
