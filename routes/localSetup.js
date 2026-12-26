@@ -72,7 +72,7 @@ function createLocalSetupRouter({ config, fetch = globalThis.fetch }) {
 
   // Everything else waits until there is an App (static files are served before this)
   router.use((req, res, next) => {
-    if (config.production || configured() || req.path === "/healthz") return next();
+    if (config.production || configured() || req.path === "/health") return next();
     res.redirect("/setup/local");
   });
 
