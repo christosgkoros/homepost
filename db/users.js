@@ -34,9 +34,26 @@ function createUsers(pool) {
       return toUser(rows[0]);
     },
 
+    // A suspended user is not found, so their session signs out on its next request
     async findById(id) {
-      const { rows } = await db().query(`SELECT ${COLUMNS} FROM users WHERE id = $1`, [id]);
+      const { rows } = await db().query(
+        `SELECT ${COLUMNS} FROM users
+         WHERE id = $1
+           AND NOT EXISTS (
+             SELECT 1 FROM suspended_github_users s WHERE s.github_user_id = users.github_user_id
+           )`,
+        [id],
+      );
       return toUser(rows[0]);
+    },
+
+    // Checked at sign-in, before the users row is created or refreshed
+    async isSuspended(githubUserId) {
+      const { rows } = await db().query(
+        "SELECT 1 FROM suspended_github_users WHERE github_user_id = $1",
+        [githubUserId],
+      );
+      return rows.length > 0;
     },
   };
 }

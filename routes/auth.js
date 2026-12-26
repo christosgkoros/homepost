@@ -71,6 +71,10 @@ function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
     }
 
     try {
+      //before the upsert, so a suspended account's users row is neither created nor refreshed
+      if (await users.isSuspended(profile.githubUserId)) {
+        return res.redirect("/login?error=suspended");
+      }
       const user = await users.upsertFromGitHub(profile);
       req.login(user, (err) => (err ? next(err) : res.redirect("/")));
     } catch (err) {

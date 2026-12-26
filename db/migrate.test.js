@@ -70,6 +70,10 @@ describe("listMigrations", () => {
   it("includes the Astro generator migration", async () => {
     expect(await listMigrations()).toContain("019_astro_generator.sql");
   });
+
+  it("includes the suspended GitHub users migration", async () => {
+    expect(await listMigrations()).toContain("020_suspended_github_users.sql");
+  });
 });
 
 describe("migrate (without a database)", () => {
@@ -140,6 +144,7 @@ describe("migrate (against a database)", () => {
       "secrets",
       "session",
       "settings",
+      "suspended_github_users",
       "user_keys",
       "users",
     ]);
