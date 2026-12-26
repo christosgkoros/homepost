@@ -164,6 +164,40 @@ export const collections = { blog: blogCollection };`;
     expect(readContentSchema(source, "src/content/blog")).toBeNull();
   });
 
+  // Repeated to fill the 64 KiB limit
+  const fill = (unit) => unit.repeat(Math.floor((64 * 1024) / unit.length));
+
+  it.each([
+    ["template literals", fill("`${")],
+    ["braces", fill("{")],
+    ["parentheses", fill("(")],
+    ["z.object calls", fill("z.object({ a: ")],
+    [
+      "balanced z.optional calls",
+      collection(`a: ${"z.optional(".repeat(5000)}z.string()${")".repeat(5000)}`),
+    ],
+    [
+      "balanced templates",
+      collection(`a: z.string().default(${"`${".repeat(5000)}1${"}`".repeat(5000)})`),
+    ],
+  ])("gives null quickly for deeply nested %s", (_, source) => {
+    const started = performance.now();
+    expect(readContentSchema(source, "src/content/blog")).toBeNull();
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("still reads modest nesting", () => {
+    const keys = keysOf(
+      collection(`
+        a: ${"z.optional(".repeat(10)}z.string()${")".repeat(10)},
+        b: z.string().default(\`\${\`\${\`\${"x"}\`}\`}\`),`),
+    );
+    expect(keys).toEqual([
+      { key: "a", required: false, type: "string" },
+      { key: "b", required: false, type: "string" },
+    ]);
+  });
+
   it("gives null for a file over 64 KB", () => {
     const source = collection("a: z.string()") + "\n// " + "x".repeat(64 * 1024);
     expect(readContentSchema(source, "src/content/blog")).toBeNull();
