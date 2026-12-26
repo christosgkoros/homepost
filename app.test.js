@@ -33,6 +33,7 @@ describe("security headers", () => {
     expect(res.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
     //the tests don't run in production, so no HSTS
     expect(res.headers["strict-transport-security"]).toBeUndefined();
+    expect(res.headers["x-powered-by"]).toBeUndefined();
   };
 
   it("are on GET /", async () => {
