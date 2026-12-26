@@ -42,7 +42,7 @@ function build(overrides = {}, fetch = vi.fn()) {
   app.set("view engine", "pug");
   app.use(session({ secret: "test", resave: false, saveUninitialized: false }));
   app.use(createLocalSetupRouter({ config, fetch }));
-  app.get("/healthz", (req, res) => res.send("ok"));
+  app.get("/health", (req, res) => res.send("ok"));
   app.get("/login", (req, res) => res.send("login page"));
   app.use((req, res) => res.status(404).send("not found"));
   return { app, config, fetch };
@@ -61,12 +61,12 @@ async function startFlow(agent) {
 }
 
 describe("the redirect to /setup/local", () => {
-  it("sends every page there while no App is configured, except /healthz", async () => {
+  it("sends every page there while no App is configured, except /health", async () => {
     const { app } = build();
-    for (const page of ["/", "/login", "/settings", "/setup"]) {
+    for (const page of ["/", "/login", "/settings", "/setup", "/healthz"]) {
       await request(app).get(page).expect(302).expect("Location", "/setup/local");
     }
-    await request(app).get("/healthz").expect(200, "ok");
+    await request(app).get("/health").expect(200, "ok");
   });
 
   it("stops once an App is configured, and the page itself goes home", async () => {

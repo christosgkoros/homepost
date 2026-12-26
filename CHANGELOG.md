@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Releases build and deploy from the `Release` GitHub Actions workflow instead of a Cloud Build trigger, and each image gets a signed build provenance attestation that ties it to the tagged commit. SECURITY.md says how to verify one.
+- The health check moved from `GET /healthz` to `GET /health`: Cloud Run answers `/healthz` itself, so it never reached the app. `/healthz` is gone.
 
 ## [0.1.0] - 2026-12-26
 
