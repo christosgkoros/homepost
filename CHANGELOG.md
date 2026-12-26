@@ -6,22 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The health check moved from `GET /healthz` to `GET /health`: Cloud Run answers `/healthz` itself, so it never reached the app. `/healthz` is gone.
+
+## [0.1.1] - 2026-12-26
+
+### Added
+
+- A terms of use page at `/terms`, linked from every footer next to Privacy, with an abuse contact: both pages show `CONTACT_EMAIL` as a mail link, or point to GitHub issues when it is empty.
+- Security headers on every response: a strict Content Security Policy, frame protection, `X-Content-Type-Options`, a `Referrer-Policy`, and HSTS in production.
+- A warning on drafts that, in a public repository, anyone can read them on GitHub.
+- A `GET /healthz` route for the uptime check.
+
+### Changed
+
+- Releases build and deploy from the `Release` GitHub Actions workflow instead of a Cloud Build trigger, and each image gets a signed build provenance attestation that ties it to the tagged commit. SECURITY.md says how to verify one.
+- The Settings page says "content" and "post" instead of "notes", including its example paths and photo names.
+- SECURITY.md and the privacy page describe what is deployed: account deletion, the in-memory installation token cache, and the request logs and their 30-day retention.
+- Responses no longer send the `X-Powered-By: Express` header.
+- CI runs with a read-only GitHub token.
+
+### Fixed
+
+- OAuth codes no longer reach the request logs: they log the path without its query string.
+- A title with no letters or digits (such as "!!!") no longer gives an empty slug, which made every such note on a day share one path and overwrite the last.
+- A deeply nested Astro content config no longer exhausts the stack when Homepost checks a post against the site's schema.
+
+## [0.1.0] - 2026-12-26
+
 ### Added
 
 - Run it for yourself without Docker: with `DATABASE_URL` empty (outside production) the app keeps its data in an embedded Postgres (PGlite) in `HOMEPOST_DATA_DIR` and applies its migrations at start.
 - Outside production, a missing `SESSION_SECRET` or `LOCAL_MASTER_KEY` is generated on first start and kept in `HOMEPOST_DATA_DIR/secrets.json` (mode 0600), so a local run needs no hand-made keys.
 - Outside production with no GitHub App configured, every page sends you to `/setup/local`, which creates your own GitHub App in one click from a manifest and keeps its credentials in `HOMEPOST_DATA_DIR/github-app.json` (mode 0600). Only the App's owner can sign in unless `GITHUB_ALLOWED_LOGINS` says otherwise.
 - Run it for yourself with `npm ci` and `npm start` on a fresh clone: it logs the address to open (`http://127.0.0.1:3000`) and the README walks through the rest. Outside production the server listens on `127.0.0.1` only unless `HOST` says otherwise.
-
-### Changed
-
-- Releases build and deploy from the `Release` GitHub Actions workflow instead of a Cloud Build trigger, and each image gets a signed build provenance attestation that ties it to the tagged commit. SECURITY.md says how to verify one.
-- The health check moved from `GET /healthz` to `GET /health`: Cloud Run answers `/healthz` itself, so it never reached the app. `/healthz` is gone.
-
-## [0.1.0] - 2026-12-26
-
-### Added
-
 - Sign in with GitHub by installing the Homepost GitHub App on the one repository that holds your blog; publishing uses short-lived tokens scoped to that repository.
 - Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro sites: setup detects the generator and pre-fills its conventions (folder, file names, TOML or YAML front matter, photo folder), and "Other Markdown site" works too, with [recipes](docs/other-sites.md) for the sites it suits.
 - Astro sites are checked against their content schema (`src/content.config.ts`), and a publish that misses a key the site requires is stopped.
@@ -34,5 +53,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A public landing page for signed-out visitors and a privacy page linked from every footer.
 - An account page showing your connections, with disconnects and account deletion that revokes connections before deleting your data.
 
-[Unreleased]: https://github.com/christosgkoros/homepost/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/christosgkoros/homepost/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/christosgkoros/homepost/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/christosgkoros/homepost/releases/tag/v0.1.0
