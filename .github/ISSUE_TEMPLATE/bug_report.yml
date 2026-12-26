@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in Homepost doesn't work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Issues are public, so **don't paste tokens, keys, cookies or private repository content**. Replace them with `<redacted>`.
+
+        Found a security problem? Don't open an issue: see the [security policy](https://github.com/christosgkoros/homepost/security/policy).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, including any error message on the page.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the composer
+        2. Write a note with a photo
+        3. Tap Publish
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where you run Homepost
+      options:
+        - The hosted service (homepost.site)
+        - Self-hosted, for myself
+        - Self-hosted, for other people
+    validations:
+      required: true
+  - type: dropdown
+    id: generator
+    attributes:
+      label: Your site generator
+      options:
+        - Hugo
+        - Jekyll
+        - Eleventy (Build Awesome)
+        - Hexo
+        - Zola
+        - Astro
+        - Other Markdown site
+        - Not related to my site
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Safari on iPhone 15, iOS 26
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (self-hosted only)
+      description: The server's output around the problem, if you run Homepost yourself. Check it for secrets first.
+      render: text
+    validations:
+      required: false
