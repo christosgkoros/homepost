@@ -78,6 +78,7 @@ app.locals.blueskyClientFor = blueskyClientFactory({
   production: config.production,
 });
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
+app.disable("x-powered-by"); //don't tell every client the framework
 
 //CSP, frame protection and (in production) HSTS on every response, before any route answers
 app.use(securityHeaders({ production: config.production }));
