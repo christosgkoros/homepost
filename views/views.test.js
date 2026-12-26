@@ -433,6 +433,17 @@ describe("privacy", () => {
     expect(html).not.toContain("<script");
   });
 
+  it("describes token caching, both logs, retention and what deletion can't reach", () => {
+    expect(html).not.toContain("for that commit only");
+    expect(html).toContain("until 5 minutes before it expires");
+    expect(html).toContain("gone when the server restarts");
+    expect(html).toContain("without the query string");
+    expect(html).toContain("Google Cloud's request log");
+    expect(html).toContain("kept for 30 days");
+    expect(html).toContain("restore history");
+    expect(html).not.toContain("One exception to know about");
+  });
+
   it("gives the contact email as a mailto: link when one is set", () => {
     const withEmail = render("privacy", { sourceUrl, securityUrl, contactEmail: "hi@example.com" });
     expect(withEmail).toContain('Email <a href="mailto:hi@example.com">hi@example.com</a>');
