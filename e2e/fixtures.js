@@ -22,6 +22,13 @@ const test = base.test.extend({
       if (msg.type() === "error") errors.push(`console: ${msg.text()}`);
     });
     page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    // Any Content-Security-Policy violation fails the test, on every page it visits
+    await page.exposeFunction("__reportCspViolation", (text) => errors.push(`csp: ${text}`));
+    await page.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) => {
+        window.__reportCspViolation(`${e.violatedDirective} blocked ${e.blockedURI || "inline"}`);
+      });
+    });
     await use(page);
     // A test that already failed has said why
     if (testInfo.status !== testInfo.expectedStatus) return;
