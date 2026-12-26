@@ -1,4 +1,5 @@
 extends layout
+include mixins/all-repos-notice
 
 block content
   form.composer(action="/setup" method="POST")
@@ -9,6 +10,11 @@ block content
         p.muted Notes are committed to this repository.
       else
         p.muted The app can't see any repository yet.
+    if allRepos
+      +allReposNotice(allRepos)
+    if capped
+      p.muted#repos-capped(role="note")
+        | Only the first #{maxRepos} repositories are listed. If your blog isn't here, choose Only select repositories on GitHub and pick it.
     each repo, i in repos
       .field
         label

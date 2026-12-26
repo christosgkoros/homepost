@@ -101,6 +101,42 @@ const VALID = {
   draft: "on",
 };
 
+describe("the all repositories notice on /settings", () => {
+  const NOTICE = "Homepost only needs your blog's repository";
+
+  it("suggests Only select repositories when the App has all of them", async () => {
+    const getRepositorySelection = vi.fn(async () => "all");
+    app.locals.githubApp = { repoIsPublic: async () => false, getRepositorySelection };
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(NOTICE);
+    expect(res.text).toContain('href="https://github.com/settings/installations/7"');
+    expect(getRepositorySelection).toHaveBeenCalledWith("7", { signal: expect.any(AbortSignal) });
+  });
+
+  it("shows nothing for selected repositories", async () => {
+    app.locals.githubApp = {
+      repoIsPublic: async () => false,
+      getRepositorySelection: async () => "selected",
+    };
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain(NOTICE);
+  });
+
+  it("shows nothing when GitHub can't be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    app.locals.githubApp = {
+      repoIsPublic: async () => false,
+      getRepositorySelection: async () => Promise.reject(new Error("down")),
+    };
+    const res = await request(signedIn()).get("/settings");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("Settings");
+    expect(res.text).not.toContain(NOTICE);
+  });
+});
+
 describe("the public drafts warning on /settings", () => {
   const WARNING = "Your repository is public, so anyone can read drafts on GitHub";
 

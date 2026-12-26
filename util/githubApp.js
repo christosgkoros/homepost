@@ -9,8 +9,13 @@ const REFRESH_EARLY_MS = 5 * 60 * 1000; //mint a new token this long before the 
 const MAX_READ_BYTES = 64 * 1024; //repoReader skips bigger files
 const READ_TIMEOUT_MS = 5000; //how long a repoReader caller waits for GitHub (setup, post check)
 const VISIBILITY_TTL_MS = 10 * 60 * 1000; //how long repoIsPublic remembers an answer
+const REPOS_PER_PAGE = 100; //the most GitHub returns per page
+const MAX_REPOS = 1000; //listRepos stops paging here
 const MARKDOWN = /\.(md|markdown)$/i;
 const encodePath = (path) => String(path).split("/").map(encodeURIComponent).join("/");
+
+const sortByName = (repos) =>
+  repos.sort((a, b) => a.fullName.localeCompare(b.fullName, "en", { sensitivity: "base" }));
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -98,17 +103,44 @@ function createGitHubApp({
       return { id: account.id, type: account.type };
     },
 
+    // Whether the installation covers "all" the account's repos or only "selected" ones, from
+    // the same call as getInstallationAccount; undefined when GitHub says neither. Publish
+    // tokens are limited to one repo either way.
+    /**
+     * @param {string|number} installationId
+     * @param {{ signal?: AbortSignal }} [options]
+     */
+    async getRepositorySelection(installationId, { signal } = {}) {
+      const { repository_selection: selection } = await api(
+        `/app/installations/${encodeURIComponent(installationId)}`,
+        { signal },
+      );
+      return selection === "all" || selection === "selected" ? selection : undefined;
+    },
+
     // What the installation was granted, such as { contents: "write", metadata: "read" }
     async getInstallationPermissions(installationId) {
       const { permissions } = await api(`/app/installations/${encodeURIComponent(installationId)}`);
       return { ...permissions };
     },
 
-    // Repos the installation can see (first 100), for the repo picker
+    // Repos the installation can see, for the repo picker, sorted by name: { repos, capped }.
+    // Pages through up to MAX_REPOS; capped says GitHub had more than that.
     async listRepos(installationId) {
       const { token } = await mint(installationId, { permissions: { metadata: "read" } });
-      const { repositories } = await api("/installation/repositories?per_page=100", { token });
-      return repositories.map((repo) => ({ id: repo.id, fullName: repo.full_name }));
+      const repos = [];
+      for (let page = 1; ; page++) {
+        const { repositories = [], total_count: total } = await api(
+          `/installation/repositories?per_page=${REPOS_PER_PAGE}&page=${page}`,
+          { token },
+        );
+        for (const repo of repositories) repos.push({ id: repo.id, fullName: repo.full_name });
+        const more =
+          repositories.length === REPOS_PER_PAGE &&
+          (typeof total !== "number" || repos.length < total);
+        if (!more) return { repos: sortByName(repos), capped: false };
+        if (repos.length >= MAX_REPOS) return { repos: sortByName(repos), capped: true };
+      }
     },
 
     repoToken,
@@ -189,4 +221,17 @@ function installUrl(slug) {
   return `https://github.com/apps/${encodeURIComponent(slug || "")}/installations/new`;
 }
 
-module.exports = { createAppJwt, createGitHubApp, installUrl, MAX_READ_BYTES, READ_TIMEOUT_MS };
+// Where the user changes which repos an installation on their own account can see
+function installationSettingsUrl(installationId) {
+  return `https://github.com/settings/installations/${encodeURIComponent(installationId)}`;
+}
+
+module.exports = {
+  createAppJwt,
+  createGitHubApp,
+  installUrl,
+  installationSettingsUrl,
+  MAX_READ_BYTES,
+  MAX_REPOS,
+  READ_TIMEOUT_MS,
+};

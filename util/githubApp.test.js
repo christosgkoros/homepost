@@ -45,7 +45,7 @@ function mockGitHub({ expiresIn = 60 * 60 * 1000, now }) {
         expires_at: new Date(now() + expiresIn).toISOString(),
       });
     }
-    if (url.endsWith("/installation/repositories?per_page=100")) {
+    if (url.endsWith("/installation/repositories?per_page=100&page=1")) {
       return Response.json({ repositories: [{ id: 7, full_name: "mona/blog", private: true }] });
     }
     if (url === "https://api.github.com/app/installations/99") {
@@ -53,6 +53,7 @@ function mockGitHub({ expiresIn = 60 * 60 * 1000, now }) {
         id: 99,
         account: { id: 42, login: "mona", type: "User" },
         permissions: { contents: "write", metadata: "read" },
+        repository_selection: "all",
       });
     }
     return new Response("nope", { status: options.method === "POST" ? 422 : 404 });
@@ -177,12 +178,101 @@ describe("createGitHubApp", () => {
     const fetch = mockGitHub({ now: Date.now });
     const app = createGitHubApp({ appId: 1, privateKey, fetch });
 
-    expect(await app.listRepos("99")).toEqual([{ id: 7, fullName: "mona/blog" }]);
+    expect(await app.listRepos("99")).toEqual({
+      repos: [{ id: 7, fullName: "mona/blog" }],
+      capped: false,
+    });
     expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer ghs_1");
     expect(await app.getInstallationAccount("99")).toEqual({ id: 42, type: "User" });
+    expect(await app.getRepositorySelection("99")).toBe("all");
     expect(await app.getInstallationPermissions("99")).toEqual({
       contents: "write",
       metadata: "read",
+    });
+  });
+
+  describe("getRepositorySelection", () => {
+    const installation = (body) =>
+      vi.fn(async () => Response.json({ id: 5, account: { id: 1, type: "User" }, ...body }));
+
+    it("says whether the installation covers all repos or selected ones", async () => {
+      const selected = createGitHubApp({
+        appId: 1,
+        privateKey,
+        fetch: installation({ repository_selection: "selected" }),
+      });
+      expect(await selected.getRepositorySelection("5")).toBe("selected");
+      const odd = createGitHubApp({ appId: 1, privateKey, fetch: installation({}) });
+      expect(await odd.getRepositorySelection("5")).toBeUndefined();
+    });
+
+    it("fails with the status only", async () => {
+      const fetch = vi.fn(async () => new Response("secret body", { status: 502 }));
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+      const error = await app.getRepositorySelection("5").catch((err) => err);
+      expect(error.status).toBe(502);
+      expect(error.message).not.toContain("secret body");
+    });
+  });
+
+  describe("listRepos", () => {
+    const repo = (n) => ({ id: n, full_name: `mona/repo-${String(n).padStart(4, "0")}` });
+    // GitHub with `count` repos, newest first, served 100 a page
+    function pagedGitHub(count, { withTotal = true } = {}) {
+      const all = Array.from({ length: count }, (_, i) => repo(count - i));
+      return vi.fn(async (url) => {
+        if (url.endsWith("/access_tokens")) {
+          return Response.json({ token: "ghs_list", expires_at: new Date().toISOString() });
+        }
+        const { searchParams } = new URL(url);
+        const page = Number(searchParams.get("page"));
+        const perPage = Number(searchParams.get("per_page"));
+        return Response.json({
+          ...(withTotal && { total_count: count }),
+          repositories: all.slice((page - 1) * perPage, page * perPage),
+        });
+      });
+    }
+    const pages = (fetch) => fetch.mock.calls.filter(([url]) => url.includes("/repositories"));
+
+    it("follows the pages and sorts the repos by name", async () => {
+      const fetch = pagedGitHub(250);
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+      const { repos, capped } = await app.listRepos("99");
+      expect(capped).toBe(false);
+      expect(repos).toHaveLength(250);
+      expect(repos[0]).toEqual({ id: 1, fullName: "mona/repo-0001" });
+      expect(repos.at(-1)).toEqual({ id: 250, fullName: "mona/repo-0250" });
+      expect(pages(fetch)).toHaveLength(3);
+      expect(pages(fetch)[2][1].headers.Authorization).toBe("Bearer ghs_list");
+    });
+
+    it("stops after a full last page that reaches the total", async () => {
+      const fetch = pagedGitHub(200);
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+      expect((await app.listRepos("99")).repos).toHaveLength(200);
+      expect(pages(fetch)).toHaveLength(2);
+    });
+
+    it("asks for the next page while full pages come without a total", async () => {
+      const fetch = pagedGitHub(200, { withTotal: false });
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+      expect((await app.listRepos("99")).repos).toHaveLength(200);
+      expect(pages(fetch)).toHaveLength(3);
+    });
+
+    it("stops at 1,000 repos and says there were more", async () => {
+      const fetch = pagedGitHub(1500);
+      const app = createGitHubApp({ appId: 1, privateKey, fetch });
+      const { repos, capped } = await app.listRepos("99");
+      expect(repos).toHaveLength(1000);
+      expect(capped).toBe(true);
+      expect(pages(fetch)).toHaveLength(10);
+    });
+
+    it("isn't capped at exactly 1,000", async () => {
+      const app = createGitHubApp({ appId: 1, privateKey, fetch: pagedGitHub(1000) });
+      expect(await app.listRepos("99")).toMatchObject({ capped: false });
     });
   });
 

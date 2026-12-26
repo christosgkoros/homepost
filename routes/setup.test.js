@@ -79,10 +79,13 @@ function buildApp({
   repos = [],
   account = { id: 42, type: "User" },
   repoReader = stubReader(),
+  capped = false,
+  selection = async () => "selected",
 }) {
   const githubApp = {
-    listRepos: vi.fn(async () => repos),
+    listRepos: vi.fn(async () => ({ repos, capped })),
     getInstallationAccount: vi.fn(async () => account),
+    getRepositorySelection: vi.fn(selection),
     repoToken: vi.fn(async () => "ghs_repo-token"),
     repoReader,
   };
@@ -166,6 +169,67 @@ describe("setup", () => {
     const res = await request(app).post("/setup").type("form").send({ repo_id: "8" });
     expect(res.headers.location).toBe("/setup/content");
     expect(settings.row).toMatchObject({ repoId: "8", repoFullName: "mona/other" });
+  });
+
+  describe("when the App was given all repositories", () => {
+    const repos = [
+      { id: 7, fullName: "mona/blog" },
+      { id: 8, fullName: "mona/other" },
+    ];
+    const NOTICE = "Homepost only needs your blog's repository";
+
+    it("suggests Only select repositories, with a link to the installation, and still sets up", async () => {
+      const settings = memorySettings({ installationId: "99" });
+      const { app, githubApp } = buildApp({ settings, repos, selection: async () => "all" });
+      const page = await request(app).get("/setup");
+      expect(page.status).toBe(200);
+      expect(page.text).toContain(NOTICE);
+      expect(page.text).toContain('href="https://github.com/settings/installations/99"');
+      expect(page.text).toContain("mona/other");
+      expect(githubApp.getRepositorySelection).toHaveBeenCalledWith("99", {
+        signal: expect.any(AbortSignal),
+      });
+
+      const res = await request(app).post("/setup").type("form").send({ repo_id: "7" });
+      expect(res.headers.location).toBe("/setup/content");
+      expect(settings.row).toMatchObject({ repoId: "7", repoFullName: "mona/blog" });
+    });
+
+    it("says nothing for selected repositories", async () => {
+      const settings = memorySettings({ installationId: "99" });
+      const { app } = buildApp({ settings, repos });
+      const page = await request(app).get("/setup");
+      expect(page.text).toContain("mona/other");
+      expect(page.text).not.toContain(NOTICE);
+    });
+
+    it("says nothing when GitHub can't be reached, logging the status only", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const settings = memorySettings({ installationId: "99" });
+      const selection = async () => Promise.reject(Object.assign(new Error("x"), { status: 502 }));
+      const { app } = buildApp({ settings, repos, selection });
+      const page = await request(app).get("/setup");
+      expect(page.status).toBe(200);
+      expect(page.text).toContain("mona/other");
+      expect(page.text).not.toContain(NOTICE);
+      expect(error).toHaveBeenCalledWith("Installation lookup failed: 502");
+      error.mockRestore();
+    });
+  });
+
+  it("says when the picker stopped at the cap", async () => {
+    const settings = memorySettings({ installationId: "99" });
+    const repos = [
+      { id: 7, fullName: "mona/blog" },
+      { id: 8, fullName: "mona/other" },
+    ];
+    const { app } = buildApp({ settings, repos, capped: true });
+    const page = await request(app).get("/setup");
+    expect(page.text).toContain("Only the first 1,000 repositories are listed.");
+    expect(page.text).toContain("choose Only select repositories on GitHub");
+
+    const uncapped = buildApp({ settings, repos }).app;
+    expect((await request(uncapped).get("/setup")).text).not.toContain("Only the first");
   });
 });
 

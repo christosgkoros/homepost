@@ -6,7 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `/setup` and `/settings` suggest choosing "Only select repositories" on GitHub, with a link to the installation's settings, when the GitHub App was given all of your repositories. It is advice: setup still works.
+
+### Fixed
+
+- The repo picker lists every repository the App can see, sorted by name, up to 1,000; it used to stop at 100. Past 1,000 it says so and suggests choosing "Only select repositories".
+
 ### Changed
+
+- The landing page, README and SECURITY.md say the App writes only to the repository you choose, and that "Only select repositories" keeps it from reaching the others.
 
 - The health check moved from `GET /healthz` to `GET /health`: Cloud Run answers `/healthz` itself, so it never reached the app. `/healthz` is gone.
 
