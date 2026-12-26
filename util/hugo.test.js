@@ -613,6 +613,23 @@ describe("publishNote", () => {
     expect(message).toBe("Add an untitled note");
   });
 
+  it("names a note titled only 🙂 like an untitled one, photos too, and keeps the title", async () => {
+    const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
+    const data = { ...note, title: "🙂", note: "", date: new Date(2026, 0, 5, 9, 3, 7) };
+    const gif = Buffer.from("GIF89a....");
+
+    await publishNote(data, {}, toml, [{ buffer: gif, alt: "Gif" }]);
+
+    const [files, message] = commitFile.mock.calls[0];
+    const [{ path, content }, photo] = files;
+    expect(path).toBe("content/notes/2026/01/05/090307.md");
+    expect(path.split("/")).not.toContain("");
+    expect(path).not.toContain("/.md");
+    expect(photo.path).toMatch(/\/090307-1\.gif$/);
+    expect(content).toContain('title = "🙂"');
+    expect(message).toBe("🙂");
+  });
+
   it("names the file with the user's layout", async () => {
     const commitFile = vi.spyOn(github, "commitFiles").mockResolvedValue({});
     const data = { ...note, date: new Date(2026, 0, 5, 9, 3) };

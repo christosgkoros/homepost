@@ -540,6 +540,21 @@ describe("notePath", () => {
     expect(p.notePath("c", "{slug}/index.md", at, "", "🌧️")).toBe("c/143005/index.md");
   });
 
+  it("names a note whose title gives no slug like an untitled one, with no empty segment", () => {
+    const at = new Date(2026, 0, 5, 14, 30, 5);
+    for (const { template } of p.PATH_PRESETS) {
+      const path = p.notePath("content/notes", template, at, "🙂", "");
+      expect(path.split("/")).not.toContain("");
+      expect(path).not.toContain("/.md");
+      expect(path).toContain("143005");
+    }
+    expect(p.notePath("c", null, at, "🙂", "Good morning")).toBe(
+      "c/2026/01/05/good-morning-143005.md",
+    );
+    const later = new Date(2026, 0, 5, 18, 0, 0);
+    expect(p.notePath("c", null, later, "!!!")).not.toBe(p.notePath("c", null, at, "🙂"));
+  });
+
   it("lists every preset with an example path", () => {
     expect(p.pathLayouts("blog", date).map((layout) => layout.example)).toEqual([
       "blog/2026/01/05/my-post.md",
@@ -574,6 +589,17 @@ describe("postUrl", () => {
     const template = p.defaultUrlTemplate("https://blog.example");
     expect(p.postUrl(template, at, "", "Good morning, world")).toBe(
       "https://blog.example/notes/2026/01/05/good-morning-world-143005/",
+    );
+  });
+
+  it("links a note whose title gives no slug to the same slug as its file", () => {
+    const at = new Date(2026, 0, 5, 14, 30, 5);
+    const template = p.defaultUrlTemplate("https://blog.example");
+    const url = p.postUrl(template, at, "🙂", "");
+    expect(url).toBe("https://blog.example/notes/2026/01/05/143005/");
+    expect(url.slice("https://".length)).not.toContain("//");
+    expect(p.postUrl("https://blog.example/{slug}/", at, "🙂", "")).toBe(
+      "https://blog.example/143005/",
     );
   });
 

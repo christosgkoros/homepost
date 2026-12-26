@@ -37,6 +37,29 @@ describe("noteSlug", () => {
     expect(noteSlug("", "Good morning", later)).not.toBe(noteSlug("", "Good morning", date));
   });
 
+  it.each(["!!!", "..", "🙂", "—", "   "])(
+    "treats the title %j, which gives no slug, as untitled",
+    (title) => {
+      const slug = noteSlug(title, "Good morning", date);
+      expect(slug).toMatch(/^[\p{L}\p{N}-]+$/u);
+      expect(slug).toBe("good-morning-090307");
+      expect(noteSlug(title, "", date)).toBe("090307");
+      expect(noteSlug(title, "", date)).toMatch(/^[\p{L}\p{N}-]+$/u);
+    },
+  );
+
+  it("gives two titles with no slug on the same day different slugs at different times", () => {
+    const later = new Date(2026, 0, 5, 14, 30, 0);
+    expect(noteSlug("!!!", "", date)).not.toBe(noteSlug("🙂", "", later));
+    expect(noteSlug("!!!", "Hi", date)).not.toBe(noteSlug("🙂", "Hi", later));
+  });
+
+  it("keeps the slug a title already gives", () => {
+    expect(noteSlug("Hello, World!", "x", date)).toBe("hello-world");
+    expect(noteSlug("🙂 Café", "x", date)).toBe("café");
+    expect(noteSlug("2026", "x", date)).toBe("2026");
+  });
+
   it("pads the time to HHmmss", () => {
     expect(timeSlug(new Date(2026, 0, 5, 0, 0, 0))).toBe("000000");
     expect(timeSlug(new Date(2026, 0, 5, 23, 59, 59))).toBe("235959");

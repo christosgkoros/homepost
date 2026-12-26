@@ -50,9 +50,12 @@ const SLUG_WORDS = 6;
 
 // A titled note's slug comes from its title. An untitled one's comes from its first words with
 // the time appended (always, so the same words on the same day never overwrite an earlier note),
-// or from the time alone when those words give no slug (a note that is only emoji, say).
+// or from the time alone when those words give no slug (a note that is only emoji, say). A title
+// with no letters or digits (such as "!!!" or "🙂") gives no slug, so it counts as untitled here:
+// otherwise every such note on a day would share one path and overwrite the last.
 function noteSlug(title, note, date) {
-  if (title && title.trim()) return formatTitle(title);
+  const titleSlug = title ? formatTitle(title) : "";
+  if (titleSlug) return titleSlug;
   const words = (note || "").trim().split(/\s+/).slice(0, SLUG_WORDS).join(" ");
   const slug = formatTitle(words);
   return slug ? `${slug}-${timeSlug(date)}` : timeSlug(date);
