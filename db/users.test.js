@@ -88,4 +88,29 @@ describe("createUsers (against a database)", () => {
     expect(rows[0].n).toBe(1);
     expect(await users.findById("999999")).toBeNull();
   });
+
+  it("finds no suspended user, and says who is suspended", async () => {
+    const users = createUsers(pool);
+    const kept = await users.upsertFromGitHub({
+      githubUserId: 50,
+      login: "kept",
+      name: null,
+      avatarUrl: null,
+    });
+    const suspended = await users.upsertFromGitHub({
+      githubUserId: 51,
+      login: "suspended",
+      name: null,
+      avatarUrl: null,
+    });
+    await pool.query(
+      "INSERT INTO suspended_github_users (github_user_id, github_login) VALUES (51, 'suspended')",
+    );
+
+    expect(await users.findById(kept.id)).toMatchObject({ login: "kept" });
+    expect(await users.findById(suspended.id)).toBeNull();
+    expect(await users.isSuspended(51)).toBe(true);
+    expect(await users.isSuspended("51")).toBe(true);
+    expect(await users.isSuspended(50)).toBe(false);
+  });
 });

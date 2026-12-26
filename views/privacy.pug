@@ -41,6 +41,7 @@ block content
         li
           strong Your sign-in session:
           |  which account is signed in, a token that protects forms, and the short-lived values used while you connect GitHub, Mastodon, Bluesky or OpenRouter.
+      p If the operator suspends an account for breaking the #[a(href="/terms") terms], Homepost also keeps its GitHub user id and login, the reason and when it was suspended. These stay after the account's other data is deleted, so the suspension still holds if it signs in again.
 
     section.landing-section
       h2 What is not stored
@@ -96,7 +97,7 @@ block content
 
     section.landing-section
       h2 Deleting your data
-      p The delete action on your #[a(href="/account") account page] removes everything Homepost stores about you: your account, settings, connections, keys and sessions. It tries to revoke your Mastodon and Bluesky tokens first; if a server can't be reached, the deletion goes ahead and the tokens are deleted here anyway. Your OpenRouter key is deleted, but Homepost can't revoke it, so revoke it on OpenRouter too. Deletion can't reach the logs above, which are deleted after 30 days, or the database host's restore history, which keeps deleted data for a limited time so the database can be recovered after a failure. Disconnecting a network on its own revokes its token where the network supports that: Mastodon and Bluesky do, but OpenRouter doesn't let apps revoke a key, so revoke it on OpenRouter as well. To remove the GitHub App from your repository, uninstall it in your GitHub settings.
+      p The delete action on your #[a(href="/account") account page] removes everything Homepost stores about you: your account, settings, connections, keys and sessions. The one exception is a suspended account's GitHub user id, login and the reason for the suspension, which are kept so the suspension holds. It tries to revoke your Mastodon and Bluesky tokens first; if a server can't be reached, the deletion goes ahead and the tokens are deleted here anyway. Your OpenRouter key is deleted, but Homepost can't revoke it, so revoke it on OpenRouter too. Deletion can't reach the logs above, which are deleted after 30 days, or the database host's restore history, which keeps deleted data for a limited time so the database can be recovered after a failure. Disconnecting a network on its own revokes its token where the network supports that: Mastodon and Bluesky do, but OpenRouter doesn't let apps revoke a key, so revoke it on OpenRouter as well. To remove the GitHub App from your repository, uninstall it in your GitHub settings.
 
     section.landing-section
       h2 Contact

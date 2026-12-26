@@ -278,6 +278,8 @@ router.get("/login", limiters.signIn, function (req, res) {
     pageTitle: "Sign in",
     bodyClass: "login-page",
     error: LOGIN_ERRORS[req.query.error],
+    // its message links the terms page's abuse contact, so the view writes it out
+    suspended: req.query.error === "suspended",
     // signing in fails until the App's callback URL is updated, so it is said here too
     callbackMismatch: callbackMismatch(config, origin(req)),
   });

@@ -14,6 +14,11 @@ block content
       | .
     if error
       .alert(role="alert")= error
+    if suspended
+      .alert(role="alert")
+        | This account is suspended. If you think this is a mistake, write to the abuse contact on the#{" "}
+        a(href="/terms") terms page
+        | .
     if callbackMismatch
       +callbackNotice(callbackMismatch)
     +githubButton

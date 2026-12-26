@@ -39,6 +39,9 @@ function memoryUsers() {
       const user = rows.find((row) => row.id === String(id));
       return user ? { ...user } : null;
     },
+    async isSuspended() {
+      return false;
+    },
   };
 }
 
