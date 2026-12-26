@@ -34,6 +34,8 @@ const config = {
   commit_sha: process.env.COMMIT_SHA || "", //the deployed commit, shown in the footer
   //the service's public address, such as https://homepost.site, for absolute links (og:url)
   public_url: (process.env.PUBLIC_URL || "").trim().replace(/\/+$/, ""),
+  //the address /terms and /privacy give for questions and abuse reports; empty links GitHub issues
+  contact_email: (process.env.CONTACT_EMAIL || "").trim(),
 };
 
 //Outside production with no GITHUB_APP_ID, the App created at /setup/local (github-app.json in

@@ -91,7 +91,10 @@ block content
 
     section.landing-section
       h2 Contact
-      p Open an #[a(href=sourceUrl + "/issues") issue on GitHub] with questions. For security problems, follow #[a(href=securityUrl) SECURITY.md] instead.
+      if contactEmail
+        p Email #[a(href="mailto:" + contactEmail)= contactEmail] with questions. For security problems, follow #[a(href=securityUrl) SECURITY.md] instead.
+      else
+        p Open an #[a(href=sourceUrl + "/issues") issue on GitHub] with questions. For security problems, follow #[a(href=securityUrl) SECURITY.md] instead.
 
     section.landing-section
       h2 Changes

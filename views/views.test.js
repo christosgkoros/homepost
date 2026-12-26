@@ -45,11 +45,20 @@ describe("footer", () => {
     expect(render("login", {})).toContain(securityLink);
     expect(render("index", { user, note: "", title: "", tags: "" })).toContain(securityLink);
     expect(render("login", { commit: commitInfo(sha) })).toContain(
-      `<footer class="site-footer">${securityLink} · ${privacyLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
+      `<footer class="site-footer">${securityLink} · ${privacyLink} · ${termsLink} · <a href="https://github.com/christosgkoros/homepost/commit/${sha}"`,
     );
   });
 
   const privacyLink = '<a href="/privacy">Privacy</a>';
+  const termsLink = '<a href="/terms">Terms</a>';
+
+  it("links the terms next to Privacy on every page, signed in or not", () => {
+    expect(render("login", {})).toContain(`${privacyLink} · ${termsLink}`);
+    expect(render("index", { user, note: "", title: "", tags: "" })).toContain(
+      `${privacyLink} · ${termsLink}`,
+    );
+    expect(render("terms", {})).toContain(`${privacyLink} · ${termsLink}`);
+  });
 
   it("links the privacy page next to Source and Security on every page", () => {
     expect(render("login", {})).toContain(`${securityLink} · ${privacyLink}`);
@@ -422,6 +431,71 @@ describe("privacy", () => {
     expect(html).toContain(`<a href="${sourceUrl}/commits/main/views/privacy.pug">`);
     expect(html).toContain("<code>connect.sid</code>");
     expect(html).not.toContain("<script");
+  });
+
+  it("gives the contact email as a mailto: link when one is set", () => {
+    const withEmail = render("privacy", { sourceUrl, securityUrl, contactEmail: "hi@example.com" });
+    expect(withEmail).toContain('Email <a href="mailto:hi@example.com">hi@example.com</a>');
+    expect(withEmail).not.toContain(`${sourceUrl}/issues`);
+    expect(html).not.toContain("mailto:");
+  });
+});
+
+describe("terms", () => {
+  const sourceUrl = "https://github.com/christosgkoros/homepost";
+  const securityUrl = `${sourceUrl}/blob/main/SECURITY.md`;
+  const html = render("terms", { sourceUrl, securityUrl });
+
+  it("has a last-updated date and its sections in order", () => {
+    const order = [
+      "<h1>Terms of use</h1>",
+      "Last updated: ",
+      "<h2>What Homepost is</h2>",
+      "<h2>What you may not use it for</h2>",
+      "<h2>What you publish is yours</h2>",
+      "<h2>Suspending and deleting accounts</h2>",
+      "<h2>Reporting abuse</h2>",
+      "<h2>Open source</h2>",
+      "<h2>Changes</h2>",
+      '<footer class="site-footer">',
+    ].map((marker) => html.indexOf(marker));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toMatch(/Last updated: \d{1,2} \w+ \d{4}/);
+  });
+
+  it("names the service's limits and what may not be posted", () => {
+    expect(html).toContain("free service");
+    expect(html).toContain("no warranty");
+    expect(html).toContain("may change or stop");
+    for (const word of ["spam", "harassment", "illegal", "pretend to be someone else", "malware"]) {
+      expect(html).toContain(word);
+    }
+    expect(html).toContain("that are yours");
+    expect(html).toContain("You are responsible for everything you publish");
+    expect(html).toContain("may suspend or delete an account");
+  });
+
+  it("links the account page, the repository, AGPL-3.0, SECURITY.md and its own history", () => {
+    expect(html).toContain('<a href="/account">account page</a>');
+    expect(html).toContain(`<a href="${sourceUrl}">its repository on GitHub</a>`);
+    expect(html).toContain("AGPL-3.0");
+    expect(html).toContain(`<a href="${securityUrl}">SECURITY.md</a>`);
+    expect(html).toContain(`<a href="${sourceUrl}/commits/main/views/terms.pug">`);
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("topbar");
+  });
+
+  it("sends abuse reports to the contact email, or to GitHub issues without one", () => {
+    expect(html).toContain(`<a href="${sourceUrl}/issues">issue on GitHub</a>`);
+    expect(html).not.toContain("mailto:");
+    const withEmail = render("terms", {
+      sourceUrl,
+      securityUrl,
+      contactEmail: "abuse@example.com",
+    });
+    expect(withEmail).toContain('<a href="mailto:abuse@example.com">abuse@example.com</a>');
+    expect(withEmail).not.toContain(`${sourceUrl}/issues`);
   });
 });
 

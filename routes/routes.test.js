@@ -531,6 +531,60 @@ describe("GET /privacy", () => {
   });
 });
 
+describe("CONTACT_EMAIL on /privacy and /terms", () => {
+  const config = require("../config");
+  const realContactEmail = config.contact_email;
+  afterEach(() => {
+    config.contact_email = realContactEmail;
+  });
+
+  for (const page of ["/privacy", "/terms"]) {
+    it(`${page} links the contact email when it is set`, async () => {
+      config.contact_email = "abuse@example.com";
+      const res = await request(app).get(page);
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('<a href="mailto:abuse@example.com">abuse@example.com</a>');
+      expect(res.text).not.toContain('href="https://github.com/christosgkoros/homepost/issues"');
+    });
+
+    it(`${page} links the repository's issues without it`, async () => {
+      config.contact_email = "";
+      const res = await request(app).get(page);
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('href="https://github.com/christosgkoros/homepost/issues"');
+      expect(res.text).not.toContain("mailto:");
+    });
+  }
+});
+
+describe("GET /terms", () => {
+  const config = require("../config");
+  const realContactEmail = config.contact_email;
+  beforeEach(() => {
+    config.contact_email = "abuse@example.com";
+  });
+  afterEach(() => {
+    config.contact_email = realContactEmail;
+  });
+
+  it("is public: signed-out visitors get the page, not a redirect", async () => {
+    const res = await request(app).get("/terms");
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("text/html");
+    expect(res.text).toContain("<title>Terms of use · Homepost</title>");
+    expect(res.text).toContain('href="mailto:abuse@example.com"');
+    expect(res.text).toContain('<a href="/terms">Terms</a>');
+    expect(res.text).not.toContain("topbar");
+  });
+
+  it("renders for signed-in users too, with the contact link", async () => {
+    const res = await request(app).get("/terms").set("x-test-user", "u1");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("<h2>Reporting abuse</h2>");
+    expect(res.text).toContain('href="mailto:abuse@example.com"');
+  });
+});
+
 describe("GET /", () => {
   const config = require("../config");
   const realPublicUrl = config.public_url;
