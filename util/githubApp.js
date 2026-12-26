@@ -8,6 +8,7 @@ const TIMEOUT_MS = 10_000;
 const REFRESH_EARLY_MS = 5 * 60 * 1000; //mint a new token this long before the old one expires
 const MAX_READ_BYTES = 64 * 1024; //repoReader skips bigger files
 const READ_TIMEOUT_MS = 5000; //how long a repoReader caller waits for GitHub (setup, post check)
+const VISIBILITY_TTL_MS = 10 * 60 * 1000; //how long repoIsPublic remembers an answer
 const MARKDOWN = /\.(md|markdown)$/i;
 const encodePath = (path) => String(path).split("/").map(encodeURIComponent).join("/");
 
@@ -34,6 +35,7 @@ function createGitHubApp({
   now = Date.now,
 }) {
   const cache = new Map(); //"installation:repo" -> { token, expiresAt }
+  const visibility = new Map(); //"installation:repo" -> { isPublic, expiresAt }
 
   // Errors carry the status only, never the response body
   // signal, when given, can end the call before the timeout does
@@ -76,6 +78,19 @@ function createGitHubApp({
     return { token, expiresAt: Date.parse(expires_at) };
   }
 
+  // A token that can write contents to one repo only, reused until shortly before it expires
+  async function repoToken({ installationId, repoId }) {
+    const key = `${installationId}:${repoId}`;
+    const cached = cache.get(key);
+    if (cached && cached.expiresAt - REFRESH_EARLY_MS > now()) return cached.token;
+    const fresh = await mint(installationId, {
+      repository_ids: [Number(repoId)],
+      permissions: { contents: "write" },
+    });
+    cache.set(key, fresh);
+    return fresh.token;
+  }
+
   return {
     // The account the App was installed on: { id, type } (type is "User" or "Organization")
     async getInstallationAccount(installationId) {
@@ -96,17 +111,25 @@ function createGitHubApp({
       return repositories.map((repo) => ({ id: repo.id, fullName: repo.full_name }));
     },
 
-    // A token that can write contents to one repo only, reused until shortly before it expires
-    async repoToken({ installationId, repoId }) {
+    repoToken,
+
+    // Whether anyone can read the repo on GitHub (GET /repos/{owner}/{repo}, with the cached
+    // repoToken), so the pages can warn that drafts committed there are public. Only a repo
+    // GitHub calls public is; internal and private ones aren't. The answer is kept in memory
+    // for 10 minutes, never stored. Errors carry the status only.
+    /**
+     * @param {{ installationId: string|number, repoId: string|number, repoFullName: string }} repo
+     * @param {{ signal?: AbortSignal }} [options]
+     */
+    async repoIsPublic({ installationId, repoId, repoFullName }, { signal } = {}) {
       const key = `${installationId}:${repoId}`;
-      const cached = cache.get(key);
-      if (cached && cached.expiresAt - REFRESH_EARLY_MS > now()) return cached.token;
-      const fresh = await mint(installationId, {
-        repository_ids: [Number(repoId)],
-        permissions: { contents: "write" },
-      });
-      cache.set(key, fresh);
-      return fresh.token;
+      const cached = visibility.get(key);
+      if (cached && cached.expiresAt > now()) return cached.isPublic;
+      const token = await repoToken({ installationId, repoId });
+      const repo = await api(`/repos/${encodePath(repoFullName)}`, { token, signal });
+      const isPublic = repo?.private === false && (repo.visibility ?? "public") === "public";
+      visibility.set(key, { isPublic, expiresAt: now() + VISIBILITY_TTL_MS });
+      return isPublic;
     },
 
     // Read-only access to one repo, for guessing the site type at setup and checking existing

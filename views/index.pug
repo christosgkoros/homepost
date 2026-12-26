@@ -131,6 +131,10 @@ block content
           |  Save as draft
         .field-meta
           span Drafts get #{draftKey}, no post link, and aren't shared.
+        //- routes/index.js draftsArePublic; nothing when the visibility couldn't be read
+        if publicDrafts
+          .field-meta(data-public-drafts)
+            span Your repository is public, so anyone can read drafts on GitHub, and they stay in its history.
 
     .composer-actions
       //- Publish comes first: it is the button Enter in a field submits with

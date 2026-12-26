@@ -444,6 +444,12 @@ describe("privacy", () => {
     expect(html).not.toContain("One exception to know about");
   });
 
+  it("says drafts in a public repository can be read and stay in its history", () => {
+    expect(html).toContain(
+      "Drafts are committed to your repository too: when the repository is public, anyone can read them on GitHub, and they stay in its history",
+    );
+  });
+
   it("gives the contact email as a mailto: link when one is set", () => {
     const withEmail = render("privacy", { sourceUrl, securityUrl, contactEmail: "hi@example.com" });
     expect(withEmail).toContain('Email <a href="mailto:hi@example.com">hi@example.com</a>');

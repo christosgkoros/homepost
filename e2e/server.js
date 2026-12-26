@@ -99,6 +99,8 @@ const posts = {
 };
 app.locals.githubApp = {
   repoToken: async () => "e2e-token",
+  // A public repo, so the composer and /settings warn that drafts can be read on GitHub
+  repoIsPublic: async () => true,
   repoReader: async () => ({
     listMarkdown: async () => Object.keys(posts),
     readFile: async (path) => posts[path] ?? null,
