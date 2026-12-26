@@ -14,6 +14,10 @@ Outside production the server listens on `127.0.0.1` only, because the data fold
 
 Stop the server and delete `.homepost-data/` (or your `HOMEPOST_DATA_DIR`): the next `npm start` begins again from the setup page. The GitHub App you created stays on github.com, so delete it there by hand (Settings > Developer settings > GitHub Apps > your App > Advanced > Delete GitHub App), and disconnect Homepost from Mastodon, Bluesky and OpenRouter there too if you had connected them.
 
+### Health check
+
+`GET /healthz` answers `200 ok` (`Cache-Control: no-store`) for uptime checks: it runs before sessions and the request log, so it sets no cookie, writes no log line and doesn't touch the database.
+
 ## Settings
 
 [`config.js`](../config.js) reads every variable below; [`env.example`](../env.example) lists them with comments. Copy it to `.env` and fill it in, and never commit `.env`. Mastodon, Bluesky and OpenRouter are connected per user on `/settings`, not through variables.

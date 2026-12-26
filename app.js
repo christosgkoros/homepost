@@ -30,6 +30,7 @@ const { createGitHubApp } = require("./util/githubApp");
 const { createSetupRouter } = require("./routes/setup");
 const { createLocalSetupRouter } = require("./routes/localSetup");
 const { createWebhookRouter } = require("./routes/webhooks");
+const { createHealthRouter } = require("./routes/health");
 const mastodonRouter = require("./routes/mastodon");
 const { createMastodonStore } = require("./db/mastodon");
 const { createMastodonClient } = require("./util/mastodon");
@@ -76,6 +77,9 @@ app.locals.blueskyClientFor = blueskyClientFactory({
   production: config.production,
 });
 app.set("trust proxy", 1); //Cloud Run terminates TLS in front of the app
+
+//the uptime check: before sessions and the request log, so no cookie, no log line, no database
+app.use(createHealthRouter());
 
 //Bluesky client metadata and JWKS: public GETs fetched by authorization servers, so no session
 app.use("/oauth/bluesky", createBlueskyOAuthRouter({ key: blueskyKey }));
