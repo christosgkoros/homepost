@@ -453,7 +453,7 @@ const BLUESKY_NOTICES = {
 
 const pick = (table, outcome) => (Object.hasOwn(table, outcome) ? table[outcome] : undefined);
 
-// Where today's first photo of a note called "My note" would go and how it would be linked,
+// Where today's first photo of a post called "My post" would go and how it would be linked,
 // outside a page bundle; undefined while either field is invalid. Empty fields mean the
 // generator's defaults.
 function photoExample({ imageDir, imageUrl }, defaults, date = new Date()) {
@@ -462,7 +462,7 @@ function photoExample({ imageDir, imageUrl }, defaults, date = new Date()) {
     imageDir: imageDir || defaults.imageDir,
     imageUrl: imageUrl || defaults.imageUrl,
   };
-  return imageLocation("note.md", date, "my-note-1.jpg", options);
+  return imageLocation("post.md", date, "my-post-1.jpg", options);
 }
 
 async function renderSettings(req, res, values, extra = {}) {

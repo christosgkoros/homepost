@@ -108,7 +108,7 @@ function hint(key, settings) {
   if (DATE_KEYS.includes(key)) return `Choose ${key} as the date key.`;
   if (TAGS_KEYS.includes(key)) return `Choose ${key} as the tags key.`;
   if (DESCRIPTION_KEYS.includes(key)) {
-    return `Choose ${key} as the description, taken from the note's first sentence.`;
+    return `Choose ${key} as the description, taken from the first sentence of each post.`;
   }
   if (key === "draft" || key === "published") {
     return supportsDrafts(settings.generator, settings.siteSkipsDrafts)
@@ -167,7 +167,7 @@ function schemaHint(field, settings) {
     return "Homepost can't write a date under this name; mark it .optional() in the schema.";
   }
   if (field.type === "image") {
-    return "Homepost can't add an image to every note; mark it .optional() in the schema.";
+    return "Homepost can't add an image to every post; mark it .optional() in the schema.";
   }
   return hint(field.key, settings);
 }
