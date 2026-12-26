@@ -5,6 +5,9 @@
 // falls back to the site's existing posts.
 
 const MAX_SCHEMA_BYTES = 64 * 1024;
+// How deeply brackets and template literals may nest. Real configs stay far below it; past it the
+// file gives null, so deeply nested input can't exhaust the stack.
+const MAX_DEPTH = 64;
 const SCHEMA_PATHS = [
   "src/content.config.ts",
   "src/content.config.mts",
@@ -32,26 +35,28 @@ function skipQuoted(source, i) {
 }
 
 // The end of a `…` template starting at i, or -1. ${…} parts are skipped with their own strings,
-// templates and comments; dynamic says whether there were any.
-function skipTemplate(source, i) {
+// templates and comments; dynamic says whether there were any. depth counts the templates this
+// one sits in, and nesting past MAX_DEPTH gives -1.
+function skipTemplate(source, i, depth = 0) {
+  if (depth >= MAX_DEPTH) return { end: -1 };
   let dynamic = false;
   for (let j = i + 1; j < source.length; j++) {
     if (source[j] === "\\") j++;
     else if (source[j] === "`") return { end: j + 1, dynamic };
     else if (source[j] === "$" && source[j + 1] === "{") {
       dynamic = true;
-      let depth = 1;
+      let braces = 1;
       j += 2;
-      while (j < source.length && depth) {
+      while (j < source.length && braces) {
         const c = source[j];
         if (c === "'" || c === '"') j = skipQuoted(source, j);
-        else if (c === "`") j = skipTemplate(source, j).end;
+        else if (c === "`") j = skipTemplate(source, j, depth + 1).end;
         else if (c === "/" && source[j + 1] === "*") {
           const close = source.indexOf("*/", j + 2);
           j = close === -1 ? -1 : close + 2;
         } else {
-          if (c === "{") depth++;
-          if (c === "}") depth--;
+          if (c === "{") braces++;
+          if (c === "}") braces--;
           j++;
         }
         if (j < 1) return { end: -1 };
@@ -82,7 +87,7 @@ function skipRegex(source, i) {
 
 // The source as tokens: { t: "id" | "str" | "num" | "re" | "p", v }, a str's v being null for a
 // template with ${…}. Each bracket token gets m, the index of its partner. null when a string or
-// comment doesn't end or the brackets don't pair up.
+// comment doesn't end, the brackets don't pair up or they nest deeper than MAX_DEPTH.
 /** @typedef {{ t: string, v?: string | null, m?: number }} Token */
 
 /**
@@ -132,7 +137,10 @@ function tokenize(source) {
     } else {
       const v = source.startsWith("...", i) ? "..." : source.startsWith("=>", i) ? "=>" : c;
       const token = { t: "p", v };
-      if (OPEN[v]) open.push(tokens.length);
+      if (OPEN[v]) {
+        if (open.length >= MAX_DEPTH) return null;
+        open.push(tokens.length);
+      }
       if (CLOSE.has(v)) {
         const k = open.pop();
         if (k === undefined || OPEN[tokens[k].v] !== v) return null;
