@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The hero picture on the landing page, in the README and on the social card shows the note as a Markdown file in your repository (`yourname/blog` › `content/2026/05/12/squeaky-gate-fixed.md`, with its front matter and the generators it works with), then "Your site rebuilds as usual", instead of a post in a browser window. `npm run social-preview` exports the social card's PNG with Playwright's Chromium, and `e2e/images.spec.js` checks that every label in the SVGs fits its box.
 - The `Release` workflow creates the GitHub Release for each `v*` tag after it deploys, with that version's section of this file as its notes, followed by the image digest and how to verify it.
 
 ## [0.1.3] - 2026-12-26
