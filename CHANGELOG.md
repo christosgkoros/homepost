@@ -6,17 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The `Release` workflow creates the GitHub Release for each `v*` tag after it deploys, with that version's section of this file as its notes, followed by the image digest and how to verify it.
+
+## [0.1.3] - 2026-12-26
+
 ### Added
 
 - `/setup` and `/settings` suggest choosing "Only select repositories" on GitHub, with a link to the installation's settings, when the GitHub App was given all of your repositories. It is advice: setup still works.
+
+### Changed
+
+- The landing page, README and SECURITY.md say the App writes only to the repository you choose, and that "Only select repositories" keeps it from reaching the others.
 
 ### Fixed
 
 - The repo picker lists every repository the App can see, sorted by name, up to 1,000; it used to stop at 100. Past 1,000 it says so and suggests choosing "Only select repositories".
 
-### Changed
+## [0.1.2] - 2026-12-26
 
-- The landing page, README and SECURITY.md say the App writes only to the repository you choose, and that "Only select repositories" keeps it from reaching the others.
+### Added
+
+- The operator can suspend a GitHub account: it can't sign in, and a session it already has ends on its next request. Suspensions are kept by GitHub user id, so they outlast deleting the account (migration `020_suspended_github_users.sql`).
+- An [operations runbook](docs/operations.md) with the SQL for looking up users, suspending and lifting suspensions, ending sessions and deleting data.
+
+### Changed
 
 - The health check moved from `GET /healthz` to `GET /health`: Cloud Run answers `/healthz` itself, so it never reached the app. `/healthz` is gone.
 
@@ -63,6 +78,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A public landing page for signed-out visitors and a privacy page linked from every footer.
 - An account page showing your connections, with disconnects and account deletion that revokes connections before deleting your data.
 
-[Unreleased]: https://github.com/christosgkoros/homepost/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/christosgkoros/homepost/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/christosgkoros/homepost/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/christosgkoros/homepost/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/christosgkoros/homepost/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/christosgkoros/homepost/releases/tag/v0.1.0
