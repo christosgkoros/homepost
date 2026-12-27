@@ -188,4 +188,12 @@ Running Homepost as a service for other people (as [homepost.site](https://homep
 
 A production image builds from the [`Dockerfile`](../Dockerfile) with `docker build .`; it sets `NODE_ENV=production` and exposes port 3000 (`PORT` overrides it). Homepost itself runs on Cloud Run from that image, with the variables above as Cloud Run environment variables and secrets. A `v*` tag deploys it through the [`Release`](../.github/workflows/release.yml) workflow, which also attests the image's build provenance ([`SECURITY.md`](../SECURITY.md#build-provenance)).
 
+To release:
+
+1. Move the changes under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) into a dated `## [X.Y.Z] - YYYY-MM-DD` section, with its compare link at the bottom, in a PR, and merge it.
+2. Apply any new migrations to the production database (`npm run db:migrate` with its `DATABASE_URL`): a deploy doesn't run them, and new code may need them.
+3. Tag the merge commit and push the tag: `git tag -a vX.Y.Z -m vX.Y.Z <sha> && git push origin refs/tags/vX.Y.Z`.
+
+The workflow builds, attests and deploys the image, then creates the GitHub Release `Homepost X.Y.Z` with that changelog section as its notes, followed by the image digest, the `gh attestation verify` command and a link comparing it with the previous tag. Without a section for the version it uses GitHub's generated notes and warns in the run summary. A release that already exists for the tag is left as it is.
+
 Looking users up, suspending someone, ending their sessions and deleting their data on request are done by hand with SQL: see the [operations runbook](operations.md).

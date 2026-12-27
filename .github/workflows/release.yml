@@ -36,6 +36,8 @@ jobs:
       contents: read
       id-token: write # the OIDC token Google Cloud and the attestation are signed with
       attestations: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
 
@@ -84,3 +86,58 @@ jobs:
             echo
             echo "Verify: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The GitHub Release for the tag, once the deploy has succeeded. The only job that can write
+  # to the repository; it builds and deploys nothing.
+  github-release:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the earlier tags, for the compare link
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release for $TAG already exists; leaving it as it is."
+            exit 0
+          fi
+          version="${TAG#v}"
+          notes="$RUNNER_TEMP/notes.md"
+          # This version's section of CHANGELOG.md, without its heading
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > "$notes"
+          generate=()
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            : > "$notes"
+            generate=(--generate-notes)
+            echo "::warning::CHANGELOG.md has no section for $version; using GitHub's generated notes."
+            echo "> CHANGELOG.md had no \`## [$version]\` section, so these notes are GitHub's generated ones." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # The tag just below this one by version, whatever order they were pushed in
+          previous="$(git tag --list 'v*' | sort -V | grep -B 1 -xF "$TAG" | head -n 1 || true)"
+          [ "$previous" = "$TAG" ] && previous=""
+          {
+            echo
+            echo "### Build"
+            echo
+            echo "- Image: \`$IMAGE@$DIGEST\`, live at https://homepost.site."
+            echo "- Verify: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY\`"
+            if [ -n "$previous" ]; then
+              echo
+              echo "**Full changes:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$previous...$TAG"
+            fi
+          } >> "$notes"
+          gh release create "$TAG" --verify-tag --title "Homepost $version" --notes-file "$notes" "${generate[@]}"
