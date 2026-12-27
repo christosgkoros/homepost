@@ -16,7 +16,8 @@
     "audit": "node scripts/audit.mjs",
     "agent": "node scripts/agent-loop.mjs",
     "db:up": "docker compose up -d --wait db",
-    "db:migrate": "node db/migrate.js"
+    "db:migrate": "node db/migrate.js",
+    "social-preview": "node scripts/social-preview.mjs"
   },
   "dependencies": {
     "@atproto/oauth-client-node": "^0.6.1",

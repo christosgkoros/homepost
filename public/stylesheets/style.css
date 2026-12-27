@@ -736,8 +736,8 @@ kbd {
   color: var(--muted);
 }
 
-/* Hero picture: phone, then the post on your site, then the network copies. Sizes are in em
-   so the whole picture scales with its font size. */
+/* Hero picture: phone, then the Markdown file in your repository, then the network copies.
+   Sizes are in em so the whole picture scales with its font size. */
 
 .hero-art {
   position: relative;
@@ -745,9 +745,9 @@ kbd {
   display: grid;
   grid-template-columns: 9.5em 3em minmax(0, 1fr);
   grid-template-areas:
-    "phone link site"
+    "phone link file"
+    "phone link build"
     "phone link posts";
-  row-gap: 1.6em;
   width: 100%;
   max-width: 560px;
   margin: 0 auto;
@@ -831,20 +831,21 @@ kbd {
   color: var(--accent);
 }
 
-.hero-site,
+.hero-file,
 .hero-post {
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
 
-.hero-site {
-  grid-area: site;
+/* The note as a Markdown file in your repository: its path, its contents, the generators */
+.hero-file {
+  grid-area: file;
   overflow: hidden;
   border-radius: 0.8em;
 }
 
-.hero-site-bar {
+.hero-file-bar {
   display: flex;
   align-items: center;
   gap: 0.6em;
@@ -853,43 +854,70 @@ kbd {
   background: var(--field);
 }
 
-.hero-dots {
-  display: flex;
-  gap: 0.3em;
+.hero-commit {
+  flex: none;
+  width: 1.6em;
+  height: 0.8em;
+  color: var(--muted);
 }
 
-.hero-dots span {
-  width: 0.55em;
-  height: 0.55em;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.hero-url {
+.hero-path {
   flex: 1;
   min-width: 0;
-  padding: 0.1em 0.7em;
-  border-radius: 999px;
-  background: var(--bg);
+  margin: 0;
   color: var(--muted);
   font-size: 0.9em;
 }
 
-.hero-site-body {
-  padding: 0.9em 1.1em 1.1em;
+.hero-repo {
+  color: var(--ink);
+  font-weight: 600;
 }
 
-.hero-date {
+.hero-repo,
+.hero-name {
+  white-space: nowrap;
+}
+
+.hero-code {
+  padding: 0.8em 1em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+
+.hero-code p {
   margin: 0;
+}
+
+.hero-fm {
+  color: var(--muted);
+}
+
+.hero-body {
+  margin-top: 0.3em !important;
+}
+
+.hero-generators {
+  margin: 0;
+  padding: 0.4em 1em;
+  border-top: 1px solid var(--line);
+  background: var(--field);
   color: var(--muted);
   font-size: 0.85em;
 }
 
-.hero-text {
-  margin: 0.3em 0 0;
-  font-family: var(--serif);
-  font-size: 1.2em;
-  line-height: 1.35;
+/* The step from the file to the copies, between the two dashed lines */
+.hero-build {
+  grid-area: build;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 3em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85em;
+  text-align: center;
 }
 
 .hero-posts {
@@ -910,13 +938,13 @@ kbd {
   animation-delay: 0.5s;
 }
 
-/* The dashed line up to the post on your site */
+/* The dashed line up to the file, as tall as .hero-build (3em at 0.85em) */
 .hero-post::before {
   content: "";
   position: absolute;
   bottom: 100%;
   left: 50%;
-  height: 1.6em;
+  height: 2.55em;
   border-left: 2px dashed var(--accent);
 }
 

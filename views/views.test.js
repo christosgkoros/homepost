@@ -229,6 +229,28 @@ describe("landing", () => {
     expect(art).not.toContain("@");
   });
 
+  it("draws the note as a Markdown file in your repository, with the generators named", () => {
+    const art = html.slice(html.indexOf('class="hero-art"'), html.indexOf("</section>"));
+    const file = between(art, '<div class="hero-file">', '<p class="hero-build">');
+    const text = (markup) => markup.replace(/<[^>]+>/g, "");
+    // The path and front matter are the landing sample's, which is what publishNote writes
+    const sample = sampleNoteFile();
+    expect(text(between(file, '<p class="hero-path">', "</p>"))).toBe(
+      `yourname/blog › ${sample.path}`,
+    );
+    expect(file).toContain("content/<wbr>2026/<wbr>05/<wbr>12/<wbr>");
+    expect(sample.content).toContain('title = "Squeaky gate fixed"');
+    expect(file).toContain('<p>title = "Squeaky gate fixed"</p>');
+    expect(file).toContain('<p>tags = ["home", "diy"]</p>');
+    expect(file.match(/<p class="hero-fm">\+\+\+<\/p>/g)).toHaveLength(2);
+    expect(file).toContain(
+      '<p class="hero-body">Finally fixed the squeaky gate. Two screws and a bit of oil.</p>',
+    );
+    expect(file).toContain('<p class="hero-generators">Hugo · Jekyll · Eleventy · Astro</p>');
+    expect(art).toContain('<p class="hero-build">Your site rebuilds as usual</p>');
+    expect(art).not.toContain("hero-site");
+  });
+
   // The markup from start up to the first end after it
   const between = (page, start, end) => {
     const from = page.indexOf(start);

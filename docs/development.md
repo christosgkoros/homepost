@@ -142,11 +142,13 @@ Specs use `test` from [`e2e/fixtures.js`](../e2e/fixtures.js), which fails on an
 
 ## Social preview image
 
-[`docs/images/social-preview.svg`](images/social-preview.svg) is the card shown when the repo or the landing page is shared; the landing page serves its PNG export as `og:image`. After changing the SVG, export it again and commit both:
+[`docs/images/social-preview.svg`](images/social-preview.svg) is the card shown when the repo or the landing page is shared; the landing page serves its PNG export as `og:image`. After changing the SVG, export it again with Playwright's Chromium (`npx playwright install chromium` once) and commit both:
 
 ```sh
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 --screenshot="$PWD/public/images/social-preview.png" "file://$PWD/docs/images/social-preview.svg"
+npm run social-preview
 ```
+
+The README hero ([`hero-light.svg`](images/hero-light.svg) and [`hero-dark.svg`](images/hero-dark.svg), which differ only in palette) and the social card are hand-written SVG, where nothing wraps or clips text. [`e2e/images.spec.js`](../e2e/images.spec.js) fails when a label runs out of the box it is drawn in.
 
 Then upload the PNG as the repo's social preview (Settings → General → Social preview).
 

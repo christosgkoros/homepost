@@ -3,7 +3,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
-    <img src="docs/images/hero-light.svg" width="560" alt="A phone shows a short note, “Finally fixed the squeaky gate. Two screws and a bit of oil.”, tagged home and diy, with a Publish button. A dashed line leads to the same note as a post on yourname.example, and from there to copies on Mastodon and Bluesky that link back to it.">
+    <img src="docs/images/hero-light.svg" width="560" alt="A phone shows a short note, “Finally fixed the squeaky gate. Two screws and a bit of oil.”, tagged home and diy, with a Publish button. A dashed line leads to the same note as a Markdown file in the repository yourname/blog, at content/2026/05/12/squeaky-gate-fixed.md, with its title and tags as front matter, and the line “Hugo · Jekyll · Eleventy · Astro” under it. Labelled “Your site rebuilds as usual”, dashed lines lead on to copies on Mastodon and Bluesky that link back to yourname.example.">
   </picture>
 </p>
 

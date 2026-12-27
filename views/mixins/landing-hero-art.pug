@@ -1,5 +1,6 @@
-//- The landing page's hero picture: a note written on a phone becomes a post on your own site,
-//- then on Mastodon and Bluesky. Plain markup and CSS (.hero-art in style.css), decorative only,
+//- The landing page's hero picture: a note written on a phone becomes a Markdown file in your
+//- site's repository, your site rebuilds as usual, and the post is shared on Mastodon and
+//- Bluesky with a link back. Plain markup and CSS (.hero-art in style.css), decorative only,
 //- so screen readers skip it. The sample site and text belong to nobody.
 mixin landingHeroArt
   .hero-art(aria-hidden="true")
@@ -12,16 +13,23 @@ mixin landingHeroArt
         span.hero-publish Publish
     svg.hero-link(viewBox="0 0 40 100" preserveAspectRatio="none" focusable="false")
       path(d="M2 55 C 24 55, 16 18, 38 18" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 5" vector-effect="non-scaling-stroke")
-    .hero-site
-      .hero-site-bar
-        span.hero-dots
-          span
-          span
-          span
-        span.hero-url yourname.example
-      .hero-site-body
-        p.hero-date 12 May
-        p.hero-text Finally fixed the squeaky gate. Two screws and a bit of oil.
+    .hero-file
+      .hero-file-bar
+        //- A commit glyph: the note lands in your repository as one commit
+        svg.hero-commit(viewBox="0 0 20 10" focusable="false")
+          path(d="M0 5 H5.5 M14.5 5 H20" fill="none" stroke="currentColor" stroke-width="1.5")
+          circle(cx="10" cy="5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.5")
+        //- <wbr> after each slash, so a narrow screen wraps the path between folders, never mid-word
+        p.hero-path
+          | <span class="hero-repo">yourname/blog</span> › content/<wbr>2026/<wbr>05/<wbr>12/<wbr><span class="hero-name">squeaky-gate-fixed.md</span>
+      .hero-code
+        p.hero-fm +++
+        p title = "Squeaky gate fixed"
+        p tags = ["home", "diy"]
+        p.hero-fm +++
+        p.hero-body Finally fixed the squeaky gate. Two screws and a bit of oil.
+      p.hero-generators Hugo · Jekyll · Eleventy · Astro
+    p.hero-build Your site rebuilds as usual
     .hero-posts
       .hero-post
         .hero-post-head
