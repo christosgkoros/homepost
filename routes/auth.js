@@ -76,7 +76,14 @@ function createAuthRouter({ config, users, fetch = globalThis.fetch }) {
         return res.redirect("/login?error=suspended");
       }
       const user = await users.upsertFromGitHub(profile);
-      req.login(user, (err) => (err ? next(err) : res.redirect("/")));
+      //signing in starts a new session: a note shared while signed out (GET /share) moves into it
+      const { sharedNote } = req.session;
+      req.login(user, (err) => {
+        if (err) return next(err);
+        if (typeof sharedNote !== "string" || !sharedNote) return res.redirect("/");
+        req.session.sharedNote = sharedNote;
+        res.redirect("/share");
+      });
     } catch (err) {
       next(err);
     }

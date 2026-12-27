@@ -36,6 +36,7 @@ const { noteCounters } = require("../util/postLimits");
 const { REPO_URL } = require("../util/version");
 const { callbackMismatch } = require("../util/localGitHubApp");
 const { MAX_IMAGES, imageLocation } = require("../util/images");
+const { sharedNote } = require("../util/share");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -320,6 +321,31 @@ router.get("/terms", limiters.pages, (req, res) => {
 router.get("/", limiters.pages, landingIfSignedOut, hasRepo, async function (req, res) {
   await renderComposer(req, res, { title: "", note: "", tags: "", share: res.locals.networks });
 });
+
+// The share target (public/site.webmanifest): opens the composer with what another app shared as
+// the body. A GET that publishes nothing, so no CSRF token. Signed out, the shared note is kept in
+// the session (capped by sharedNote) through sign-in, and routes/auth.js comes back here with it.
+router.get(
+  "/share",
+  limiters.pages,
+  (req, res, next) => {
+    const shared = sharedNote(req.query);
+    if (!req.isAuthenticated()) {
+      if (!shared) return res.redirect("/login");
+      req.session.sharedNote = shared;
+      return req.session.save((err) => (err ? next(err) : res.redirect("/login")));
+    }
+    const kept = typeof req.session?.sharedNote === "string" ? req.session.sharedNote : "";
+    if (req.session) delete req.session.sharedNote;
+    res.locals.sharedNote = shared || kept;
+    next();
+  },
+  hasRepo,
+  async (req, res) => {
+    const note = res.locals.sharedNote;
+    await renderComposer(req, res, { title: "", note, tags: "", share: res.locals.networks });
+  },
+);
 
 // Route to handle form submission
 router.post("/", limiters.pages, isAuthenticated, limiters.publish, hasRepo, async (req, res) => {
