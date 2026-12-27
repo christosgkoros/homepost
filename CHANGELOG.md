@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Share text and links to Homepost from Android's share sheet once it is installed: the manifest has a share target, and `GET /share` opens the composer with the shared text and link as the body. Signed out, the shared text is kept through sign-in. iOS Safari doesn't support sharing to web apps. See [docs/phone.md](docs/phone.md).
+
 ### Changed
 
 - The `Release` workflow creates the GitHub Release for each `v*` tag after it deploys, with that version's section of this file as its notes, followed by the image digest and how to verify it.

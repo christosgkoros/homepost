@@ -1,8 +1,24 @@
-# Reach your local Homepost from your phone
+# Homepost on your phone
+
+## Install it and share to it
+
+Homepost is a web app you can install, whether you use the hosted one or [run it for yourself](#reach-your-local-homepost-from-your-phone).
+
+**Android (Chrome):**
+
+1. Open Homepost and sign in.
+2. Open Chrome's menu (⋮) and choose **Add to Home screen**, then **Install**.
+3. In another app, tap **Share** on a link or some text and pick **Homepost** from the share sheet. If it isn't listed, look under **More**, or open Homepost once from the home screen and try again.
+
+Homepost opens the composer with the shared text as the body, followed by the shared link on its own line (unless the text already has it). The title stays empty, and nothing is published until you tap **Publish**. If you're signed out, you sign in first and then land in the composer with the shared text still there. Sharing photos isn't supported yet.
+
+**iPhone and iPad:** Safari can add Homepost to the home screen (**Share** > **Add to Home Screen**), but it doesn't support the Web Share Target API, so Homepost can't appear in the share sheet. Copy the text or link and paste it into the composer instead.
+
+## Reach your local Homepost from your phone
 
 When you run Homepost for yourself (see [Run it for yourself](../README.md#run-it-for-yourself)), it listens on `127.0.0.1:3000`, so only the computer it runs on can open it. Homepost is meant for posting from your phone, so here are two ways to reach it from there. Neither puts it on the public internet.
 
-## Recommended: Tailscale Serve
+### Recommended: Tailscale Serve
 
 [Tailscale](https://tailscale.com) puts your devices on a private network of their own, your tailnet. [Tailscale Serve](https://tailscale.com/kb/1312/serve) gives the computer running Homepost an HTTPS address on that tailnet, such as `https://laptop.tail1234.ts.net`, with a real certificate. Only devices signed in to your tailnet can reach it, and Homepost itself keeps listening on `127.0.0.1`.
 
@@ -26,19 +42,19 @@ When you run Homepost for yourself (see [Run it for yourself](../README.md#run-i
 
 5. Open the address on your phone, sign in with GitHub, and add it to your home screen.
 
-### The GitHub App's callback URL
+#### The GitHub App's callback URL
 
 GitHub only sends a sign-in back to a callback URL the GitHub App lists.
 
 - **Before the App exists** (a fresh `.homepost-data/`): with `PUBLIC_URL` set, the App created at `/setup/local` uses the tailnet address for every URL, its callback URL included. Open `/setup/local` at the tailnet address too, so GitHub sends you back to it.
 - **After the App exists**: its callback URL still names the address it was created on, such as `http://127.0.0.1:3000/auth/github/callback`, so signing in at the tailnet address fails. While `PUBLIC_URL` doesn't match it, `/settings` and the sign-in page say so and link to the App's settings on github.com. There, under **Callback URL**, add `https://laptop.tail1234.ts.net/auth/github/callback` (your address) and save. Once you sign in at the new address, Homepost notes the new callback URL and the notice goes away.
 
-### What changes with an HTTPS `PUBLIC_URL`
+#### What changes with an HTTPS `PUBLIC_URL`
 
 - The session cookie is `Secure`: browsers only send it over HTTPS. Sign in at the tailnet address, from the computer as well as the phone; signing in at `http://127.0.0.1:3000` no longer works while `PUBLIC_URL` is set.
 - Bluesky works only at `http://127.0.0.1` and `http://[::1]` without a Bluesky key, so it isn't offered at the tailnet address.
 
-## Alternative: your local network
+### Alternative: your local network
 
 To reach Homepost from devices on the same Wi-Fi without Tailscale, make it listen on every interface:
 
@@ -55,6 +71,6 @@ This is less safe than Tailscale Serve:
 
 Use it only on a network you trust, and stop the server, or start it without `HOST`, when you're done.
 
-## Out of scope
+### Out of scope
 
 Putting Homepost on the public internet, and tunnels other than Tailscale. To host it for others, see [Hosting it for others](development.md#hosting-it-for-others).
