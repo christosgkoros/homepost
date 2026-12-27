@@ -348,6 +348,49 @@
       });
     });
     updateAddPhoto();
+    takeSharedPhotos();
+  }
+
+  // Photos shared to Homepost wait in Cache Storage (public/javascripts/sw.js, which uses the same
+  // names). Each one under an hour old goes into a slot as if picked with Add photo, and all of
+  // them are deleted from the device: nothing is kept twice.
+  function takeSharedPhotos() {
+    if (typeof caches === "undefined") return;
+    const MAX_AGE_MS = 60 * 60 * 1000;
+    const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    caches
+      .has("homepost-shared-photos")
+      .then(function (has) {
+        if (!has) return;
+        return caches.open("homepost-shared-photos").then(function (cache) {
+          return cache.keys().then(function (keys) {
+            keys.sort(function (a, b) {
+              return a.url < b.url ? -1 : a.url > b.url ? 1 : 0;
+            });
+            return Promise.all(
+              keys.map(function (key) {
+                return cache.match(key).then(function (res) {
+                  return cache.delete(key).then(function () {
+                    if (!res) return null;
+                    const at = Number(res.headers.get("X-Shared-At"));
+                    const type = res.headers.get("Content-Type");
+                    if (!(Date.now() - at < MAX_AGE_MS) || TYPES.indexOf(type) === -1) return null;
+                    const name = decodeURIComponent(res.headers.get("X-File-Name") || "photo");
+                    return res.blob().then(function (blob) {
+                      return new File([blob], name, { type: type });
+                    });
+                  });
+                });
+              }),
+            );
+          });
+        });
+      })
+      .then(function (files) {
+        files = (files || []).filter(Boolean);
+        if (files.length) addFiles(files);
+      })
+      .catch(function () {});
   }
 
   note.addEventListener("input", function () {
@@ -460,6 +503,12 @@
 
   // Reset the buttons when the page comes back from the bfcache
   window.addEventListener("pageshow", resetButtons);
+
+  // The service worker that receives shared photos. Browsers only allow one on a secure origin
+  // (https, or localhost and 127.0.0.1).
+  if (window.isSecureContext && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+  }
 
   updateCount();
   updateChips();

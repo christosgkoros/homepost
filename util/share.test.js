@@ -7,13 +7,19 @@ const require = createRequire(import.meta.url);
 const { SHARE_MAX, sharedNote } = require("./share");
 
 describe("the manifest's share target", () => {
-  it("sends title, text and url to GET /share", () => {
+  it("posts title, text, url and the composer's photo types to /share", () => {
     const file = path.join(import.meta.dirname, "..", "public", "site.webmanifest");
     const manifest = JSON.parse(readFileSync(file, "utf8"));
     expect(manifest.share_target).toEqual({
       action: "/share",
-      method: "GET",
-      params: { title: "title", text: "text", url: "url" },
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [{ name: "files", accept: ["image/jpeg", "image/png", "image/webp", "image/gif"] }],
+      },
     });
   });
 });

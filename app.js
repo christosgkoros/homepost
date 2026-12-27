@@ -32,6 +32,7 @@ const { createSetupRouter } = require("./routes/setup");
 const { createLocalSetupRouter } = require("./routes/localSetup");
 const { createWebhookRouter } = require("./routes/webhooks");
 const { createHealthRouter } = require("./routes/health");
+const { createShareTargetRouter } = require("./routes/shareTarget");
 const mastodonRouter = require("./routes/mastodon");
 const { createMastodonStore } = require("./db/mastodon");
 const { createMastodonClient } = require("./util/mastodon");
@@ -85,6 +86,10 @@ app.use(securityHeaders({ production: config.production }));
 
 //the uptime check: before sessions and the request log, so no cookie, no log line, no database
 app.use(createHealthRouter());
+
+//the service worker and the share POST it catches: before sessions, body parsers and the CSRF
+//check, so a share POST that reaches the server has nothing parsed or stored
+app.use(createShareTargetRouter());
 
 //Bluesky client metadata and JWKS: public GETs fetched by authorization servers, so no session
 app.use("/oauth/bluesky", createBlueskyOAuthRouter({ key: blueskyKey }));

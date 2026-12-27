@@ -319,7 +319,14 @@ router.get("/terms", limiters.pages, (req, res) => {
 
 /* GET home page. */
 router.get("/", limiters.pages, landingIfSignedOut, hasRepo, async function (req, res) {
-  await renderComposer(req, res, { title: "", note: "", tags: "", share: res.locals.networks });
+  await renderComposer(req, res, {
+    title: "",
+    note: "",
+    tags: "",
+    share: res.locals.networks,
+    //a share POST that reached the server (routes/shareTarget.js) before the service worker was there
+    shareAgain: req.query.share === "reopen",
+  });
 });
 
 // The share target (public/site.webmanifest): opens the composer with what another app shared as

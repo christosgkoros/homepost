@@ -6,6 +6,8 @@
     "app.js",
     "scripts/*.mjs",
     "public/javascripts/composer.js",
+    //served at /sw.js by routes/shareTarget.js, which reads it as a file
+    "public/javascripts/sw.js",
     "**/*.test.{js,mjs}",
     // Playwright (npm run test:e2e) starts e2e/server.js and runs the specs
     "e2e/server.js",
