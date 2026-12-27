@@ -13,6 +13,10 @@ block content
       else
         p.muted(data-hint) Title and tags are optional.
 
+    if shareAgain
+      .alert(role="status" data-share-again)
+        | Homepost couldn't receive what you shared. Now that it's open, share it again.
+
     if reconnectUrl
       .alert(role="alert")
         | Your blog's repository isn't connected any more, so notes can't be published.

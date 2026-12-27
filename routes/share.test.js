@@ -142,3 +142,15 @@ describe("GET /share", () => {
     expect((await signIn(agent)).headers.location).toBe("/");
   });
 });
+
+describe("GET /?share=reopen", () => {
+  it("asks to share again after a share POST reached the server", async () => {
+    const agent = request.agent(buildApp().app);
+    await signIn(agent);
+    const res = await agent.get("/?share=reopen");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("data-share-again");
+    expect(res.text).toContain("share it again");
+    expect((await agent.get("/")).text).not.toContain("data-share-again");
+  });
+});

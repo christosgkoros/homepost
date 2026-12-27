@@ -10,7 +10,9 @@ Homepost is a web app you can install, whether you use the hosted one or [run it
 2. Open Chrome's menu (⋮) and choose **Add to Home screen**, then **Install**.
 3. In another app, tap **Share** on a link or some text and pick **Homepost** from the share sheet. If it isn't listed, look under **More**, or open Homepost once from the home screen and try again.
 
-Homepost opens the composer with the shared text as the body, followed by the shared link on its own line (unless the text already has it). The title stays empty, and nothing is published until you tap **Publish**. If you're signed out, you sign in first and then land in the composer with the shared text still there. Sharing photos isn't supported yet.
+Homepost opens the composer with the shared text as the body, followed by the shared link on its own line (unless the text already has it). The title stays empty, and nothing is published until you tap **Publish**. If you're signed out, you sign in first and then land in the composer with the shared text still there.
+
+You can share photos too, up to 4 JPEG, PNG, WebP or GIF photos at a time, for example from your gallery. They go into the composer's photo slots as if you had picked them with **Add photo**, with the same size limits, and their alt text starts empty. Until you publish, the photos stay on your phone: Homepost's service worker keeps them in the browser's storage only until the composer opens (after signing in, if you need to), and deletes any it hasn't handed over within an hour. The service worker is installed the first time you open the composer, so if Homepost says it couldn't receive what you shared, share it again now that it's open.
 
 **iPhone and iPad:** Safari can add Homepost to the home screen (**Share** > **Add to Home Screen**), but it doesn't support the Web Share Target API, so Homepost can't appear in the share sheet. Copy the text or link and paste it into the composer instead.
 
