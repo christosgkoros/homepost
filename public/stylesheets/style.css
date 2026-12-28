@@ -1151,10 +1151,10 @@ kbd {
   }
 }
 
-/* The demo video under the steps, phone-shaped: 780×1688 frames, a 390×844 phone at 2× */
+/* The demo video under the steps, 4:5: 1080×1350 frames, a 540×675 stage at 2× */
 .landing-demo {
   margin: 28px auto 0;
-  max-width: 300px;
+  max-width: 540px;
   text-align: center;
 }
 
@@ -1162,9 +1162,9 @@ kbd {
   display: block;
   width: 100%;
   /* Never wider than its natural CSS size, so it is never upscaled */
-  max-width: 390px;
+  max-width: 540px;
   height: auto;
-  aspect-ratio: 390 / 844;
+  aspect-ratio: 4 / 5;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--field);

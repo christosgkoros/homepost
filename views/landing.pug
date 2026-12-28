@@ -63,14 +63,14 @@ block content
       //- public/videos, recorded by npm run demo:record. No autoplay in the markup:
       //- landing.js plays it in view unless the visitor asked for reduced motion.
       if demo
-        figure.landing-demo
-          video.demo-video(muted loop playsinline controls preload="metadata" poster=demo.poster width="780" height="1688" aria-describedby="demo-description" data-demo)
+        figure#demo.landing-demo
+          video.demo-video(muted loop playsinline controls preload="metadata" poster=demo.poster width="1080" height="1350" aria-describedby="demo-description" data-demo)
             source(src=demo.mp4 type="video/mp4")
             source(src=demo.webm type="video/webm")
           figcaption
             | Writing a note on a phone and publishing it, start to finish.
             span#demo-description.visually-hidden
-              |  Homepost's composer on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into Body, the tags home and diy into Tags, and Publish is tapped. The Published page then says the note was committed to the blog repository and posted to Mastodon and Bluesky.
+              |  Homepost's composer on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into Body, the tags home and diy into Tags, and Publish is tapped. The Published page then says the note was committed to the blog repository and posted to Mastodon and Bluesky. The note is then shown as a Markdown file in the repository yourname/blog, as the post on the site yourname.example, and as copies on Mastodon and Bluesky that link back to it.
 
     section.landing-section
       h2 It's just a Markdown file

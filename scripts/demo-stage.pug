@@ -1,0 +1,65 @@
+//- The demo video's stage (scripts/demo-record.mjs): a 540×675 page, shot at 2× (1080×1350, 4:5),
+//- on Homepost's background with the site's stylesheet. One caption per step sits in the band at
+//- the top, above the content, never on it. The layers below hold the composer's screenshots in
+//- a phone frame, then the landing page's own hero markup (+landingHeroArt): its Markdown file,
+//- and its Mastodon and Bluesky cards. The site's post reuses the hero's classes. The script sets
+//- each layer's and caption's opacity frame by frame. The sample names belong to nobody.
+include ../views/mixins/landing-hero-art
+
+doctype html
+html(lang="en")
+  head
+    meta(charset="utf-8")
+    title Homepost demo stage
+    link(rel="stylesheet" href="/stylesheets/style.css")
+    style.
+      body.stage { position: relative; width: 540px; height: 675px; min-height: 0; overflow: hidden; }
+      .stage-caption {
+        position: absolute; inset: 0 0 auto; height: 96px; margin: 0; padding: 0 24px;
+        display: flex; align-items: center; justify-content: center; text-align: center;
+        font-family: var(--serif); font-size: 29px; font-weight: 600; letter-spacing: -0.01em;
+      }
+      .stage-layer {
+        position: absolute; inset: 96px 0 24px; display: flex; align-items: center;
+        justify-content: center;
+        transform: translateY(calc((1 - var(--o, 1)) * 14px));
+      }
+      .stage-layer[data-layer="phone"] { transform: none; }
+      .stage-phone {
+        height: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 34px;
+        background: var(--surface); box-shadow: var(--shadow);
+      }
+      .stage-phone img { display: block; height: 100%; width: auto; border-radius: 27px; }
+      .stage .hero-art { display: block; width: 470px; max-width: none; margin: 0; font-size: 19px; }
+      .stage [data-layer="file"] .hero-art > :not(.hero-file),
+      .stage [data-layer="posts"] .hero-art > :not(.hero-posts) { display: none; }
+      .stage [data-layer="posts"] .hero-art { width: 490px; font-size: 23px; }
+      .stage .hero-posts { gap: 0.8em; }
+      .stage .hero-post::before { display: none; }
+      .stage-site-body { padding: 1em 1.2em 1.1em; }
+      .stage-site-body h1 { font-size: 1.6em; }
+      .stage-site-body .stage-date { margin: 0.2em 0 0.7em; color: var(--muted); font-size: 0.85em; }
+      .stage-site-body p { margin: 0 0 0.8em; }
+  body.stage
+    each caption, i in captions
+      p.stage-caption(data-caption=i style="opacity: 0")= caption
+    .stage-layer(data-layer="phone" style="opacity: 0")
+      .stage-phone
+        img(alt="")
+    .stage-layer(data-layer="file" style="opacity: 0")
+      +landingHeroArt
+    .stage-layer(data-layer="site" style="opacity: 0")
+      .hero-art
+        .hero-file
+          .hero-file-bar
+            p.hero-path
+              | <span class="hero-repo">yourname.example</span>/notes/<wbr>2026/<wbr>05/<wbr>12/<wbr><span class="hero-name">squeaky-gate-fixed/</span>
+          .stage-site-body
+            h1 Squeaky gate fixed
+            p.stage-date 12 May 2026
+            p Finally fixed the squeaky gate. Two screws and a bit of oil.
+            .hero-chips
+              span.hero-chip home
+              span.hero-chip diy
+    .stage-layer(data-layer="posts" style="opacity: 0")
+      +landingHeroArt

@@ -5,6 +5,7 @@ import {
   scrollFrames,
   seconds,
   seededRandom,
+  storyFrames,
   tapIndicator,
   typingFrames,
 } from "./demo-timeline.mjs";
@@ -108,5 +109,52 @@ describe("tapIndicator", () => {
 
   it("defaults to about six tenths of a second", () => {
     expect(tapIndicator().frames).toHaveLength(seconds(0.6));
+  });
+});
+
+describe("storyFrames", () => {
+  const scenes = [
+    { layer: "phone", frames: 10 },
+    { layer: "phone", frames: 10 },
+    { layer: "file", frames: 10 },
+  ];
+  const frames = storyFrames(scenes, 4);
+
+  it("gives one state a frame, starting on the first scene alone", () => {
+    expect(frames).toHaveLength(30);
+    expect(frames[0]).toEqual({ scene: 0, layers: { phone: 1 }, captions: { 0: 1 } });
+    expect(frames[9]).toEqual({ scene: 0, layers: { phone: 1 }, captions: { 0: 1 } });
+  });
+
+  it("keeps a layer two scenes share, and crossfades their captions", () => {
+    expect(frames.slice(10, 14).map((f) => f.layers)).toEqual(Array(4).fill({ phone: 1 }));
+    const captions = frames.slice(10, 14).map((f) => f.captions);
+    expect(captions[0][0]).toBeGreaterThan(0);
+    expect(captions[1]).toEqual({ 0: 0, 1: 0 });
+    expect(captions[3]).toEqual({ 0: 0, 1: 1 });
+    expect(frames[14].captions).toEqual({ 1: 1 });
+  });
+
+  it("fades one layer out before the next fades in, so they never overlap", () => {
+    const layers = frames.slice(20, 24).map((f) => f.layers);
+    for (const { phone, file } of layers) expect(Math.min(phone, file)).toBe(0);
+    expect(layers[0].phone).toBeGreaterThan(0);
+    expect(layers[1]).toEqual({ phone: 0, file: 0 });
+    expect(layers[2].file).toBeGreaterThan(0);
+    expect(layers[3]).toEqual({ phone: 0, file: 1 });
+  });
+
+  it("ends back on the first scene, so it loops without a jump", () => {
+    expect(frames[25]).toEqual({ scene: 2, layers: { file: 1 }, captions: { 2: 1 } });
+    expect(frames.at(-1)).toEqual({
+      scene: 2,
+      layers: { file: 0, phone: 1 },
+      captions: { 2: 0, 0: 1 },
+    });
+    expect(frames.at(-2).layers.phone).toBeLessThan(1);
+  });
+
+  it("refuses a scene too short for its fades", () => {
+    expect(() => storyFrames([{ layer: "phone", frames: 5 }], 4)).toThrow(/shorter/);
   });
 });

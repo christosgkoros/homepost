@@ -37,10 +37,51 @@ describe("demoVideo", () => {
     expect(size("videos/demo.webm")).toBeLessThan(3 * 1024 * 1024);
     expect(size("videos/demo-poster.jpg")).toBeGreaterThan(0);
     expect(size("videos/demo-poster.jpg")).toBeLessThan(250 * 1024);
-    const gif = path.join(PUBLIC, "..", "docs", "images", "demo.gif");
-    expect(fs.statSync(gif).size).toBeLessThan(3 * 1024 * 1024);
+  });
+
+  it("has a 2× poster the video's size, 1080×1350", () => {
+    const poster = fs.readFileSync(path.join(PUBLIC, "videos", "demo-poster.jpg"));
+    expect(jpegSize(poster)).toEqual({ width: 1080, height: 1350 });
   });
 });
+
+describe("the README's storyboard", () => {
+  const ROOT = path.join(PUBLIC, "..");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const storyboard = path.join(ROOT, "docs", "images", "demo-storyboard.jpg");
+
+  it("is 1440 px wide and under 600 KB, and the old GIF is gone", () => {
+    const file = fs.readFileSync(storyboard);
+    expect(file.length).toBeLessThan(600 * 1024);
+    expect(jpegSize(file).width).toBe(1440);
+    expect(fs.existsSync(path.join(ROOT, "docs", "images", "demo.gif"))).toBe(false);
+    expect(readme).not.toContain("demo.gif");
+  });
+
+  it("sits under the hero and tagline, before How it works, linking to the landing page's demo", () => {
+    const img = readme.match(
+      /<a href="([^"]+)"><img src="docs\/images\/demo-storyboard\.jpg"[^>]*>/,
+    );
+    expect(img).not.toBeNull();
+    expect(img[1]).toBe("https://homepost.site/#demo");
+    expect(img[0]).toContain('width="720"');
+    expect(img[0]).toMatch(/alt="Four frames[^"]+Write a note[^"]+Shared with a link back/);
+    expect(img.index).toBeGreaterThan(readme.indexOf("hero-light.svg"));
+    expect(img.index).toBeGreaterThan(readme.indexOf("<strong>Post from your phone"));
+    expect(img.index).toBeLessThan(readme.indexOf("## How it works"));
+  });
+});
+
+/** A JPEG's size, from its start-of-frame segment */
+function jpegSize(buf) {
+  for (let i = 2; i + 9 < buf.length; i += 2 + buf.readUInt16BE(i + 2)) {
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc2) {
+      return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+    }
+  }
+  throw new Error("No start-of-frame segment");
+}
 
 describe("videoStatic", () => {
   const app = express();

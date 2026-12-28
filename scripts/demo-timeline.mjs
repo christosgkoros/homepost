@@ -93,3 +93,45 @@ export function tapIndicator(frames = seconds(0.6)) {
 // Soft: never more than this opaque
 const PEAK = 0.55;
 const round = (n) => Math.round(n * 1000) / 1000;
+
+/**
+ * The composed story, one state a frame: which stage layer and which caption show, and how much.
+ * Each scene names its layer (scenes can share one) and lasts `frames`. Over its first `fade`
+ * frames the scene before fades out, then this one fades in, so two texts never show on top of
+ * each other; the last scene fades back into the first over its own last `fade` frames, so the
+ * video loops without a jump. Captions are keyed by scene.
+ * @param {{ layer: string, frames: number }[]} scenes
+ * @param {number} fade
+ * @returns {{ scene: number, layers: Record<string, number>, captions: Record<number, number> }[]}
+ */
+export function storyFrames(scenes, fade) {
+  const mix = (from, to, t) =>
+    from === undefined || from === to
+      ? { [to]: 1 }
+      : {
+          [from]: round(1 - easeInOutCubic(Math.min(1, 2 * t))),
+          [to]: round(easeInOutCubic(Math.max(0, 2 * t - 1))),
+        };
+  const frames = [];
+  for (const [s, scene] of scenes.entries()) {
+    if (scene.frames < 2 * fade) throw new Error(`Scene ${s} is shorter than two fades`);
+    for (let k = 0; k < scene.frames; k++) {
+      let from = s > 0 && k < fade ? s - 1 : undefined;
+      let to = s;
+      let t = (k + 1) / fade;
+      const left = scene.frames - k;
+      if (s === scenes.length - 1 && left <= fade) {
+        from = s;
+        to = 0;
+        t = (fade - left + 1) / fade;
+      }
+      const layer = (i) => (i === undefined ? undefined : scenes[i].layer);
+      frames.push({
+        scene: s,
+        layers: mix(layer(from), layer(to), t),
+        captions: mix(from, to, t),
+      });
+    }
+  }
+  return frames;
+}

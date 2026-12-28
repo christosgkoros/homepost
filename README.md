@@ -7,12 +7,12 @@
   </picture>
 </p>
 
-<p align="center">
-  <a href="https://homepost.site"><img src="docs/images/demo.gif" width="360" alt="A screen recording of Homepost on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into the composer, the tags home and diy are added, and Publish is tapped. The Published page then lists the note as committed to the blog repository and posted to Mastodon and Bluesky."></a>
-</p>
-
 <p align="center"><strong>Post from your phone to your own blog, then to Mastodon and Bluesky.</strong></p>
 <p align="center">Write a short note, and Homepost commits it to your site's repository and shares it with a link back. It works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro, and with <a href="docs/other-sites.md">other Markdown sites</a>.</p>
+
+<p align="center">
+  <a href="https://homepost.site/#demo"><img src="docs/images/demo-storyboard.jpg" width="720" alt="Four frames from the demo video. Write a note: on a phone, the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into Homepost's composer and tagged home and diy. It's a Markdown file in your repo: the note in yourname/blog at content/2026/05/12/squeaky-gate-fixed.md, with its title and tags as front matter. Your site rebuilds as usual: the post “Squeaky gate fixed” on yourname.example. Shared with a link back: copies on Mastodon and Bluesky that link to yourname.example."></a>
+</p>
 
 ## How it works
 

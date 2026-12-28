@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The demo video tells the whole story, in 4:5 (1080×1350) so the same file can be attached to Mastodon and Bluesky posts: a captioned phone frame on Homepost's background shows the note being written and published, then the note as a Markdown file in your repository, the post on your site, and the copies on Mastodon and Bluesky that link back, drawn with the landing page's hero markup. The landing page shows it at no more than 540px wide, and its figure is `#demo`. The README's low-resolution GIF is replaced by a sharp storyboard of four frames that links to it.
 - The landing page's demo video is sharp and smooth: it is rendered from screenshots at 2× pixel density (780×1688) and assembled with `ffmpeg` at higher quality (H.264 CRF 20, VP9 CRF 30), instead of Playwright's 1× screen recording. Typing, scrolling and a soft tap indicator are timed by frame counts, so the same code gives the same video, and the demo's repository is private, so the composer's drafts warning is no longer in it. The landing page shows it at no more than 390px wide, so it is never upscaled. `npm run demo:record` also saves review frames in `test-results/demo-review/`.
 
 ### Fixed

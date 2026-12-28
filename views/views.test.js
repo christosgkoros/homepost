@@ -194,14 +194,21 @@ describe("landing", () => {
       poster: "/videos/demo-poster.jpg?v=ccc",
     };
     const page = render("landing", { demo });
+    // id="demo" is where the README's storyboard links to (https://homepost.site/#demo)
+    const OPEN = '<figure class="landing-demo" id="demo">';
     const figure = () => {
-      const from = page.indexOf('<figure class="landing-demo">');
+      const from = page.indexOf(OPEN);
       expect(from).toBeGreaterThanOrEqual(0);
       return page.slice(from, page.indexOf("</figure>", from));
     };
 
+    it("is the page's #demo", () => {
+      expect(page.match(/ id="demo"/g)).toHaveLength(1);
+      expect(page).toContain(OPEN);
+    });
+
     it("sits in How it works, after the steps", () => {
-      const at = page.indexOf('<figure class="landing-demo">');
+      const at = page.indexOf(OPEN);
       expect(at).toBeGreaterThan(page.indexOf("<h2>How it works</h2>"));
       expect(at).toBeGreaterThan(page.indexOf("</ol>"));
       expect(at).toBeLessThan(page.indexOf("<h2>It's just a Markdown file</h2>"));
@@ -215,8 +222,8 @@ describe("landing", () => {
       expect(video).toContain('preload="metadata"');
       expect(video).toContain(`poster="${demo.poster}"`);
       expect(video).not.toContain("autoplay");
-      // The files' own size: a 390×844 phone rendered at 2×
-      expect(video).toContain('width="780" height="1688"');
+      // The files' own size: a 540×675 stage rendered at 2×, 4:5
+      expect(video).toContain('width="1080" height="1350"');
       expect(figure()).toContain(
         `<source src="${demo.mp4}" type="video/mp4"><source src="${demo.webm}" type="video/webm"></video>`,
       );
@@ -235,6 +242,8 @@ describe("landing", () => {
         "home and diy",
         "Publish",
         "Mastodon and Bluesky",
+        "Markdown file in the repository yourname/blog",
+        "yourname.example",
       ]) {
         expect(description).toContain(step);
       }
