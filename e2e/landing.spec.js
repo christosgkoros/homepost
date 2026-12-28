@@ -11,8 +11,8 @@ test("the demo video plays on the landing page once it is in view", async ({ pag
     .toBe(true);
   expect(await video.evaluate((el) => el.currentSrc)).toMatch(/\/videos\/demo\.mp4\?v=/);
   // Rendered at 2×, and never shown wider than its natural CSS size
-  expect(await video.evaluate((el) => [el.videoWidth, el.videoHeight])).toEqual([780, 1688]);
-  expect((await video.boundingBox()).width).toBeLessThanOrEqual(390);
+  expect(await video.evaluate((el) => [el.videoWidth, el.videoHeight])).toEqual([1080, 1350]);
+  expect((await video.boundingBox()).width).toBeLessThanOrEqual(540);
 });
 
 test("with reduced motion the demo video stays on its poster, with controls", async ({
