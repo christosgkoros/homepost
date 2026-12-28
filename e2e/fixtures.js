@@ -30,8 +30,8 @@ const test = base.test.extend({
       });
     });
     await use(page);
-    // A test that already failed has said why
-    if (testInfo.status !== testInfo.expectedStatus) return;
+    // A test that already failed has said why, and a skipped one never loaded a page
+    if (testInfo.status !== testInfo.expectedStatus || testInfo.status === "skipped") return;
     await expectAccessible(page);
     expect(errors, "browser errors").toEqual([]);
   },

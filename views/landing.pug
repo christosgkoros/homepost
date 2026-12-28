@@ -44,33 +44,46 @@ block content
 
     section#how-it-works.landing-section
       h2 How it works
-      ol.landing-steps.landing-wide
-        li.landing-card
-          span.step-badge(aria-hidden="true") 1
-          +icon("branch")
-          h3 Connect your blog
-          p Install the GitHub App on the one repository that holds your blog.
-        li.landing-card
-          span.step-badge(aria-hidden="true") 2
-          +icon("pencil")
-          h3 Write
-          p A short note, from any browser, your phone included.
-        li.landing-card
-          span.step-badge(aria-hidden="true") 3
-          +icon("send")
-          h3 Publish
-          p The note is committed to your repository as a Markdown file, your site rebuilds the way it already does, and the post is shared on Mastodon and Bluesky with a link back.
-      //- public/videos, recorded by npm run demo:record. No autoplay in the markup:
-      //- landing.js plays it in view unless the visitor asked for reduced motion.
-      if demo
-        figure#demo.landing-demo
-          video.demo-video(muted loop playsinline controls preload="metadata" poster=demo.poster width="1080" height="1350" aria-describedby="demo-description" data-demo)
-            source(src=demo.mp4 type="video/mp4")
-            source(src=demo.webm type="video/webm")
-          figcaption
-            | Writing a note on a phone and publishing it, start to finish.
-            span#demo-description.visually-hidden
-              |  Homepost's composer on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into Body, the tags home and diy into Tags, and Publish is tapped. The Published page then says the note was committed to the blog repository and posted to Mastodon and Bluesky. The note is then shown as a Markdown file in the repository yourname/blog, as the post on the site yourname.example, and as copies on Mastodon and Bluesky that link back to it.
+      //- With the demo, the video and the steps side by side from 900px (one column below it,
+      //- the video first). data-from and data-to are each step's seconds in the video, from
+      //- npm run demo:record's steps.txt ("Write a note" 0 to 6.8, "Publish" onwards from 6.8:
+      //- the Markdown file, the site and the shared posts). landing.js highlights the step on
+      //- screen; connecting a blog isn't in the video, so step 1 never is.
+      .how-it-works.landing-wide(class=demo ? "has-demo" : undefined)
+        //- public/videos, recorded by npm run demo:record. No autoplay in the markup:
+        //- landing.js plays it in view unless the visitor asked for reduced motion, swaps the
+        //- native controls for the pause/play button (hidden without JavaScript) and loops it.
+        if demo
+          figure#demo.landing-demo
+            .demo-frame
+              video.demo-video(muted loop playsinline controls preload="metadata" poster=demo.poster width="1080" height="1350" aria-describedby="demo-description" data-demo)
+                source(src=demo.mp4 type="video/mp4")
+                source(src=demo.webm type="video/webm")
+              button.demo-toggle(type="button" aria-label="Play demo" hidden data-demo-toggle)
+                svg.demo-icon-pause(viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor")
+                  path(d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z")
+                svg.demo-icon-play(viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor")
+                  path(d="M8 5v14l11-7z")
+            figcaption
+              | Write a note, publish it, and see where it goes: your repository, your site, Mastodon and Bluesky.
+              span#demo-description.visually-hidden
+                |  Homepost's composer on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into Body, the tags home and diy into Tags, and Publish is tapped. The Published page then says the note was committed to the blog repository and posted to Mastodon and Bluesky. Then it's a Markdown file in your repo: the note in the Markdown file in the repository yourname/blog at content/2026/05/12/squeaky-gate-fixed.md, with its title and tags as front matter. Your site rebuilds as usual: the post “Squeaky gate fixed” on the site yourname.example. Shared with a link back: copies on Mastodon and Bluesky that link back to yourname.example.
+        ol.landing-steps
+          li.landing-card
+            span.step-badge(aria-hidden="true") 1
+            +icon("branch")
+            h3 Connect your blog
+            p Install the GitHub App on the one repository that holds your blog.
+          li.landing-card(data-from="0" data-to="6.8")
+            span.step-badge(aria-hidden="true") 2
+            +icon("pencil")
+            h3 Write
+            p A short note, from any browser, your phone included.
+          li.landing-card(data-from="6.8")
+            span.step-badge(aria-hidden="true") 3
+            +icon("send")
+            h3 Publish
+            p The note is committed to your repository as a Markdown file, your site rebuilds the way it already does, and the post is shared on Mastodon and Bluesky with a link back.
 
     section.landing-section
       h2 It's just a Markdown file
