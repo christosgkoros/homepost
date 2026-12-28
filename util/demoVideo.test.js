@@ -33,9 +33,10 @@ describe("demoVideo", () => {
 
   it("keeps the committed files within their size budgets", () => {
     const size = (file) => fs.statSync(path.join(PUBLIC, file)).size;
-    expect(size("videos/demo.mp4")).toBeLessThan(1.5 * 1024 * 1024);
-    expect(size("videos/demo.webm")).toBeLessThan(1.5 * 1024 * 1024);
+    expect(size("videos/demo.mp4")).toBeLessThan(3 * 1024 * 1024);
+    expect(size("videos/demo.webm")).toBeLessThan(3 * 1024 * 1024);
     expect(size("videos/demo-poster.jpg")).toBeGreaterThan(0);
+    expect(size("videos/demo-poster.jpg")).toBeLessThan(250 * 1024);
     const gif = path.join(PUBLIC, "..", "docs", "images", "demo.gif");
     expect(fs.statSync(gif).size).toBeLessThan(3 * 1024 * 1024);
   });

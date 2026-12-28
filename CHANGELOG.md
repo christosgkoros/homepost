@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The landing page's demo video is sharp and smooth: it is rendered from screenshots at 2× pixel density (780×1688) and assembled with `ffmpeg` at higher quality (H.264 CRF 20, VP9 CRF 30), instead of Playwright's 1× screen recording. Typing, scrolling and a soft tap indicator are timed by frame counts, so the same code gives the same video, and the demo's repository is private, so the composer's drafts warning is no longer in it. The landing page shows it at no more than 390px wide, so it is never upscaled. `npm run demo:record` also saves review frames in `test-results/demo-review/`.
+
 ### Fixed
 
 - The signed-in top bar fits on one line on a phone: at 360 to 430px wide the mark, Settings, Account and Sign out no longer wrap or run off the edge. Below 600px wide the GitHub login is left to `/account` instead of being cut off, and below 400px the avatar is too. Each link is at least 44px tall and shows a focus ring. The signed-out bar is unchanged.

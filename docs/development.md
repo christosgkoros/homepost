@@ -155,7 +155,7 @@ Then upload the PNG as the repo's social preview (Settings → General → Socia
 
 ## Demo video
 
-The landing page plays a short recording of writing a note on a phone and publishing it, and the README shows it as a GIF. [`scripts/demo-record.mjs`](../scripts/demo-record.mjs) makes it: it starts [`e2e/server.js`](../e2e/server.js) (the browser tests' fakes, so nothing leaves the machine), drives Playwright's Chromium at 390×844 through the composer and the success page, and converts the recording with `ffmpeg`. Re-record it after any visible change to the composer or the success page, then commit the files it writes:
+The landing page plays a short recording of writing a note on a phone and publishing it, and the README shows it as a GIF. [`scripts/demo-record.mjs`](../scripts/demo-record.mjs) makes it: it starts [`e2e/server.js`](../e2e/server.js) (the browser tests' fakes, so nothing leaves the machine), drives Playwright's Chromium as a 390×844 phone at 2× pixel density through the composer and the success page (with a private repository, so the composer has no drafts warning), and assembles the frames with `ffmpeg`. Re-record it after any visible change to the composer or the success page, then commit the files it writes:
 
 ```sh
 brew install ffmpeg   # once; or apt install ffmpeg, or winget install ffmpeg
@@ -163,7 +163,11 @@ npx playwright install chromium   # once
 npm run demo:record
 ```
 
-It writes `public/videos/demo.mp4` (H.264), `public/videos/demo.webm` (VP9), `public/videos/demo-poster.jpg` (the frame with the note typed in) and `docs/images/demo.gif` (360 px wide, for the README, since GitHub doesn't play committed videos). It stops before recording when `ffmpeg` isn't on the PATH, and fails when the recording isn't 15 to 25 seconds or a file is over its size budget (1.5 MB for each video, 3 MB for the GIF). CI never runs it; `util/demoVideo.test.js` checks the committed files' sizes.
+It doesn't use Playwright's `recordVideo`, which captures at the viewport's CSS size whatever the pixel density. Every frame is a screenshot (780×1688), taken when the script says so, and the timing comes from frame counts at 30 fps, never from waits on the clock, so the same code gives the same video. [`scripts/demo-timeline.mjs`](../scripts/demo-timeline.mjs) has the pure helpers that make the motion, with unit tests: typing a few characters a frame with small seeded variations and a beat after each sentence, scrolling eased over several frames, and the soft circle that shows where a control is tapped. The page's own transitions are off (reduced motion), so nothing moves between frames unless the script moves it.
+
+It writes `public/videos/demo.mp4` (H.264, 30 fps, `yuv420p`, CRF 20 with `-preset slow`, `+faststart`), `public/videos/demo.webm` (VP9 at matching quality, CRF 30), `public/videos/demo-poster.jpg` (the 2× frame with the note typed in) and `docs/images/demo.gif` (360 px wide, for the README, since GitHub doesn't play committed videos). It stops before recording when `ffmpeg` isn't on the PATH, and fails when the demo isn't 15 to 25 seconds or a file is over its size budget (3 MB for each video and the GIF, 250 KB for the poster); when a file is over, shorten the holds rather than raising the CRF. CI never runs it; `util/demoVideo.test.js` checks the committed files' sizes.
+
+Before committing a new recording, look at the frames it saves in `test-results/demo-review/` (gitignored): `at-*.png`, one every two seconds from the MP4, and `tap-*.png`, each tap with its circle fully shown. Nothing should be blurry, clipped or overlapping, and the top bar should fit. `npm run test:e2e` empties `test-results/`, so look before running it.
 
 The landing page links the files with a hash of each (`util/demoVideo.js`), so `/videos/` is cached for a year and a new recording reaches visitors at once. `public/javascripts/landing.js` plays the video only while it is on screen and the visitor hasn't asked for reduced motion.
 

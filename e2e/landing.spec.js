@@ -10,7 +10,9 @@ test("the demo video plays on the landing page once it is in view", async ({ pag
     .poll(() => video.evaluate((el) => !el.paused && el.currentTime > 0.5), { timeout: 10_000 })
     .toBe(true);
   expect(await video.evaluate((el) => el.currentSrc)).toMatch(/\/videos\/demo\.mp4\?v=/);
-  expect(await video.evaluate((el) => el.videoWidth)).toBe(390);
+  // Rendered at 2×, and never shown wider than its natural CSS size
+  expect(await video.evaluate((el) => [el.videoWidth, el.videoHeight])).toEqual([780, 1688]);
+  expect((await video.boundingBox()).width).toBeLessThanOrEqual(390);
 });
 
 test("with reduced motion the demo video stays on its poster, with controls", async ({
