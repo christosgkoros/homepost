@@ -146,3 +146,9 @@ Then tell them:
 - Notes already committed to their repo, and posts already on Mastodon or Bluesky, are theirs and stay where they are.
 
 If they are suspended, the suspension stays (it has no foreign key to `users`), so they still can't sign in again. Lift it only if you mean to.
+
+## Search engines
+
+In production with `PUBLIC_URL` set, a `GET` or `HEAD` on any other host the service answers on (`www.homepost.site`, or the `*.run.app` URL) gets a 301 to the same path and query on `PUBLIC_URL`, so search engines see one copy of the site. Other methods (webhooks, form posts) and `GET /health` are never redirected. The public pages also have a `<link rel="canonical">` on `PUBLIC_URL`.
+
+`/robots.txt` keeps crawlers out of the signed-in and flow paths, and names the sitemap. Submit `<PUBLIC_URL>/sitemap.xml` (`https://homepost.site/sitemap.xml`) in Google Search Console; it lists `/`, `/privacy` and `/terms`, and is a 404 without `PUBLIC_URL`.
