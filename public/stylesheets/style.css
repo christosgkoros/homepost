@@ -1151,18 +1151,123 @@ kbd {
   }
 }
 
-/* The demo video under the steps, 4:5: 1080×1350 frames, a 540×675 stage at 2× */
+/* How it works with the demo: the video first, then the steps; from 900px, the video in one
+   column and the steps stacked in the other */
+.how-it-works {
+  display: grid;
+  gap: 40px;
+}
+
+.how-it-works > * {
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .how-it-works.has-demo {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 56px;
+    align-items: center;
+  }
+  .how-it-works.has-demo .landing-steps {
+    grid-template-columns: none;
+    gap: 40px;
+    padding-top: 18px;
+  }
+  .how-it-works.has-demo .landing-steps .landing-card {
+    padding-top: 32px;
+  }
+  .how-it-works.has-demo .step-badge {
+    top: -18px;
+  }
+  .how-it-works.has-demo .landing-steps::before {
+    display: none;
+  }
+}
+
+/* The step the demo is showing (landing.js); without JavaScript all steps look the same */
+.landing-steps .landing-card {
+  transition:
+    border-color 0.3s,
+    box-shadow 0.3s;
+}
+
+.landing-steps .landing-card.is-current {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-steps .landing-card {
+    transition: none;
+  }
+}
+
+/* The demo video, 4:5: 1080×1350 frames, a 540×675 stage at 2×. Never wider than 540px, so it
+   is never upscaled; on a phone the content width, at most 75% of the viewport's height; from
+   900px about 440px, less in a short window, so it fits with the section's heading */
 .landing-demo {
-  margin: 28px auto 0;
-  max-width: 540px;
+  width: min(100%, 540px, 60vh);
+  width: min(100%, 540px, 60svh);
+  margin: 0 auto;
   text-align: center;
+}
+
+@media (min-width: 900px) {
+  .landing-demo {
+    width: clamp(280px, calc((100vh - 200px) * 0.8), 440px);
+    width: clamp(280px, calc((100svh - 200px) * 0.8), 440px);
+  }
+}
+
+.demo-frame {
+  position: relative;
+}
+
+/* Shown by landing.js in place of the native controls */
+.demo-toggle {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(29, 31, 34, 0.72);
+  color: #fff;
+  cursor: pointer;
+}
+
+.demo-toggle[hidden] {
+  display: none;
+}
+
+.demo-toggle:hover {
+  background: rgba(29, 31, 34, 0.88);
+}
+
+.demo-toggle:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 4px var(--focus);
+}
+
+.demo-toggle .demo-icon-pause,
+.demo-toggle.is-playing .demo-icon-play {
+  display: none;
+}
+
+.demo-toggle.is-playing .demo-icon-pause {
+  display: block;
 }
 
 .demo-video {
   display: block;
   width: 100%;
-  /* Never wider than its natural CSS size, so it is never upscaled */
-  max-width: 540px;
   height: auto;
   aspect-ratio: 4 / 5;
   border: 1px solid var(--line);

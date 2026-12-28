@@ -207,11 +207,39 @@ describe("landing", () => {
       expect(page).toContain(OPEN);
     });
 
-    it("sits in How it works, after the steps", () => {
-      const at = page.indexOf(OPEN);
-      expect(at).toBeGreaterThan(page.indexOf("<h2>How it works</h2>"));
-      expect(at).toBeGreaterThan(page.indexOf("</ol>"));
-      expect(at).toBeLessThan(page.indexOf("<h2>It's just a Markdown file</h2>"));
+    it("shares How it works with the steps, the video first", () => {
+      const section = page.slice(
+        page.indexOf("<h2>How it works</h2>"),
+        page.indexOf("<h2>It's just a Markdown file</h2>"),
+      );
+      expect(section).toMatch(
+        /^<h2>How it works<\/h2><div class="how-it-works landing-wide has-demo"><figure class="landing-demo" id="demo">/,
+      );
+      expect(section.indexOf("</figure>")).toBeLessThan(
+        section.indexOf('<ol class="landing-steps">'),
+      );
+    });
+
+    it("gives the steps the video's timestamps: Write, then Publish to the end", () => {
+      const steps = [...page.matchAll(/<li class="landing-card"([^>]*)>.*?<h3>([^<]+)<\/h3>/g)]
+        .slice(0, 3)
+        .map(([, attrs, title]) => [title, attrs]);
+      expect(steps).toEqual([
+        ["Connect your blog", ""],
+        ["Write", ' data-from="0" data-to="6.8"'],
+        ["Publish", ' data-from="6.8"'],
+      ]);
+      // No step starts highlighted: without JavaScript they all look the same
+      expect(page).not.toContain("is-current");
+    });
+
+    it("has a pause/play button, hidden until landing.js shows it", () => {
+      const button = figure().match(/<button[^>]*>/)[0];
+      expect(button).toBe(
+        '<button class="demo-toggle" type="button" aria-label="Play demo" hidden data-demo-toggle>',
+      );
+      // Over the video, in its frame
+      expect(figure()).toMatch(/<div class="demo-frame"><video[^]*<\/video><button/);
     });
 
     it("has the MP4 and WebM sources, the poster and preload=metadata, and no autoplay", () => {
@@ -222,8 +250,10 @@ describe("landing", () => {
       expect(video).toContain('preload="metadata"');
       expect(video).toContain(`poster="${demo.poster}"`);
       expect(video).not.toContain("autoplay");
-      // The files' own size: a 540×675 stage rendered at 2×, 4:5
-      expect(video).toContain('width="1080" height="1350"');
+      // The files' own size: a 540×675 stage rendered at 2×, 4:5, so the layout doesn't shift
+      const [, width, height] = video.match(/ width="(\d+)" height="(\d+)"/).map(Number);
+      expect([width, height]).toEqual([1080, 1350]);
+      expect(width / height).toBe(4 / 5);
       expect(figure()).toContain(
         `<source src="${demo.mp4}" type="video/mp4"><source src="${demo.webm}" type="video/webm"></video>`,
       );
@@ -231,7 +261,7 @@ describe("landing", () => {
 
     it("has a visible caption and a description of what happens in it", () => {
       expect(figure()).toContain(
-        "<figcaption>Writing a note on a phone and publishing it, start to finish.",
+        "<figcaption>Write a note, publish it, and see where it goes: your repository, your site, Mastodon and Bluesky.",
       );
       expect(figure()).toContain('aria-describedby="demo-description"');
       const description = figure().match(
@@ -244,6 +274,10 @@ describe("landing", () => {
         "Mastodon and Bluesky",
         "Markdown file in the repository yourname/blog",
         "yourname.example",
+        // The video's own captions, in order
+        "it's a Markdown file in your repo",
+        "Your site rebuilds as usual",
+        "Shared with a link back",
       ]) {
         expect(description).toContain(step);
       }
@@ -329,7 +363,9 @@ describe("landing", () => {
 
   it("shows the three steps as cards with their text", () => {
     const steps = between(html, '<ol class="landing-steps', "</ol>");
-    expect(steps.match(/<li class="landing-card">/g)).toHaveLength(3);
+    expect(steps.match(/<li class="landing-card"[ >]/g)).toHaveLength(3);
+    // Without the demo there is no video column
+    expect(html).toContain('<div class="how-it-works landing-wide"><ol class="landing-steps">');
     for (const title of ["Connect your blog", "Write", "Publish"]) {
       expect(steps).toContain(`<h3>${title}</h3>`);
     }
