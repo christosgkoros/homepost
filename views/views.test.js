@@ -239,7 +239,7 @@ describe("landing", () => {
     });
 
     it("loads only landing.js, deferred", () => {
-      expect(page.match(/<script[^>]*>/g)).toEqual([
+      expect(page.match(/<script[^>]*>/gi)).toEqual([
         '<script src="/javascripts/landing.js" defer>',
       ]);
     });
