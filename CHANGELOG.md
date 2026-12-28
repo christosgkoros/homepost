@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The signed-in top bar fits on one line on a phone: at 360 to 430px wide the mark, Settings, Account and Sign out no longer wrap or run off the edge. Below 600px wide the GitHub login is left to `/account` instead of being cut off, and below 400px the avatar is too. Each link is at least 44px tall and shows a focus ring. The signed-out bar is unchanged.
+
 ## [0.1.4] - 2026-12-28
 
 ### Added

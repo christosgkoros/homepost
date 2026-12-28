@@ -603,7 +603,8 @@ describe("layout", () => {
     expect(signedOut).not.toContain("topbar");
 
     const signedIn = render("index", { user, note: "", title: "", tags: "" });
-    expect(signedIn).toContain('<header class="topbar">');
+    // topbar-signed-in scopes the phone-width rules to this bar (the signed-out one is unchanged)
+    expect(signedIn).toContain('<header class="topbar topbar-signed-in">');
     expect(signedIn).toContain('<span class="account-email">octocat</span>');
     expect(signedIn).toContain('src="https://example.com/me.png"');
   });
