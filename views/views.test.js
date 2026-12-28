@@ -215,6 +215,8 @@ describe("landing", () => {
       expect(video).toContain('preload="metadata"');
       expect(video).toContain(`poster="${demo.poster}"`);
       expect(video).not.toContain("autoplay");
+      // The files' own size: a 390×844 phone rendered at 2×
+      expect(video).toContain('width="780" height="1688"');
       expect(figure()).toContain(
         `<source src="${demo.mp4}" type="video/mp4"><source src="${demo.webm}" type="video/webm"></video>`,
       );

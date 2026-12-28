@@ -1151,7 +1151,7 @@ kbd {
   }
 }
 
-/* The demo video under the steps, phone-shaped (390×844) */
+/* The demo video under the steps, phone-shaped: 780×1688 frames, a 390×844 phone at 2× */
 .landing-demo {
   margin: 28px auto 0;
   max-width: 300px;
@@ -1161,6 +1161,8 @@ kbd {
 .demo-video {
   display: block;
   width: 100%;
+  /* Never wider than its natural CSS size, so it is never upscaled */
+  max-width: 390px;
   height: auto;
   aspect-ratio: 390 / 844;
   border: 1px solid var(--line);
