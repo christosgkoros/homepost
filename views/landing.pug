@@ -60,6 +60,17 @@ block content
           +icon("send")
           h3 Publish
           p The note is committed to your repository as a Markdown file, your site rebuilds the way it already does, and the post is shared on Mastodon and Bluesky with a link back.
+      //- public/videos, recorded by npm run demo:record. No autoplay in the markup:
+      //- landing.js plays it in view unless the visitor asked for reduced motion.
+      if demo
+        figure.landing-demo
+          video.demo-video(muted loop playsinline controls preload="metadata" poster=demo.poster width="390" height="844" aria-describedby="demo-description" data-demo)
+            source(src=demo.mp4 type="video/mp4")
+            source(src=demo.webm type="video/webm")
+          figcaption
+            | Writing a note on a phone and publishing it, start to finish.
+            span#demo-description.visually-hidden
+              |  Homepost's composer on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into Body, the tags home and diy into Tags, and Publish is tapped. The Published page then says the note was committed to the blog repository and posted to Mastodon and Bluesky.
 
     section.landing-section
       h2 It's just a Markdown file
@@ -159,3 +170,7 @@ block content
             | Yes. The#{" "}
             a(href=sourceUrl + "#readme") README
             |  explains how.
+
+block scripts
+  if demo
+    script(src="/javascripts/landing.js" defer)

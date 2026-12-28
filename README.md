@@ -7,6 +7,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://homepost.site"><img src="docs/images/demo.gif" width="360" alt="A screen recording of Homepost on a phone: the note “Finally fixed the squeaky gate. Two screws and a bit of oil.” is typed into the composer, the tags home and diy are added, and Publish is tapped. The Published page then lists the note as committed to the blog repository and posted to Mastodon and Bluesky."></a>
+</p>
+
 <p align="center"><strong>Post from your phone to your own blog, then to Mastodon and Bluesky.</strong></p>
 <p align="center">Write a short note, and Homepost commits it to your site's repository and shares it with a link back. It works with Hugo, Jekyll, Eleventy (Build Awesome), Hexo, Zola and Astro, and with <a href="docs/other-sites.md">other Markdown sites</a>.</p>
 

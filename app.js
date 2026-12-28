@@ -18,6 +18,7 @@ const { commitInfo } = require("./util/version");
 const { csrfProtection } = require("./util/csrf");
 const { multipartForm } = require("./util/multipart");
 const { securityHeaders } = require("./util/securityHeaders");
+const { videoStatic } = require("./util/demoVideo");
 
 const commit = commitInfo(config.commit_sha);
 
@@ -132,6 +133,7 @@ app.use(createRequestLogger({ production: config.production }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
+app.use("/videos", videoStatic()); //the landing page's demo, linked with each file's hash
 app.use(express.static(path.join(__dirname, "public")));
 //outside production with no GitHub App, /setup/local creates one and every other page waits
 app.use(createLocalSetupRouter({ config }));

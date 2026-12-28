@@ -605,6 +605,11 @@ describe("GET /", () => {
     expect(res.text).toContain('href="#how-it-works"');
     expect(res.text).toContain("<code>content/2026/05/12/squeaky-gate-fixed.md</code>");
     expect(res.text).toContain('href="https://github.com/christosgkoros/homepost"');
+    // The demo video, linked with each file's hash
+    expect(res.text).toMatch(
+      /<source src="\/videos\/demo\.mp4\?v=[0-9a-f]{12}" type="video\/mp4">/,
+    );
+    expect(res.text).toMatch(/poster="\/videos\/demo-poster\.jpg\?v=[0-9a-f]{12}"/);
     expect(res.text).not.toContain('name="note"');
   });
 
