@@ -6,11 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-28
+
 ### Changed
 
-- The landing page's "How it works" puts the demo video beside the three steps from 900px wide (above them on narrower screens), and highlights the step the video is showing. The video is never upscaled: about 440px wide on a desktop, so it fits an 800px tall window with the heading, and the content width on a phone, at most 75% of the screen's height. Its native controls give way to a small pause/play button over its corner; with reduced motion it stays on its poster until that button starts it, and without JavaScript it keeps its poster and native controls. Its caption describes the new steps.
-- The demo video tells the whole story, in 4:5 (1080×1350) so the same file can be attached to Mastodon and Bluesky posts: a captioned phone frame on Homepost's background shows the note being written and published, then the note as a Markdown file in your repository, the post on your site, and the copies on Mastodon and Bluesky that link back, drawn with the landing page's hero markup. The landing page shows it at no more than 540px wide, and its figure is `#demo`. The README's low-resolution GIF is replaced by a sharp storyboard of four frames that links to it.
-- The landing page's demo video is sharp and smooth: it is rendered from screenshots at 2× pixel density (780×1688) and assembled with `ffmpeg` at higher quality (H.264 CRF 20, VP9 CRF 30), instead of Playwright's 1× screen recording. Typing, scrolling and a soft tap indicator are timed by frame counts, so the same code gives the same video, and the demo's repository is private, so the composer's drafts warning is no longer in it. The landing page shows it at no more than 390px wide, so it is never upscaled. `npm run demo:record` also saves review frames in `test-results/demo-review/`.
+- The demo video is sharp and tells the whole story. It is 1080×1350 (4:5), so the same file can be attached to Mastodon and Bluesky posts: a captioned phone frame shows the note being written and published, then the note as a Markdown file in your repository, the post on your site, and the copies on Mastodon and Bluesky that link back, drawn with the hero's markup. The phone screens are rendered from screenshots at 2× pixel density and assembled with `ffmpeg` (H.264 CRF 20, VP9 CRF 30) instead of Playwright's 1× screen recording, with typing, scrolling and a soft tap indicator timed by frame counts so the same code gives the same video. The demo's repository is private, so the composer's drafts warning is no longer in it. `npm run demo:record` also saves review frames in `test-results/demo-review/`.
+- The landing page's "How it works" puts the demo video beside the three steps from 900px wide (above them on narrower screens), and highlights the step the video is showing. The video is never upscaled: about 440px wide on a desktop, so it fits an 800px tall window with the heading, and the content width on a phone, at most 75% of the screen's height. Its figure is `#demo`. Its native controls give way to a small pause/play button over its corner; with reduced motion it stays on its poster until that button starts it, and without JavaScript it keeps its poster and native controls.
+- The README's low-resolution GIF is replaced by a sharp storyboard of four frames that links to the video on the landing page.
 
 ### Fixed
 
@@ -98,7 +100,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A public landing page for signed-out visitors and a privacy page linked from every footer.
 - An account page showing your connections, with disconnects and account deletion that revokes connections before deleting your data.
 
-[Unreleased]: https://github.com/christosgkoros/homepost/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/christosgkoros/homepost/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/christosgkoros/homepost/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/christosgkoros/homepost/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/christosgkoros/homepost/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/christosgkoros/homepost/compare/v0.1.1...v0.1.2
