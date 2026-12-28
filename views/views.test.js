@@ -187,6 +187,64 @@ describe("landing", () => {
     expect(html).not.toContain("<script");
   });
 
+  describe("demo video", () => {
+    const demo = {
+      mp4: "/videos/demo.mp4?v=aaa",
+      webm: "/videos/demo.webm?v=bbb",
+      poster: "/videos/demo-poster.jpg?v=ccc",
+    };
+    const page = render("landing", { demo });
+    const figure = () => {
+      const from = page.indexOf('<figure class="landing-demo">');
+      expect(from).toBeGreaterThanOrEqual(0);
+      return page.slice(from, page.indexOf("</figure>", from));
+    };
+
+    it("sits in How it works, after the steps", () => {
+      const at = page.indexOf('<figure class="landing-demo">');
+      expect(at).toBeGreaterThan(page.indexOf("<h2>How it works</h2>"));
+      expect(at).toBeGreaterThan(page.indexOf("</ol>"));
+      expect(at).toBeLessThan(page.indexOf("<h2>It's just a Markdown file</h2>"));
+    });
+
+    it("has the MP4 and WebM sources, the poster and preload=metadata, and no autoplay", () => {
+      const video = figure().match(/<video[^>]*>/)[0];
+      for (const attr of ["muted", "loop", "playsinline", "controls"]) {
+        expect(video).toMatch(new RegExp(` ${attr}[ >]`));
+      }
+      expect(video).toContain('preload="metadata"');
+      expect(video).toContain(`poster="${demo.poster}"`);
+      expect(video).not.toContain("autoplay");
+      expect(figure()).toContain(
+        `<source src="${demo.mp4}" type="video/mp4"><source src="${demo.webm}" type="video/webm"></video>`,
+      );
+    });
+
+    it("has a visible caption and a description of what happens in it", () => {
+      expect(figure()).toContain(
+        "<figcaption>Writing a note on a phone and publishing it, start to finish.",
+      );
+      expect(figure()).toContain('aria-describedby="demo-description"');
+      const description = figure().match(
+        /<span class="visually-hidden" id="demo-description">([^<]+)<\/span>/,
+      )[1];
+      for (const step of [
+        "Finally fixed the squeaky gate.",
+        "home and diy",
+        "Publish",
+        "Mastodon and Bluesky",
+      ]) {
+        expect(description).toContain(step);
+      }
+    });
+
+    it("loads only landing.js, deferred", () => {
+      expect(page.match(/<script[^>]*>/g)).toEqual([
+        '<script src="/javascripts/landing.js" defer>',
+      ]);
+    });
+  });
+
   const html = render("landing", { bodyClass: "landing-page" });
 
   it("has a top bar with the Homepost mark and a Sign in link", () => {

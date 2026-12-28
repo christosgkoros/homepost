@@ -1,5 +1,45 @@
 const { test, expect, expectAccessible } = require("./fixtures");
 
+// The fixtures fail on any console error, so a Content Security Policy block fails these too
+test("the demo video plays on the landing page once it is in view", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const video = page.locator("video[data-demo]");
+  await video.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => video.evaluate((el) => !el.paused && el.currentTime > 0.5), { timeout: 10_000 })
+    .toBe(true);
+  expect(await video.evaluate((el) => el.currentSrc)).toMatch(/\/videos\/demo\.mp4\?v=/);
+  expect(await video.evaluate((el) => el.videoWidth)).toBe(390);
+});
+
+test("with reduced motion the demo video stays on its poster, with controls", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // Counts play events (currentTime and played can't tell: loading the metadata moves them to
+  // the first frame's timestamp)
+  await page.addInitScript(() => {
+    window.demoPlays = 0;
+    document.addEventListener("play", () => window.demoPlays++, true);
+  });
+  await page.goto("/");
+  const video = page.locator("video[data-demo]");
+  await video.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1000);
+  expect(
+    await video.evaluate((el) => ({
+      paused: el.paused,
+      plays: window.demoPlays,
+      controls: el.controls,
+    })),
+  ).toEqual({ paused: true, plays: 0, controls: true });
+  const poster = await video.getAttribute("poster");
+  expect((await page.request.get(poster)).headers()["content-type"]).toBe("image/jpeg");
+  await page.locator(".landing-demo").screenshot({ path: testInfo.outputPath("demo-poster.png") });
+  await expectAccessible(page);
+});
+
 for (const colorScheme of ["light", "dark"]) {
   test(`the landing page in the ${colorScheme} colour scheme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });

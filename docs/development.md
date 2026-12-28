@@ -96,20 +96,21 @@ The production key is generated and stored in Secret Manager by the owner, not i
 
 ## Scripts
 
-| Command              | What it does                                                             |
-| -------------------- | ------------------------------------------------------------------------ |
-| `npm start`          | Dev server with reload (http://127.0.0.1:3000)                           |
-| `npm run check`      | Formatting check, lint, type check, knip, tests and audit (run this one) |
-| `npm run typecheck`  | Type check `util/` and `db/` with `tsc` (no output files)                |
-| `npm run knip`       | Fail on unused files, exports and dependencies                           |
-| `npm test`           | Tests with Vitest, with a coverage floor                                 |
-| `npm run audit`      | Fail on high or critical production advisories                           |
-| `npm run test:watch` | Tests in watch mode                                                      |
-| `npm run test:e2e`   | Browser tests with Playwright and axe (not part of `npm run check`)      |
-| `npm run lint`       | ESLint                                                                   |
-| `npm run format`     | Format everything with Prettier                                          |
-| `npm run db:up`      | Start the local Postgres from `docker-compose.yml`                       |
-| `npm run db:migrate` | Apply pending migrations to the `DATABASE_URL` database                  |
+| Command               | What it does                                                             |
+| --------------------- | ------------------------------------------------------------------------ |
+| `npm start`           | Dev server with reload (http://127.0.0.1:3000)                           |
+| `npm run check`       | Formatting check, lint, type check, knip, tests and audit (run this one) |
+| `npm run typecheck`   | Type check `util/` and `db/` with `tsc` (no output files)                |
+| `npm run knip`        | Fail on unused files, exports and dependencies                           |
+| `npm test`            | Tests with Vitest, with a coverage floor                                 |
+| `npm run audit`       | Fail on high or critical production advisories                           |
+| `npm run test:watch`  | Tests in watch mode                                                      |
+| `npm run test:e2e`    | Browser tests with Playwright and axe (not part of `npm run check`)      |
+| `npm run lint`        | ESLint                                                                   |
+| `npm run format`      | Format everything with Prettier                                          |
+| `npm run db:up`       | Start the local Postgres from `docker-compose.yml`                       |
+| `npm run db:migrate`  | Apply pending migrations to the `DATABASE_URL` database                  |
+| `npm run demo:record` | Record the landing page's demo video (needs `ffmpeg`; see Demo video)    |
 
 The database tests (`db/*.test.js`, `util/secrets.test.js`) run on an in-memory embedded Postgres by default. CI runs them against real Postgres; to do the same:
 
@@ -151,6 +152,20 @@ npm run social-preview
 The README hero ([`hero-light.svg`](images/hero-light.svg) and [`hero-dark.svg`](images/hero-dark.svg), which differ only in palette) and the social card are hand-written SVG, where nothing wraps or clips text. [`e2e/images.spec.js`](../e2e/images.spec.js) fails when a label runs out of the box it is drawn in.
 
 Then upload the PNG as the repo's social preview (Settings → General → Social preview).
+
+## Demo video
+
+The landing page plays a short recording of writing a note on a phone and publishing it, and the README shows it as a GIF. [`scripts/demo-record.mjs`](../scripts/demo-record.mjs) makes it: it starts [`e2e/server.js`](../e2e/server.js) (the browser tests' fakes, so nothing leaves the machine), drives Playwright's Chromium at 390×844 through the composer and the success page, and converts the recording with `ffmpeg`. Re-record it after any visible change to the composer or the success page, then commit the files it writes:
+
+```sh
+brew install ffmpeg   # once; or apt install ffmpeg, or winget install ffmpeg
+npx playwright install chromium   # once
+npm run demo:record
+```
+
+It writes `public/videos/demo.mp4` (H.264), `public/videos/demo.webm` (VP9), `public/videos/demo-poster.jpg` (the frame with the note typed in) and `docs/images/demo.gif` (360 px wide, for the README, since GitHub doesn't play committed videos). It stops before recording when `ffmpeg` isn't on the PATH, and fails when the recording isn't 15 to 25 seconds or a file is over its size budget (1.5 MB for each video, 3 MB for the GIF). CI never runs it; `util/demoVideo.test.js` checks the committed files' sizes.
+
+The landing page links the files with a hash of each (`util/demoVideo.js`), so `/videos/` is cached for a year and a new recording reaches visitors at once. `public/javascripts/landing.js` plays the video only while it is on screen and the visitor hasn't asked for reduced motion.
 
 ## Fixture builds
 

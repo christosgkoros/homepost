@@ -37,6 +37,7 @@ const { REPO_URL } = require("../util/version");
 const { callbackMismatch } = require("../util/localGitHubApp");
 const { MAX_IMAGES, imageLocation } = require("../util/images");
 const { sharedNote } = require("../util/share");
+const { demoVideo } = require("../util/demoVideo");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
@@ -301,6 +302,7 @@ function landingIfSignedOut(req, res, next) {
     sourceUrl: REPO_URL,
     securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
     sample: publishNote.sampleNoteFile(),
+    demo: demoVideo(),
   });
 }
 
