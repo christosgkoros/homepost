@@ -144,6 +144,48 @@ h1 {
   text-decoration-color: currentColor;
 }
 
+/* The signed-in bar keeps the mark and its three links on one line at 360px: each link is a
+   44px tap target that never wraps, and the login (then the avatar) gives way on narrow
+   screens; both are on /account. The signed-out bar keeps the rules above. */
+
+.topbar-signed-in .brand {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topbar-signed-in .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.topbar-signed-in .link-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px var(--focus);
+}
+
+@media (max-width: 599px) {
+  .topbar-signed-in {
+    gap: 8px;
+  }
+  .topbar-signed-in .account {
+    gap: 2px;
+  }
+  .topbar-signed-in .account-email {
+    display: none;
+  }
+}
+
+/* Below 400px the avatar gives way too: with it, "Sign out" ends past the edge at 360px */
+@media (max-width: 399px) {
+  .topbar-signed-in .avatar {
+    display: none;
+  }
+}
+
 /* Layout */
 
 .main {
