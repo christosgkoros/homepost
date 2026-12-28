@@ -40,6 +40,9 @@ const { sharedNote } = require("../util/share");
 
 const origin = (req) => `${req.protocol}://${req.get("host")}`;
 
+// The public pages' <link rel="canonical"> (views/layout.pug): path on PUBLIC_URL, or none without it
+const canonicalUrl = (path) => (config.public_url ? config.public_url + path : undefined);
+
 const LOGIN_ERRORS = {
   account: "That GitHub account isn't allowed to post here. Sign in with the blog owner's account.",
   state: "That sign-in link expired or didn't come from here. Try again.",
@@ -279,6 +282,7 @@ router.get("/login", limiters.signIn, function (req, res) {
   res.render("login", {
     pageTitle: "Sign in",
     bodyClass: "login-page",
+    canonicalUrl: canonicalUrl("/login"),
     error: LOGIN_ERRORS[req.query.error],
     // its message links the terms page's abuse contact, so the view writes it out
     suspended: req.query.error === "suspended",
@@ -293,6 +297,7 @@ function landingIfSignedOut(req, res, next) {
   res.render("landing", {
     bodyClass: "landing-page",
     publicUrl: config.public_url,
+    canonicalUrl: canonicalUrl("/"),
     sourceUrl: REPO_URL,
     securityUrl: `${REPO_URL}/blob/main/SECURITY.md`,
     sample: publishNote.sampleNoteFile(),
@@ -309,12 +314,20 @@ const policyPageLocals = () => ({
 
 // The public privacy page, the same signed in or out
 router.get("/privacy", limiters.pages, (req, res) => {
-  res.render("privacy", { pageTitle: "Privacy", ...policyPageLocals() });
+  res.render("privacy", {
+    pageTitle: "Privacy",
+    canonicalUrl: canonicalUrl("/privacy"),
+    ...policyPageLocals(),
+  });
 });
 
 // The public terms of use, the same signed in or out
 router.get("/terms", limiters.pages, (req, res) => {
-  res.render("terms", { pageTitle: "Terms of use", ...policyPageLocals() });
+  res.render("terms", {
+    pageTitle: "Terms of use",
+    canonicalUrl: canonicalUrl("/terms"),
+    ...policyPageLocals(),
+  });
 });
 
 /* GET home page. */

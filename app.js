@@ -32,6 +32,8 @@ const { createSetupRouter } = require("./routes/setup");
 const { createLocalSetupRouter } = require("./routes/localSetup");
 const { createWebhookRouter } = require("./routes/webhooks");
 const { createHealthRouter } = require("./routes/health");
+const { createCrawlersRouter } = require("./routes/crawlers");
+const { canonicalHost } = require("./util/canonicalHost");
 const { createShareTargetRouter } = require("./routes/shareTarget");
 const mastodonRouter = require("./routes/mastodon");
 const { createMastodonStore } = require("./db/mastodon");
@@ -84,8 +86,14 @@ app.disable("x-powered-by"); //don't tell every client the framework
 //CSP, frame protection and (in production) HSTS on every response, before any route answers
 app.use(securityHeaders({ production: config.production }));
 
+//in production, GETs on www or the *.run.app URL go to PUBLIC_URL (never POSTs or /health)
+app.use(canonicalHost(config));
+
 //the uptime check: before sessions and the request log, so no cookie, no log line, no database
 app.use(createHealthRouter());
+
+//robots.txt and sitemap.xml for search engines: no session
+app.use(createCrawlersRouter({ config }));
 
 //the service worker and the share POST it catches: before sessions, body parsers and the CSRF
 //check, so a share POST that reaches the server has nothing parsed or stored

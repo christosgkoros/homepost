@@ -642,3 +642,29 @@ describe("GET /", () => {
     expect(withUrl).toContain('<link rel="canonical" href="https://homepost.site/">');
   });
 });
+
+describe("canonical links on the public pages", () => {
+  const config = require("../config");
+  const realPublicUrl = config.public_url;
+  afterEach(() => {
+    config.public_url = realPublicUrl;
+  });
+
+  const canonicals = (html) => html.match(/<link rel="canonical"[^>]*>/g) || [];
+
+  it.each(["/", "/privacy", "/terms", "/login"])("%s has one on PUBLIC_URL", async (path) => {
+    config.public_url = "https://homepost.site";
+    const res = await request(app).get(path).set("X-Forwarded-For", "198.51.100.200");
+    expect(res.status).toBe(200);
+    expect(canonicals(res.text)).toEqual([
+      `<link rel="canonical" href="https://homepost.site${path}">`,
+    ]);
+  });
+
+  it.each(["/", "/privacy", "/terms", "/login"])("%s has none without PUBLIC_URL", async (path) => {
+    config.public_url = "";
+    const res = await request(app).get(path).set("X-Forwarded-For", "198.51.100.201");
+    expect(res.status).toBe(200);
+    expect(canonicals(res.text)).toEqual([]);
+  });
+});

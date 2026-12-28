@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Share text and links to Homepost from Android's share sheet once it is installed: the manifest has a share target, and `GET /share` opens the composer with the shared text and link as the body. Signed out, the shared text is kept through sign-in. iOS Safari doesn't support sharing to web apps. See [docs/phone.md](docs/phone.md).
 - Share photos to Homepost too: the share target is now a multipart `POST /share` that a service worker (`/sw.js`, registered by the composer) catches in the browser. It keeps the photos on the device, for an hour at most, until the composer puts them into its photo slots. The worker caches no pages. A share POST that reaches the server before the worker is installed is never read: the composer asks you to share again.
+- For search engines: in production with `PUBLIC_URL` set, a `GET` or `HEAD` on another host (such as `www.` or the `*.run.app` URL) gets a 301 to the same path on `PUBLIC_URL` (never other methods or `/health`); `/`, `/privacy`, `/terms` and `/login` have a `<link rel="canonical">` on `PUBLIC_URL`; `GET /robots.txt` keeps crawlers out of the signed-in and flow paths; and `GET /sitemap.xml` lists the public pages when `PUBLIC_URL` is set.
 
 ### Changed
 
